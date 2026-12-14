@@ -90,25 +90,6 @@ local function resolveProfession(expectSkillLine, hint)
     return sl, name, cur, max
 end
 
--- Rango de la profesión según el spellID del enlace (Apprentice 75, Journeyman 150, Expert 225, Artisan 300).
-local RANKS = { { "Apprentice", 75 }, { "Journeyman", 150 }, { "Expert", 225 }, { "Artisan", 300 } }
-local RANK_SPELLS = {
-    -- Alquimia, Herrería, Encantamiento, Ingeniería, Peletería, Sastrería, Cocina, Primeros auxilios
-    [2259] = 1, [3101] = 2, [3464] = 3, [11611] = 4,
-    [2018] = 1, [3100] = 2, [3538] = 3, [9785] = 4,
-    [7411] = 1, [7412] = 2, [7413] = 3, [13920] = 4,
-    [4036] = 1, [4037] = 2, [4038] = 3, [12656] = 4,
-    [2108] = 1, [3104] = 2, [3811] = 3, [10662] = 4,
-    [3908] = 1, [3909] = 2, [3910] = 3, [12180] = 4,
-    [2550] = 1, [3102] = 2, [3413] = 3, [18260] = 4,
-    [3273] = 1, [3274] = 2, [7924] = 3, [10846] = 4,
-}
--- devuelve nombre del rango y máximo, o nil si el spellID no se conoce
-function ns.RankFromSpell(spellID)
-    local r = RANK_SPELLS[tonumber(spellID) or 0]
-    if r then return RANKS[r][1], RANKS[r][2] end
-end
-
 -- Nivel PROPIO en la profesión skillLine/nombre (GetProfessionInfo y lo guardado), para detectar si la API
 -- devuelve en realidad nuestros datos. Devuelve lista de "cur/max".
 local function ownLevels(sl, name)
