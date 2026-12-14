@@ -118,26 +118,49 @@ for _, m in ipairs(CHAT) do print(m) end
 -- interceptación de enlaces de profesión en el chat
 local scripts, origCalls = {}, {}
 ChatFrame1 = {GetScript = function(_, n) return scripts[n] end, SetScript = function(_, n, fn) scripts[n] = fn end}
-scripts.OnHyperlinkClick = function(_, link) origCalls[#origCalls+1] = link end
+scripts.OnHyperlinkClick = function(_, link) origCalls[#origCalls+1] = link; if ORIG_SET then ORIG_SET() end end
 function GetPlayerInfoByGUID(g) return nil, nil, nil, nil, nil, (g == "Player-1-AAA") and "Bob" or "Alice", "" end
 ev(nil, "PLAYER_LOGIN")
 local click = scripts.OnHyperlinkClick
 assert(click ~= nil and ChatFrame1.recetarioWrapped, "no se envolvió el chat")
--- enlace de otro jugador con datos en caché: lo atiende Recetario, no el original
-click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
-assert(#origCalls == 0, "el original no debe abrirse con datos")
+local function drain() for i = #TIMERS, 1, -1 do local t = table.remove(TIMERS, i); t() end end
+LINKED = false
+C_TradeSkillUI.IsTradeSkillLinked = function() return LINKED end
+C_TradeSkillUI.CloseTradeSkill = function() CLOSED = true end
 -- enlace que no es de profesión: pasa al original
 click(ChatFrame1, "item:123", "[x]", "LeftButton")
 assert(origCalls[#origCalls] == "item:123", "enlaces normales intactos")
--- jugador sin addon y sin caché: aviso y respaldo al original tras el tiempo de espera
+-- vía API: el juego (orig) abre el enlace y la API devuelve la profesión del otro jugador
 RecetarioDB.cache = {}
-local n0 = #origCalls
+local n0 = #SENT
+CHAT_N = #CHAT
+-- el original simulado marca la profesión como enlazada
+ORIG_SET = function() LINKED = true end
 click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
-assert(#origCalls == n0, "aún esperando respuesta")
-for i = #TIMERS, 1, -1 do local t = table.remove(TIMERS, i); t() end
-assert(#origCalls == n0 + 1 and origCalls[#origCalls]:find("^trade:"), "respaldo al juego")
+ev(nil, "TRADE_SKILL_LIST_UPDATE")
+drain()
+assert(RecetarioDB.cache.Alice and #RecetarioDB.cache.Alice.recipes == 40, "vía API sin addon")
+assert(CLOSED, "se cierra la ventana nativa")
+assert(#SENT == n0, "con la API no se envían mensajes de addon")
+-- la API no devuelve nada: aviso claro y respaldo por mensajes de addon
+LINKED = false; ORIG_SET = nil
+RecetarioDB.cache = {}
+click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
+drain()
+local sawFail, sawQ = false, false
+for i = CHAT_N, #CHAT do if CHAT[i] and CHAT[i]:find("no devolvió datos") then sawFail = true end end
+for i = n0 + 1, #SENT do if SENT[i][1]:sub(1, 1) == "Q" then sawQ = true end end
+assert(sawFail and sawQ, "respaldo por addon tras fallo de la API")
+-- diagnóstico: el clic se registra y se deja pasar al juego
+SlashCmdList.RECETARIO("diag")
+local nOrig = #origCalls
+click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
+assert(#origCalls == nOrig + 1, "diag deja pasar al juego")
+local sawRaw = false
+for _, m in ipairs(CHAT) do if m:find("ENLACE CRUDO") then sawRaw = true end end
+assert(sawRaw, "diag registra el enlace crudo")
+SlashCmdList.RECETARIO("diag")
 print("interceptación OK")
-
 -- mensaje de "sin datos" y comando
 ev(nil, "CHAT_MSG_ADDON", "Recetario", "E^nodata", "WHISPER", "Zed")
 SlashCmdList.RECETARIO("ayuda")

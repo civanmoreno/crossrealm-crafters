@@ -1,9 +1,9 @@
 ## Interface: 16001
 ## Title: Recetario
-## Notes: Guarda tus recetas de profesión y deja ver las de otros jugadores que tengan el addon al hacer clic en su enlace de profesión.
-## Notes-enUS: Saves your profession recipes and shows another player's recipes (if they run the addon) when you click their profession link.
+## Notes: Guarda tus recetas de profesión y abre su propia ventana con las recetas de cualquier jugador al hacer clic en su enlace de profesión (sin que tenga el addon).
+## Notes-enUS: Saves your profession recipes and opens its own window with any player's recipes when you click their profession link (they do not need the addon).
 ## Author: Recetario
-## Version: 0.4.1
+## Version: 0.5.0
 ## SavedVariables: RecetarioDB
 
 Core.lua

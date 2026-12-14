@@ -12,19 +12,25 @@ local es = (GetLocale() or ""):sub(1, 2) == "es"
 local L = es and {
     LOADING = "Recetario: recibiendo recetas de %s… (%d/%d)",
     LOADED = "Recetario: recibidas %d recetas de %s.",
-    NO_ADDON = "Recetario: %s no responde (¿no tiene el addon?). Se abre la ventana normal del juego.",
-    NO_DATA = "Recetario: %s aún no ha abierto su profesión con el addon. Se abre la ventana normal del juego.",
+    NO_ADDON = "Recetario: %s no responde por addon (¿no lo tiene?). No hay más vías para ver sus recetas.",
+    API_ASK = "Recetario: pidiendo al juego las recetas de %s…",
+    API_OK = "Recetario: el juego devolvió %d recetas de %s (sin necesitar su addon).",
+    API_FAIL = "Recetario: el servidor no devolvió datos de la profesión de %s. Probando el respaldo por mensajes de addon (solo funciona si tiene Recetario).",
+    NO_DATA = "Recetario: %s aún no ha abierto su profesión con el addon. No hay más vías para ver sus recetas.",
     NO_OWN = "Recetario: abre una de tus profesiones para guardar tus recetas.",
     SAVED = "Recetario: guardadas %d recetas de %s.",
-    HELP = "Recetario: /rec (mis recetas) · /rec ver Nombre",
+    HELP = "Recetario: /rec (mis recetas) · /rec ver Nombre · /rec diag (diagnóstico)",
 } or {
     LOADING = "Recetario: receiving recipes from %s… (%d/%d)",
     LOADED = "Recetario: received %d recipes from %s.",
-    NO_ADDON = "Recetario: %s did not answer (no addon?). Opening the default game window.",
-    NO_DATA = "Recetario: %s has not opened their profession with the addon yet. Opening the default game window.",
+    NO_ADDON = "Recetario: %s did not answer by addon (no addon?). No other way to see their recipes.",
+    API_ASK = "Recetario: asking the game for %s's recipes…",
+    API_OK = "Recetario: the game returned %d recipes of %s (no addon needed).",
+    API_FAIL = "Recetario: the server returned no profession data for %s. Trying the addon-message fallback (only works if they run Recetario).",
+    NO_DATA = "Recetario: %s has not opened their profession with the addon yet. No other way to see their recipes.",
     NO_OWN = "Recetario: open one of your professions to save your recipes.",
     SAVED = "Recetario: saved %d recipes of %s.",
-    HELP = "Recetario: /rec (my recipes) · /rec view Name",
+    HELP = "Recetario: /rec (my recipes) · /rec view Name · /rec diag (diagnostics)",
 }
 ns.L = L
 
@@ -39,11 +45,13 @@ local function myKey() return UnitName("player") end
 --------------------------------------------------------------------------
 local function clean(s) return (tostring(s or ""):gsub("[%^~|\n\r]", " ")) end
 
-function ns.Scrape()
+-- Lee la profesión abierta en el juego. linked=true permite leer la de otro jugador (enlace).
+function ns.ReadProfession(linked)
     local T = C_TradeSkillUI
     if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo) then return end
-    if T.IsTradeSkillLinked and T.IsTradeSkillLinked() then return end
-    if T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return end
+    local isLinked = T.IsTradeSkillLinked and T.IsTradeSkillLinked()
+    if isLinked and not linked then return end
+    if not linked and T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return end
     local base = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
     if not (base and base.professionID) then return end
 
@@ -84,17 +92,25 @@ function ns.Scrape()
         if a.cat ~= b.cat then return a.cat < b.cat end
         return a.name < b.name
     end)
+    return {
+        id = base.professionID, name = clean(base.professionName or "?"),
+        cur = base.skillLevel or 0, max = base.maxSkillLevel or 0,
+        cats = cats, recipes = recipes, time = time(),
+    }, isLinked
+end
+
+function ns.Scrape()
+    local prof = ns.ReadProfession(false)
+    if not prof then return end
+    local base = { professionID = prof.id, professionName = prof.name }
+    local recipes, cats = prof.recipes, prof.cats
 
     local _, class = UnitClass("player")
     local me = db.chars[myKey()] or { profs = {} }
     db.chars[myKey()] = me
     me.name, me.class, me.level = UnitName("player"), class, UnitLevel("player")
     me.guid = UnitGUID("player")
-    me.profs[base.professionID] = {
-        id = base.professionID, name = clean(base.professionName or "?"),
-        cur = base.skillLevel or 0, max = base.maxSkillLevel or 0,
-        cats = cats, recipes = recipes, time = time(),
-    }
+    me.profs[base.professionID] = prof
     me.last = base.professionID
     ns.lastSaved = #recipes
     return #recipes, base.professionName
@@ -325,9 +341,192 @@ local function parseTradeLink(link, text)
     return target, hint
 end
 
+--------------------------------------------------------------------------
+-- Vía 1 (sin addon en el otro jugador): pedir los datos al juego por C_TradeSkillUI
+--------------------------------------------------------------------------
+local API_TIMEOUT = 4
+local apiTry          -- intento en curso: { target, hint, link, t, done }
+local hiddenFrames = {}
+
+-- Mientras se espera la respuesta del juego, la ventana nativa (que falla) no se ve.
+local function hideNative()
+    for _, n in ipairs({ "ProfessionsFrame", "TradeSkillFrame" }) do
+        local fr = _G[n]
+        if fr and fr.SetAlpha and not hiddenFrames[n] then
+            hiddenFrames[n] = fr:GetAlpha()
+            fr:SetAlpha(0)
+            if fr.EnableMouse then fr:EnableMouse(false) end
+        end
+    end
+end
+
+local function showNative()
+    for n, a in pairs(hiddenFrames) do
+        local fr = _G[n]
+        if fr then fr:SetAlpha(a or 1); if fr.EnableMouse then fr:EnableMouse(true) end end
+        hiddenFrames[n] = nil
+    end
+end
+
+local function closeNative()
+    local T = C_TradeSkillUI
+    if T and T.CloseTradeSkill then pcall(T.CloseTradeSkill) end
+    showNative()
+end
+
+local function finishApi(try, reason)
+    if try.done then return end
+    local ok, prof, isLinked = pcall(ns.ReadProfession, true)
+    if not ok then prof = nil end
+    if prof and (isLinked or reason == "event") and #prof.recipes > 0 then
+        try.done = true
+        if apiTry == try then apiTry = nil end
+        closeNative()
+        local key = shortName(try.target)
+        local data = {
+            id = prof.id, name = prof.name, cur = prof.cur, max = prof.max, level = 0, class = "",
+            cats = prof.cats, recipes = prof.recipes, time = time(), owner = key,
+        }
+        db.cache[key] = data
+        say(L.API_OK:format(#data.recipes, key))
+        ns.ShowData(try.target, data)
+        return true
+    end
+    return false
+end
+
+-- Devuelve true si el clic queda atendido por Recetario.
+local function startApi(link, text, target, hint, orig, self)
+    local try = { target = target, hint = hint, link = link, t = GetTime() }
+    apiTry = try
+    say(L.API_ASK:format(shortName(target)))
+    hideNative()
+    -- se deja que el juego procese el enlace (así pide los datos al servidor) con la ventana oculta
+    if orig then pcall(orig, self, link, text, "LeftButton") end
+    C_Timer.After(API_TIMEOUT, function()
+        if try.done then return end
+        if finishApi(try, "timeout") then return end
+        try.done = true
+        if apiTry == try then apiTry = nil end
+        closeNative()
+        say(L.API_FAIL:format(shortName(target)))
+        ns.Request(target, hint, nil)   -- respaldo: mensajes de addon
+    end)
+end
+
+function ns.OnApiEvent(event)
+    local try = apiTry
+    if not try or try.done then return end
+    if event == "TRADE_SKILL_LIST_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
+        C_Timer.After(0.5, function() finishApi(try, "event") end)
+    end
+end
+
+--------------------------------------------------------------------------
+-- Diagnóstico (/rec diag)
+--------------------------------------------------------------------------
+local diag = { on = false }
+local DIAG_EVENTS = { "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE",
+    "TRADE_SKILL_DATA_SOURCE_CHANGING", "TRADE_SKILL_DATA_SOURCE_CHANGED", "TRADE_SKILL_DETAILS_UPDATE",
+    "TRADE_SKILL_NAME_UPDATE", "TRADE_SKILL_FILTER_UPDATE", "SKILL_LINES_CHANGED", "UPDATE_TRADESKILL_RECAST",
+    "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "UI_ERROR_MESSAGE", "LUA_WARNING" }
+local diagFrame
+local function dsay(msg) DEFAULT_CHAT_FRAME:AddMessage("|cff66ccff[diag]|r " .. msg) end
+local function esc(s) return (tostring(s):gsub("|", "||")) end
+
+local function diagState(tag)
+    local T = C_TradeSkillUI
+    local parts = { tag }
+    local function try(name, fn)
+        if not (T and T[name]) then parts[#parts + 1] = name .. "=NO EXISTE"; return end
+        local ok, r = pcall(fn)
+        parts[#parts + 1] = name .. "=" .. (ok and tostring(r) or ("ERROR " .. tostring(r)))
+    end
+    try("IsTradeSkillLinked", function() return T.IsTradeSkillLinked() end)
+    try("IsTradeSkillReady", function() return T.IsTradeSkillReady() end)
+    try("GetTradeSkillDisplayName", function() return T.GetTradeSkillDisplayName() end)
+    try("GetBaseProfessionInfo", function()
+        local b = T.GetBaseProfessionInfo()
+        return b and (tostring(b.professionID) .. "/" .. tostring(b.professionName) .. " " .. tostring(b.skillLevel) .. "/" .. tostring(b.maxSkillLevel)) or "nil"
+    end)
+    try("GetAllRecipeIDs", function()
+        local ids = T.GetAllRecipeIDs() or {}
+        local learned = 0
+        for _, id in ipairs(ids) do
+            local i = T.GetRecipeInfo and T.GetRecipeInfo(id)
+            if i and i.learned then learned = learned + 1 end
+        end
+        return #ids .. " (aprendidas " .. learned .. ")"
+    end)
+    for _, n in ipairs({ "ProfessionsFrame", "TradeSkillFrame" }) do
+        local fr = _G[n]
+        parts[#parts + 1] = n .. "=" .. (fr and (fr:IsShown() and "visible" or "oculta") or "no existe")
+    end
+    dsay(table.concat(parts, " | "))
+end
+
+local function logLink(link, text, button)
+    dsay("ENLACE CRUDO (" .. tostring(button) .. "): " .. esc(link))
+    local i = 0
+    for part in (link .. ":"):gmatch("(.-):") do
+        i = i + 1
+        dsay(("  campo %d = %s"):format(i, esc(part)))
+    end
+    local bits = link:match(":([%w%+/=_%-]+)$")
+    if bits and #bits >= 8 then dsay("  último campo (¿recetas codificadas?): " .. #bits .. " caracteres") end
+    dsay("  texto = " .. esc(text))
+end
+
+function ns.DiagLink(link, text, button)
+    if not diag.on or type(link) ~= "string" or not link:find("^trade:") then return end
+    logLink(link, text, button)
+    diagState("estado al hacer clic")
+    C_Timer.After(1, function() diagState("estado +1s") end)
+    C_Timer.After(4, function() diagState("estado +4s") end)
+end
+
+local function diagToggle()
+    diag.on = not diag.on
+    if diag.on then
+        diagFrame = diagFrame or CreateFrame("Frame")
+        diag.registered = {}
+        for _, e in ipairs(DIAG_EVENTS) do
+            if pcall(diagFrame.RegisterEvent, diagFrame, e) then diag.registered[#diag.registered + 1] = e end
+        end
+        diagFrame:SetScript("OnEvent", function(_, e, ...)
+            local args = {}
+            for i = 1, select("#", ...) do args[#args + 1] = esc(select(i, ...)) end
+            dsay("EVENTO " .. e .. (#args > 0 and (" (" .. table.concat(args, ", ") .. ")") or ""))
+        end)
+        if not diag.oldHandler and seterrorhandler and geterrorhandler then
+            diag.oldHandler = geterrorhandler()
+            seterrorhandler(function(err)
+                if diag.on then dsay("|cffff4444ERROR LUA:|r " .. esc(err)) end
+                return diag.oldHandler(err)
+            end)
+        end
+        if hooksecurefunc and not diag.hooked then
+            diag.hooked = true
+            hooksecurefunc("SetItemRef", function(link) if diag.on and type(link) == "string" and link:find("^trade:") then dsay("SetItemRef llamado: " .. esc(link)) end end)
+        end
+        dsay("diagnóstico ACTIVADO (el enlace se abrirá con el comportamiento normal del juego). Pulsa un enlace de profesión de otro jugador y copia lo que salga aquí. Eventos vigilados: " .. table.concat(diag.registered, ", "))
+        diagState("estado inicial")
+        local fns = {}
+        for _, n in ipairs({ "OpenTradeSkill", "ViewLinkedProfession", "GetTradeSkillDisplayName", "IsTradeSkillLinked",
+            "GetAllRecipeIDs", "GetRecipeInfo", "GetRecipeSchematic", "CloseTradeSkill", "GetLinkedTradeSkill", "OpenTradeSkillLink" }) do
+            fns[#fns + 1] = n .. (C_TradeSkillUI and C_TradeSkillUI[n] and "=sí" or "=no")
+        end
+        dsay("API C_TradeSkillUI: " .. table.concat(fns, " "))
+    else
+        if diagFrame then diagFrame:UnregisterAllEvents() end
+        dsay("diagnóstico DESACTIVADO")
+    end
+end
+
 -- true si el clic queda atendido por Recetario (no se llama al original)
-local function handleTradeLink(link, text, button, fallback)
+local function handleTradeLink(link, text, button, orig, self)
     if type(link) ~= "string" or not link:find("^trade:") then return false end
+    if diag.on then ns.DiagLink(link, text, button); return false end
     if button ~= "LeftButton" or (IsModifiedClick and IsModifiedClick()) then return false end
     local target, hint = parseTradeLink(link, text)
     if not target then return false end
@@ -336,7 +535,7 @@ local function handleTradeLink(link, text, button, fallback)
         if pickProfession(me, hint) then ns.ShowOwn(hint); return true end
         return false -- aún sin datos propios: comportamiento normal del juego
     end
-    ns.Request(target, hint, fallback)
+    startApi(link, text, target, hint, orig, self)
     return true
 end
 
@@ -346,14 +545,12 @@ local function wrapChatFrame(cf)
     if not orig then return end
     cf.recetarioWrapped = true
     cf:SetScript("OnHyperlinkClick", function(self, link, text, button, ...)
-        local ok, handled = pcall(handleTradeLink, link, text, button, function()
-            pcall(orig, self, link, text, button)
-        end)
+        local ok, handled = pcall(handleTradeLink, link, text, button, orig, self)
+        if not ok then geterrorhandler()(handled) end
         if ok and handled then return end
         return orig(self, link, text, button, ...)
     end)
 end
-
 local function wrapAllChatFrames()
     for i = 1, (NUM_CHAT_FRAMES or 10) + 10 do
         wrapChatFrame(_G["ChatFrame" .. i])
@@ -369,6 +566,7 @@ f:RegisterEvent("PLAYER_LOGIN")
 f:RegisterEvent("TRADE_SKILL_SHOW")
 f:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
 f:RegisterEvent("SKILL_LINES_CHANGED")
+pcall(f.RegisterEvent, f, "TRADE_SKILL_DATA_SOURCE_CHANGED")
 f:RegisterEvent("CHAT_MSG_ADDON")
 f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
     if event == "ADDON_LOADED" then
@@ -391,8 +589,14 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
             hooksecurefunc("FCF_OpenTemporaryWindow", function() C_Timer.After(0, wrapAllChatFrames) end)
         end
         C_Timer.After(3, wrapAllChatFrames)
-    elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" or event == "SKILL_LINES_CHANGED" then
-        ns.QueueScrape()
+    elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" or event == "SKILL_LINES_CHANGED"
+        or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
+        if apiTry and not apiTry.done then
+            if event ~= "SKILL_LINES_CHANGED" then hideNative() end
+            ns.OnApiEvent(event)
+        else
+            ns.QueueScrape()
+        end
     elseif event == "CHAT_MSG_ADDON" then
         if a1 == ns.PREFIX and a3 == "WHISPER" and a2 then
             xpcall(function() onMessage(a2, a4) end, geterrorhandler())
@@ -408,6 +612,10 @@ SlashCmdList.RECETARIO = function(msg)
     cmd = cmd and cmd:lower()
     if not cmd then
         ns.ShowOwn()
+    elseif cmd == "diag" then
+        diagToggle()
+    elseif cmd == "diag" then
+        diagToggle()
     elseif (cmd == "ver" or cmd == "view") and rest ~= "" then
         ns.Request(rest)
     else
