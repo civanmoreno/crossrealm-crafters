@@ -3,7 +3,7 @@
 ## Notes: Guarda tus recetas de profesión y deja ver las de otros jugadores que tengan el addon al hacer clic en su enlace de profesión.
 ## Notes-enUS: Saves your profession recipes and shows another player's recipes (if they run the addon) when you click their profession link.
 ## Author: Recetario
-## Version: 0.3.0
+## Version: 0.4.0
 ## SavedVariables: RecetarioDB
 
 Core.lua
