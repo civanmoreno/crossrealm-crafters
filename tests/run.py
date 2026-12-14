@@ -159,6 +159,20 @@ assert(#origCalls == nOrig + 1, "diag deja pasar al juego")
 local sawRaw = false
 for _, m in ipairs(CHAT) do if m:find("ENLACE CRUDO") then sawRaw = true end end
 assert(sawRaw, "diag registra el enlace crudo")
+assert(RecetarioDB.diag and #RecetarioDB.diag > 0, "diag guarda en SavedVariables")
+local savedRaw = false
+for _, m in ipairs(RecetarioDB.diag) do if m:find("ENLACE CRUDO") then savedRaw = true end end
+assert(savedRaw, "diag: enlace crudo en RecetarioDB.diag")
+-- con diag activo la ventana de Recetario se abre igual (vía API)
+RecetarioDB.cache = {}
+LINKED = true; ORIG_SET = function() LINKED = true end
+click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
+ev(nil, "TRADE_SKILL_LIST_UPDATE")
+drain()
+assert(RecetarioDB.cache.Alice and #RecetarioDB.cache.Alice.recipes == 40, "con diag Recetario se abre igual")
+for i = 1, 600 do RecetarioDB.diag[#RecetarioDB.diag + 1] = "x" end
+click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
+assert(#RecetarioDB.diag <= 500, "límite de líneas del diag")
 SlashCmdList.RECETARIO("diag")
 print("interceptación OK")
 -- mensaje de "sin datos" y comando

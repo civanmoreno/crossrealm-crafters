@@ -342,6 +342,24 @@ local function parseTradeLink(link, text)
 end
 
 --------------------------------------------------------------------------
+-- Registro de diagnóstico (solo escribe; nunca cambia el comportamiento)
+--------------------------------------------------------------------------
+local diag = { on = false }
+local DIAG_MAX_LINES = 500
+local function esc(s) return (tostring(s):gsub("|", "||")) end
+-- Escribe en el chat y en RecetarioDB.diag (SavedVariables, con límite de líneas).
+local function dsay(msg)
+    DEFAULT_CHAT_FRAME:AddMessage("|cff66ccff[diag]|r " .. msg)
+    if db then
+        db.diag = db.diag or {}
+        local t = db.diag
+        local stamp = date and date("%H:%M:%S") or "?"
+        t[#t + 1] = stamp .. " " .. (tostring(msg):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+        while #t > DIAG_MAX_LINES do table.remove(t, 1) end
+    end
+end
+
+--------------------------------------------------------------------------
 -- Vía 1 (sin addon en el otro jugador): pedir los datos al juego por C_TradeSkillUI
 --------------------------------------------------------------------------
 local API_TIMEOUT = 4
@@ -378,6 +396,10 @@ local function finishApi(try, reason)
     if try.done then return end
     local ok, prof, isLinked = pcall(ns.ReadProfession, true)
     if not ok then prof = nil end
+    if diag.on then
+        dsay(("C_TradeSkillUI datos (%s): ok=%s linked=%s recetas=%s prof=%s"):format(tostring(reason), tostring(ok),
+            tostring(isLinked), prof and tostring(#prof.recipes) or "nil", prof and esc(prof.name) or tostring(prof)))
+    end
     if prof and (isLinked or reason == "event") and #prof.recipes > 0 then
         try.done = true
         if apiTry == try then apiTry = nil end
@@ -425,14 +447,11 @@ end
 --------------------------------------------------------------------------
 -- Diagnóstico (/rec diag)
 --------------------------------------------------------------------------
-local diag = { on = false }
 local DIAG_EVENTS = { "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE",
     "TRADE_SKILL_DATA_SOURCE_CHANGING", "TRADE_SKILL_DATA_SOURCE_CHANGED", "TRADE_SKILL_DETAILS_UPDATE",
     "TRADE_SKILL_NAME_UPDATE", "TRADE_SKILL_FILTER_UPDATE", "SKILL_LINES_CHANGED", "UPDATE_TRADESKILL_RECAST",
     "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "UI_ERROR_MESSAGE", "LUA_WARNING" }
 local diagFrame
-local function dsay(msg) DEFAULT_CHAT_FRAME:AddMessage("|cff66ccff[diag]|r " .. msg) end
-local function esc(s) return (tostring(s):gsub("|", "||")) end
 
 local function diagState(tag)
     local T = C_TradeSkillUI
@@ -509,7 +528,7 @@ local function diagToggle()
             diag.hooked = true
             hooksecurefunc("SetItemRef", function(link) if diag.on and type(link) == "string" and link:find("^trade:") then dsay("SetItemRef llamado: " .. esc(link)) end end)
         end
-        dsay("diagnóstico ACTIVADO (el enlace se abrirá con el comportamiento normal del juego). Pulsa un enlace de profesión de otro jugador y copia lo que salga aquí. Eventos vigilados: " .. table.concat(diag.registered, ", "))
+        dsay("diagnóstico ACTIVADO (solo registra; Recetario se abre igual). Pulsa un enlace de profesión de otro jugador y haz /reload: el registro queda en RecetarioDB.diag (WTF/Account/*/SavedVariables/Recetario.lua). Eventos vigilados: " .. table.concat(diag.registered, ", "))
         diagState("estado inicial")
         local fns = {}
         for _, n in ipairs({ "OpenTradeSkill", "ViewLinkedProfession", "GetTradeSkillDisplayName", "IsTradeSkillLinked",
@@ -526,7 +545,7 @@ end
 -- true si el clic queda atendido por Recetario (no se llama al original)
 local function handleTradeLink(link, text, button, orig, self)
     if type(link) ~= "string" or not link:find("^trade:") then return false end
-    if diag.on then ns.DiagLink(link, text, button); return false end
+    if diag.on then ns.DiagLink(link, text, button) end -- solo registra; sigue el flujo normal
     if button ~= "LeftButton" or (IsModifiedClick and IsModifiedClick()) then return false end
     local target, hint = parseTradeLink(link, text)
     if not target then return false end
@@ -613,9 +632,12 @@ SlashCmdList.RECETARIO = function(msg)
     if not cmd then
         ns.ShowOwn()
     elseif cmd == "diag" then
-        diagToggle()
-    elseif cmd == "diag" then
-        diagToggle()
+        if rest:lower() == "borrar" or rest:lower() == "clear" then
+            if db then db.diag = {} end
+            say("registro de diagnóstico borrado")
+        else
+            diagToggle()
+        end
     elseif (cmd == "ver" or cmd == "view") and rest ~= "" then
         ns.Request(rest)
     else
