@@ -215,11 +215,11 @@ drain()
 LINKRECS = linkA
 local pel = RecetarioDB.cache["Alice|peletería"]
 assert(pel and pel.id == 333 and pel.name == "Peletería" and pel.cur == 300 and pel.max == 375 and #pel.recipes == 40, "nivel de la API del enlace (no propio)")
--- si el valor coincide con el propio en esa profesión, no se muestra
+-- (v0.9.4) si coincide con el propio, GetProfessionInfoBySkillLineID con el enlace activo sigue valiendo (es del dueño)
 GetProfessions = function() return 1 end
 GetProfessionInfo = function() return "Peletería", nil, 300, 375, nil, nil, 333 end
-local lc = ns.LinkedLevel(333, "Peletería")
-assert(lc == nil, "nivel igual al propio: sin dato")
+local lc, lm, lsrc = ns.LinkedLevel(333, "Peletería")
+assert(lc == 300 and lm == 375 and tostring(lsrc):find("BySkillLineID"), "nivel igual al propio: se muestra el del enlace")
 GetProfessions, GetProfessionInfo = nil, nil
 assert(ns.LinkedLevel(333, "Peletería") == 300, "sin profesión propia: se acepta")
 local sawShow = false

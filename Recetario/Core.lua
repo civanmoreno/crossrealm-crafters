@@ -267,7 +267,10 @@ function ns.LinkedLevel(sl, name)
     for k, v in pairs(own) do LG(("NIVEL propio (%s) = %s"):format(v, k)) end
     for _, c in ipairs(cands) do
         if c.cur and c.max and c.cur > 0 and c.max > 0 then
-            if own[c.cur .. "/" .. c.max] then
+            -- Con el enlace activo, GetProfessionInfoBySkillLineID y la barra nativa son del dueño del enlace
+            -- (comprobado en WoW Forever: Marroquinería ajena 300/300 sin tenerla); el resto puede ser propio.
+            local trusted = c.src:find("^GetProfessionInfoBySkillLineID") or c.src:find("barra ")
+            if own[c.cur .. "/" .. c.max] and not trusted then
                 LG(("NIVEL descartado %s: %d/%d coincide con el nivel PROPIO"):format(c.src, c.cur, c.max))
             else
                 return c.cur, c.max, c.src
