@@ -1,28 +1,41 @@
--- Recetario: ventana de recetas, estilo minimalista oscuro (fondo opaco) con acentos dorados.
+-- Recetario: ventana de recetas. Estilo minimalista oscuro (fondo SÓLIDO) con acentos dorados suaves.
 -- Todo dibujado con texturas de color (sin marcos de Blizzard); lista con ScrollBox.
+-- Estructura: cabecera (jugador | profesión) · columna izquierda (buscador, filtros, lista)
+-- · panel derecho (tarjeta del objeto, información, reactivos) · pie (contador y acciones).
 local ADDON, ns = ...
 local es = (GetLocale() or ""):sub(1, 2) == "es"
 local T = es and {
     SEARCH = "Buscar receta, categoría o reactivo", ALL = "Todas", RECIPES = "%d de %d recetas", REAGENTS = "Reactivos", WHISPER = "Susurrar",
-    LEVEL = "Nivel %d", EMPTY = "Sin resultados",
+    LEVEL = "Nivel %d", EMPTY = "Sin resultados", INFO = "Información", NREAG = "%d reactivos", ONEREAG = "1 reactivo",
+    COLLAPSE = "Plegar todo", EXPAND = "Desplegar todo", MAX = "máx.", UNKNOWN = "nivel desconocido",
     DIFF = { [0] = "Óptima", "Media", "Fácil", "Trivial" },
 } or {
     SEARCH = "Search recipe, category or reagent", ALL = "All", RECIPES = "%d of %d recipes", REAGENTS = "Reagents", WHISPER = "Whisper",
-    LEVEL = "Level %d", EMPTY = "No results",
+    LEVEL = "Level %d", EMPTY = "No results", INFO = "Information", NREAG = "%d reagents", ONEREAG = "1 reagent",
+    COLLAPSE = "Collapse all", EXPAND = "Expand all", MAX = "max", UNKNOWN = "unknown level",
     DIFF = { [0] = "Optimal", "Medium", "Easy", "Trivial" },
 }
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
-local WHITE = "Interface\\Buttons\\WHITE8x8"
 local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 
--- paleta (igual que maqueta/v3.html)
+-- paleta (maqueta/v3.html): fondo sólido, oro suave, texto cálido
 local GOLD = { 0.83, 0.71, 0.42 }
+local GOLD_HI = { 0.95, 0.84, 0.56 }
 local MUTED = { 0.55, 0.54, 0.51 }
 local TEXT = { 0.91, 0.90, 0.87 }
 -- dificultad: naranja, amarillo, verde, gris
 local DIFF = {
     [0] = { 1, 0.54, 0.30 }, [1] = { 0.95, 0.83, 0.29 }, [2] = { 0.37, 0.75, 0.42 }, [3] = { 0.48, 0.48, 0.48 },
 }
+-- medidas
+local W, H = 880, 600
+local HEAD_H, FOOT_H = 90, 46
+local LEFT_W = 364          -- ancho de la columna izquierda (hasta el divisor)
+local CARD_W = 474          -- ancho de la tarjeta/contenido del detalle
+local CW = CARD_W - 8       -- ancho del contenido con scroll (deja sitio al indicador)
+local PAD = 14              -- relleno interior de la caja de información
+local INFO_W = CW - 2 * PAD
+local MAX_REAG = 10
 
 local frame, view, provider
 local state = { collapsed = {}, selected = nil, data = nil, owner = nil, query = "", diff = nil }
@@ -175,6 +188,23 @@ local function rect(parent, layer, r, g, b, a)
     return t
 end
 
+-- Degradado suave. Los colores van en orden de lectura (izquierda→derecha, arriba→abajo).
+-- Si el cliente no admite SetGradient se usa el color medio (siempre sobre un fondo sólido).
+local function grad(t, orient, c1, c2)
+    local ok = false
+    if t.SetGradient and CreateColor then
+        t:SetColorTexture(1, 1, 1, 1)
+        local a, b = c1, c2
+        if orient == "VERTICAL" then a, b = c2, c1 end -- en vertical el primer color es el de abajo
+        ok = pcall(t.SetGradient, t, orient,
+            CreateColor(a[1], a[2], a[3], a[4] or 1), CreateColor(b[1], b[2], b[3], b[4] or 1))
+    end
+    if not ok then
+        t:SetColorTexture((c1[1] + c2[1]) / 2, (c1[2] + c2[2]) / 2, (c1[3] + c2[3]) / 2, ((c1[4] or 1) + (c2[4] or 1)) / 2)
+    end
+    return t
+end
+
 -- borde de 1 px con cuatro texturas
 local function border(parent, r, g, b, a)
     local e = {}
@@ -184,23 +214,61 @@ local function border(parent, r, g, b, a)
     e.r = rect(parent, "BORDER", r, g, b, a); e.r:SetPoint("TOPRIGHT"); e.r:SetPoint("BOTTOMRIGHT"); e.r:SetWidth(1)
     return e
 end
+local function setBorder(e, r, g, b, a)
+    for _, t in pairs(e) do t:SetColorTexture(r, g, b, a) end
+end
 
--- icono con marco fino
+-- icono con marco fino (el color del marco indica la calidad) y un halo exterior tenue
 local function makeIcon(parent, size)
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(size, size)
-    f.bg = rect(f, "BACKGROUND", 1, 1, 1, 0.05)
+    f.bg = rect(f, "BACKGROUND", 0, 0, 0, 0.6)
     f.bg:SetAllPoints()
     f.tex = f:CreateTexture(nil, "ARTWORK")
     f.tex:SetPoint("TOPLEFT", 1, -1)
     f.tex:SetPoint("BOTTOMRIGHT", -1, 1)
     f.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     f.edge = border(f, 1, 1, 1, 0.12)
+    -- sombra interior sobre el icono
+    f.shade = grad(f:CreateTexture(nil, "OVERLAY"), "VERTICAL", { 0, 0, 0, 0 }, { 0, 0, 0, 0.35 })
+    f.shade:SetPoint("TOPLEFT", 1, -1); f.shade:SetPoint("BOTTOMRIGHT", -1, 1)
     function f:SetIcon(tex) self.tex:SetTexture(tex or QUESTION) end
-    function f:SetEdge(r, g, b, a)
-        for _, t in pairs(self.edge) do t:SetColorTexture(r, g, b, a) end
-    end
+    function f:SetEdge(r, g, b, a) setBorder(self.edge, r, g, b, a) end
     return f
+end
+
+-- botón plano con borde dorado discreto
+local function makeButton(parent, w, h, label, primary)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(w, h)
+    b.bg = grad(b:CreateTexture(nil, "BACKGROUND"), "VERTICAL",
+        { GOLD[1], GOLD[2], GOLD[3], primary and 0.16 or 0.07 }, { GOLD[1], GOLD[2], GOLD[3], primary and 0.06 or 0.02 })
+    b.bg:SetAllPoints()
+    b.edge = border(b, GOLD[1], GOLD[2], GOLD[3], primary and 0.45 or 0.22)
+    b.hl = rect(b, "HIGHLIGHT", GOLD[1], GOLD[2], GOLD[3], 0.14)
+    b.hl:SetAllPoints()
+    b.label = fs(b, 12, primary and GOLD_HI or GOLD, "CENTER")
+    b.label:SetPoint("CENTER", 0, 0)
+    b.label:SetText(label)
+    function b:SetLabel(t) self.label:SetText(t) end
+    function b:SetEnabled(on)
+        self:EnableMouse(on)
+        self:SetAlpha(on and 1 or 0.35)
+    end
+    return b
+end
+
+-- título de sección: texto dorado en versalitas con un filete que se desvanece
+local function makeSection(parent)
+    local s = CreateFrame("Frame", nil, parent)
+    s:SetSize(CW, 16)
+    s.label = fs(s, 11, GOLD)
+    s.label:SetPoint("LEFT", 0, 0)
+    s.line = grad(s:CreateTexture(nil, "ARTWORK"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.35 }, { GOLD[1], GOLD[2], GOLD[3], 0 })
+    s.line:SetHeight(1)
+    s.line:SetPoint("LEFT", s.label, "RIGHT", 10, 0)
+    s.line:SetPoint("RIGHT", s, "RIGHT", 0, 0)
+    return s
 end
 
 local UP = { ["á"] = "Á", ["é"] = "É", ["í"] = "Í", ["ó"] = "Ó", ["ú"] = "Ú", ["ñ"] = "Ñ", ["ü"] = "Ü" }
@@ -208,9 +276,37 @@ local function upper(s)
     return (s:upper():gsub("[\195][\128-\191]", function(c) return UP[c:lower()] or c end))
 end
 
+-- icono de la profesión (respaldo: icono de la primera receta)
+local function professionIcon(data)
+    local function ok(v) return (type(v) == "number" and v > 0) or (type(v) == "string" and v ~= "") end
+    if C_TradeSkillUI and data.id then
+        if type(C_TradeSkillUI.GetProfessionInfoBySkillLineID) == "function" then
+            local good, p = pcall(C_TradeSkillUI.GetProfessionInfoBySkillLineID, data.id)
+            if good and type(p) == "table" and ok(p.icon) then return p.icon end
+        end
+        if type(C_TradeSkillUI.GetTradeSkillTexture) == "function" then
+            local good, t = pcall(C_TradeSkillUI.GetTradeSkillTexture, data.id)
+            if good and ok(t) then return t end
+        end
+    end
+    local r1 = data.recipes and data.recipes[1]
+    if r1 and ok(r1.icon) then return r1.icon end
+    return QUESTION
+end
+
 --------------------------------------------------------------------------
 -- Lista
 --------------------------------------------------------------------------
+local function updateCollapseButton()
+    if not frame or not frame.collapseBtn or not state.data then return end
+    local all = #state.data.cats > 0
+    for ci = 1, #state.data.cats do
+        if not state.collapsed[ci] then all = false; break end
+    end
+    state.allCollapsed = all
+    frame.collapseBtn:SetLabel(all and T.EXPAND or T.COLLAPSE)
+end
+
 local function rebuildList()
     if not frame or not state.data then return end
     local q = strtrim(state.query):lower():gsub("%s+", "")
@@ -248,20 +344,38 @@ local function rebuildList()
     view.empty:SetShown(#flat == 0)
     frame.count:SetText(T.RECIPES:format(shown, #state.data.recipes))
     if frame.search and frame.search.clear then frame.search.clear:SetShown((state.query or "") ~= "") end
+    updateCollapseButton()
 end
 
-local INFO_W = 440 -- ancho del texto de información
 local retries = 0
 
 local function infoLine(d, i)
     local ln = d.infoLines[i]
     if not ln then
-        ln = { l = fs(d.content, 14, TEXT), r = fs(d.content, 14, TEXT, "RIGHT") }
+        ln = { l = fs(d.box, 13, TEXT), r = fs(d.box, 13, TEXT, "RIGHT") }
         ln.l:SetWidth(INFO_W)
         ln.l:SetWordWrap(true)
         d.infoLines[i] = ln
     end
     return ln
+end
+
+-- indicador de scroll del detalle (barra fina a la derecha)
+local function updateThumb()
+    local d = frame and frame.detail
+    if not d or not d.thumb then return end
+    pcall(function()
+        local ch, sh = d.contentH, d.scroll:GetHeight()
+        if type(ch) ~= "number" or type(sh) ~= "number" or sh <= 0 or ch <= sh + 1 then d.thumb:Hide(); return end
+        local th = math.max(28, sh * sh / ch)
+        local sv = d.scroll:GetVerticalScroll()
+        if type(sv) ~= "number" then sv = 0 end
+        local pos = (sv / (ch - sh)) * (sh - th)
+        d.thumb:SetHeight(th)
+        d.thumb:ClearAllPoints()
+        d.thumb:SetPoint("TOPRIGHT", d.scroll, "TOPRIGHT", 7, -pos)
+        d.thumb:Show()
+    end)
 end
 
 local refreshSoon
@@ -275,46 +389,80 @@ local function updateDetail()
     d.name:SetText((info and info.name) or r.name)
     local nc = info and info.color
     if nc then d.name:SetTextColor(nc[1], nc[2], nc[3]) else d.name:SetTextColor(1, 1, 1) end
-    d.icon:SetEdge(nc and nc[1] or GOLD[1], nc and nc[2] or GOLD[2], nc and nc[3] or GOLD[3], nc and 0.8 or 0.30)
+    local er, eg, eb, ea = nc and nc[1] or GOLD[1], nc and nc[2] or GOLD[2], nc and nc[3] or GOLD[3], nc and 0.9 or 0.45
+    d.icon:SetEdge(er, eg, eb, ea)
+    setBorder(d.halo, er, eg, eb, nc and 0.28 or 0.14)
+    -- tarjeta: acento de calidad en el borde superior y barra lateral
+    d.cardTop:SetColorTexture(er, eg, eb, nc and 0.55 or 0.30)
+    -- dificultad como píldora
     local c = DIFF[r.diff] or DIFF[0]
-    d.diff:SetText("● " .. (T.DIFF[r.diff] or T.DIFF[0]))
-    d.diff:SetTextColor(c[1], c[2], c[3])
-    -- líneas de información
-    local y = 0
+    d.pillLabel:SetText(T.DIFF[r.diff] or T.DIFF[0])
+    d.pillLabel:SetTextColor(c[1], c[2], c[3])
+    d.pillDot:SetColorTexture(c[1], c[2], c[3], 1)
+    d.pillBg:SetColorTexture(c[1], c[2], c[3], 0.14)
+    setBorder(d.pillEdge, c[1], c[2], c[3], 0.50)
+    local sw = d.pillLabel:GetStringWidth()
+    if type(sw) ~= "number" or sw < 20 then sw = 44 end
+    d.pill:SetWidth(sw + 34)
+    local catName = state.data and state.data.cats and state.data.cats[r.cat]
+    d.catText:SetText(catName or "")
+
+    -- sección «Información»: caja con las líneas del tooltip
     local lines = info and info.lines or {}
-    for i = 1, math.max(#lines, #d.infoLines) do
-        local ln, data = d.infoLines[i], lines[i]
-        if data then
-            ln = infoLine(d, i)
+    local y = 0
+    local hasInfo = #lines > 0
+    d.secInfo:SetShown(hasInfo)
+    d.box:SetShown(hasInfo)
+    local boxH = 0
+    if hasInfo then
+        d.secInfo:ClearAllPoints()
+        d.secInfo:SetPoint("TOPLEFT", d.content, "TOPLEFT", 0, 0)
+        d.box:ClearAllPoints()
+        d.box:SetPoint("TOPLEFT", d.content, "TOPLEFT", 0, -24)
+        d.box:SetWidth(CW)
+        local ly = 12
+        for i = 1, #lines do
+            local ln, data = infoLine(d, i), lines[i]
             local lc = data.lc or TEXT
             ln.l:SetTextColor(lc[1], lc[2], lc[3])
             ln.l:SetWidth(data.r and INFO_W * 0.62 or INFO_W)
             ln.l:SetText(data.l or "")
             ln.l:ClearAllPoints()
-            ln.l:SetPoint("TOPLEFT", d.content, "TOPLEFT", 0, -y)
+            ln.l:SetPoint("TOPLEFT", d.box, "TOPLEFT", PAD, -ly)
             ln.l:Show()
             if data.r then
                 local rc = data.rc or TEXT
                 ln.r:SetTextColor(rc[1], rc[2], rc[3])
                 ln.r:SetText(data.r)
                 ln.r:ClearAllPoints()
-                ln.r:SetPoint("TOPRIGHT", d.content, "TOPLEFT", INFO_W, -y)
+                ln.r:SetPoint("TOPRIGHT", d.box, "TOPLEFT", CW - PAD, -ly)
                 ln.r:Show()
             else
                 ln.r:Hide()
             end
             local h = ln.l:GetStringHeight()
             if type(h) ~= "number" or h < 14 then h = 14 end
-            y = y + h + 3
-        elseif ln then
-            ln.l:Hide(); ln.r:Hide()
+            ly = ly + h + 4
         end
+        boxH = ly + 8
+        d.box:SetHeight(boxH)
+        y = 24 + boxH + 22
     end
-    if #lines > 0 then y = y + 14 end
-    d.header:ClearAllPoints()
-    d.header:SetPoint("TOPLEFT", d.content, "TOPLEFT", 0, -y)
-    d.header:SetText(#r.reag > 0 and upper(T.REAGENTS) or "")
-    local total = y + ((#r.reag > 0) and (14 + 6 + #r.reag * 42) or 0)
+    for i = #lines + 1, #d.infoLines do
+        d.infoLines[i].l:Hide(); d.infoLines[i].r:Hide()
+    end
+
+    -- sección «Reactivos»: tarjetas con icono, nombre, calidad y cantidad
+    local nr = math.min(#r.reag, MAX_REAG)
+    d.secReag:SetShown(nr > 0)
+    if nr > 0 then
+        d.secReag:ClearAllPoints()
+        d.secReag:SetPoint("TOPLEFT", d.content, "TOPLEFT", 0, -y)
+        d.secReag.label:SetText(upper(T.REAGENTS) .. "  |cff8c8a82" .. #r.reag .. "|r")
+    end
+    local reagTop = y + 26
+    local total = nr > 0 and (reagTop + nr * 52 - 6 + 6) or (y > 0 and (y - 22 + 6) or 1)
+    d.contentH = total
     d.content:SetHeight(math.max(1, total))
     if d.shownRecipe ~= r then
         d.shownRecipe = r
@@ -324,23 +472,35 @@ local function updateDetail()
         if d.scroll.SetVerticalScroll then d.scroll:SetVerticalScroll(0) end
     end
     if not complete then refreshSoon() end
-    for i = 1, 8 do
+    for i = 1, MAX_REAG do
         local line = d.reagents[i]
         local x = r.reag[i]
-        if x then
+        if x and i <= nr then
             line.itemID = x[1]
+            line:ClearAllPoints()
+            line:SetPoint("TOPLEFT", d.content, "TOPLEFT", 0, -(reagTop + (i - 1) * 52))
             line.icon:SetIcon(itemIcon(x[1]))
             line.count:SetText(x[2] .. "×")
             local n, q = itemName(x[1]), nil
             if C_Item and C_Item.GetItemQualityByID then q = C_Item.GetItemQualityByID(x[1]) end
             line.text:SetText(n or ("item:" .. x[1]))
             local col = q and q > 1 and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
-            if col then line.text:SetTextColor(col.r, col.g, col.b) else line.text:SetTextColor(TEXT[1], TEXT[2], TEXT[3]) end
+            if col then
+                line.text:SetTextColor(col.r, col.g, col.b)
+                line.icon:SetEdge(col.r, col.g, col.b, 0.85)
+            else
+                line.text:SetTextColor(TEXT[1], TEXT[2], TEXT[3])
+                line.icon:SetEdge(1, 1, 1, 0.14)
+            end
+            local qn = q and _G["ITEM_QUALITY" .. q .. "_DESC"]
+            line.qual:SetText(type(qn) == "string" and qn or "")
+            if col then line.qual:SetTextColor(col.r * 0.8, col.g * 0.8, col.b * 0.8) else line.qual:SetTextColor(MUTED[1], MUTED[2], MUTED[3]) end
             line:Show()
         else
             line:Hide()
         end
     end
+    updateThumb()
 end
 
 -- Reintento por temporizador (por si el evento de carga no llega): máx. 6 veces.
@@ -359,39 +519,47 @@ local function select_(r)
 end
 
 -- Una sola plantilla de fila para cabeceras y recetas (el ScrollBox reutiliza los frames).
+local ROW_W = 338
 local function buildRow(row)
-    row.hl = rect(row, "HIGHLIGHT", GOLD[1], GOLD[2], GOLD[3], 0.09)
-    row.hl:SetPoint("TOPLEFT", 0, -1); row.hl:SetPoint("BOTTOMRIGHT", 0, 1)
-    row.sel = rect(row, "BACKGROUND", GOLD[1], GOLD[2], GOLD[3], 0.10)
-    row.sel:SetPoint("TOPLEFT", 0, -1); row.sel:SetPoint("BOTTOMRIGHT", 0, 1)
+    -- ----- receta -----
+    row.hl = grad(row:CreateTexture(nil, "HIGHLIGHT"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.10 }, { GOLD[1], GOLD[2], GOLD[3], 0.01 })
+    row.hl:SetPoint("TOPLEFT", 6, -1); row.hl:SetPoint("BOTTOMRIGHT", -6, 1)
+    row.sel = grad(row:CreateTexture(nil, "BACKGROUND"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.20 }, { GOLD[1], GOLD[2], GOLD[3], 0.03 })
+    row.sel:SetPoint("TOPLEFT", 6, -1); row.sel:SetPoint("BOTTOMRIGHT", -6, 1)
     row.selBar = rect(row, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 1)
-    row.selBar:SetPoint("TOPLEFT", 0, -1); row.selBar:SetPoint("BOTTOMLEFT", 0, 1); row.selBar:SetWidth(2)
-    -- receta: sangrada bajo su categoría, texto algo más pequeño y aire vertical
-    row.icon = makeIcon(row, 22)
-    row.icon:SetPoint("LEFT", 16, 0)
-    row.text = fs(row, 12, TEXT)
-    row.text:SetPoint("LEFT", row.icon, "RIGHT", 10, 0)
-    row.text:SetPoint("RIGHT", -24, 0)
+    row.selBar:SetPoint("TOPLEFT", 6, -3); row.selBar:SetPoint("BOTTOMLEFT", 6, 3); row.selBar:SetWidth(3)
+    row.icon = makeIcon(row, 28)
+    row.icon:SetPoint("LEFT", 18, 0)
+    row.text = fs(row, 13, TEXT)
+    row.text:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, 0)
+    row.text:SetWidth(ROW_W - 18 - 28 - 10 - 18)
     row.text:SetWordWrap(false)
-    row.dot = rect(row, "ARTWORK", 1, 1, 1, 1)
-    row.dot:SetSize(5, 5)
-    row.dot:SetPoint("RIGHT", -12, 0)
-    -- separador muy sutil entre recetas
-    row.sep = rect(row, "ARTWORK", 1, 1, 1, 0.045)
+    row.sub = fs(row, 10, MUTED)
+    row.sub:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 10, 0)
+    row.sub:SetWidth(ROW_W - 18 - 28 - 10 - 18)
+    row.sub:SetWordWrap(false)
+    -- separador fino entre recetas
+    row.sep = rect(row, "ARTWORK", 1, 1, 1, 0.04)
     row.sep:SetHeight(1)
-    row.sep:SetPoint("BOTTOMLEFT", 16, 0)
-    row.sep:SetPoint("BOTTOMRIGHT", -8, 0)
-    -- cabecera de categoría: pegada abajo, con espacio libre encima para separar grupos
+    row.sep:SetPoint("BOTTOMLEFT", 18, 0)
+    row.sep:SetPoint("BOTTOMRIGHT", -10, 0)
+    -- ----- cabecera de categoría: banda dorada tenue con contador -----
+    row.band = grad(row:CreateTexture(nil, "BACKGROUND"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.14 }, { GOLD[1], GOLD[2], GOLD[3], 0.02 })
+    row.band:SetPoint("BOTTOMLEFT", 6, 4); row.band:SetPoint("BOTTOMRIGHT", -6, 4); row.band:SetHeight(28)
+    row.bandBar = rect(row, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.75)
+    row.bandBar:SetPoint("BOTTOMLEFT", 6, 4); row.bandBar:SetSize(2, 28)
+    row.sign = fs(row, 14, GOLD, "CENTER")
+    row.sign:SetPoint("LEFT", row.band, "LEFT", 8, 0)
+    row.sign:SetWidth(14)
     row.cat = fs(row, 11, GOLD)
-    row.cat:SetPoint("BOTTOMLEFT", 8, 9)
-    row.line = rect(row, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.22)
-    row.line:SetHeight(1)
-    row.line:SetPoint("LEFT", row.cat, "RIGHT", 10, 0)
-    row.line:SetPoint("RIGHT", -30, 0)
-    row.sign = fs(row, 13, GOLD, "RIGHT")
-    row.sign:SetPoint("BOTTOMRIGHT", -12, 8)
-    row.hhl = rect(row, "HIGHLIGHT", GOLD[1], GOLD[2], GOLD[3], 0.06)
-    row.hhl:SetPoint("BOTTOMLEFT", 0, 2); row.hhl:SetPoint("BOTTOMRIGHT", 0, 2); row.hhl:SetHeight(24)
+    row.cat:SetPoint("LEFT", row.band, "LEFT", 28, 0)
+    row.pill = rect(row, "ARTWORK", 1, 1, 1, 0.08)
+    row.pill:SetSize(30, 16)
+    row.pill:SetPoint("RIGHT", row.band, "RIGHT", -8, 0)
+    row.n = fs(row, 10, TEXT, "CENTER")
+    row.n:SetPoint("CENTER", row.pill, "CENTER", 0, 0)
+    row.hhl = rect(row, "HIGHLIGHT", GOLD[1], GOLD[2], GOLD[3], 0.07)
+    row.hhl:SetPoint("BOTTOMLEFT", 6, 4); row.hhl:SetPoint("BOTTOMRIGHT", -6, 4); row.hhl:SetHeight(28)
     function row:Refresh()
         if self.recipe then self.sel:SetShown(self.recipe == state.selected); self.selBar:SetShown(self.recipe == state.selected) end
     end
@@ -400,14 +568,16 @@ end
 local function initItem(row, d)
     if not row.text then buildRow(row) end
     local isHeader = d.header and true or false
-    row.icon:SetShown(not isHeader); row.text:SetShown(not isHeader); row.dot:SetShown(not isHeader)
-    row.cat:SetShown(isHeader); row.line:SetShown(isHeader); row.sign:SetShown(isHeader)
+    row.icon:SetShown(not isHeader); row.text:SetShown(not isHeader); row.sub:SetShown(not isHeader)
+    row.band:SetShown(isHeader); row.bandBar:SetShown(isHeader); row.sign:SetShown(isHeader); row.cat:SetShown(isHeader)
+    row.pill:SetShown(isHeader); row.n:SetShown(isHeader)
     row.sep:SetShown(not isHeader)
     row.hl:SetShown(not isHeader); row.hhl:SetShown(isHeader)
     if isHeader then
         row.recipe = nil
         row.sel:Hide(); row.selBar:Hide()
-        row.cat:SetText(upper(d.name) .. "  |cff8c8a82" .. (d.n or 0) .. "|r")
+        row.cat:SetText(upper(d.name))
+        row.n:SetText(tostring(d.n or 0))
         row.sign:SetText(d.collapsed and "+" or "–")
         row:SetScript("OnClick", function()
             state.collapsed[d.cat] = not state.collapsed[d.cat]
@@ -419,10 +589,11 @@ local function initItem(row, d)
         row.text:SetText(r.name)
         local c = DIFF[r.diff] or DIFF[0]
         row.text:SetTextColor(c[1], c[2], c[3])
-        row.dot:SetColorTexture(c[1], c[2], c[3], 1)
+        local nr = #r.reag
+        row.sub:SetText(nr == 1 and T.ONEREAG or T.NREAG:format(nr))
         row.icon:SetIcon((r.icon and r.icon ~= 0) and r.icon or QUESTION)
         local ci = infoCache[r.id]
-        if ci and ci.color then row.icon:SetEdge(ci.color[1], ci.color[2], ci.color[3], 0.75) else row.icon:SetEdge(1, 1, 1, 0.12) end
+        if ci and ci.color then row.icon:SetEdge(ci.color[1], ci.color[2], ci.color[3], 0.85) else row.icon:SetEdge(1, 1, 1, 0.12) end
         row:SetScript("OnClick", function() select_(r) end)
         row:Refresh()
     end
@@ -433,7 +604,7 @@ end
 --------------------------------------------------------------------------
 local function createFrame()
     frame = CreateFrame("Frame", "RecetarioFrame", UIParent)
-    frame:SetSize(820, 560)
+    frame:SetSize(W, H)
     frame:SetPoint("CENTER")
     frame:SetFrameStrata("HIGH")
     frame:SetMovable(true)
@@ -444,74 +615,125 @@ local function createFrame()
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
     tinsert(UISpecialFrames, "RecetarioFrame")
 
-    -- fondo sólido y borde dorado muy sutil
+    -- fondo sólido, borde dorado discreto y un segundo filete interior casi invisible
     local bg = rect(frame, "BACKGROUND", 0.055, 0.055, 0.067, 1)
     bg:SetAllPoints()
-    border(frame, GOLD[1], GOLD[2], GOLD[3], 0.20)
+    border(frame, GOLD[1], GOLD[2], GOLD[3], 0.30)
+    local inner = CreateFrame("Frame", nil, frame)
+    inner:SetPoint("TOPLEFT", 3, -3); inner:SetPoint("BOTTOMRIGHT", -3, 3)
+    border(inner, 1, 1, 1, 0.035)
+    -- esquinas doradas (detalle discreto)
+    for _, cn in ipairs({ { "TOPLEFT", 1, -1 }, { "TOPRIGHT", -1, -1 }, { "BOTTOMLEFT", 1, 1 }, { "BOTTOMRIGHT", -1, 1 } }) do
+        local h = rect(frame, "OVERLAY", GOLD[1], GOLD[2], GOLD[3], 0.75)
+        h:SetSize(10, 1); h:SetPoint(cn[1], cn[2], cn[3])
+        local v = rect(frame, "OVERLAY", GOLD[1], GOLD[2], GOLD[3], 0.75)
+        v:SetSize(1, 10); v:SetPoint(cn[1], cn[2], cn[3])
+    end
 
-    -- cabecera: jugador a la izquierda; profesión + barra fina a la derecha
-    frame.player = fs(frame, 18, { 1, 1, 1 })
-    frame.player:SetPoint("TOPLEFT", 22, -18)
+    ---------------- cabecera ----------------
+    local head = grad(frame:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { 1, 1, 1, 0.045 }, { 1, 1, 1, 0 })
+    head:SetPoint("TOPLEFT", 1, -1); head:SetPoint("TOPRIGHT", -1, -1); head:SetHeight(HEAD_H - 1)
+    -- barra de color de clase junto al nombre
+    frame.accent = rect(frame, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 1)
+    frame.accent:SetSize(3, 54)
+    frame.accent:SetPoint("TOPLEFT", 18, -18)
+    frame.player = fs(frame, 21, { 1, 1, 1 })
+    frame.player:SetPoint("TOPLEFT", 32, -17)
     frame.meta = fs(frame, 12, MUTED)
-    frame.meta:SetPoint("TOPLEFT", frame.player, "BOTTOMLEFT", 0, -4)
+    frame.meta:SetPoint("TOPLEFT", frame.player, "BOTTOMLEFT", 0, -6)
+    frame.realm = fs(frame, 11, MUTED)
+    frame.realm:SetPoint("TOPLEFT", frame.meta, "BOTTOMLEFT", 0, -4)
 
     local close = CreateFrame("Button", nil, frame)
-    close:SetSize(26, 26)
-    close:SetPoint("TOPRIGHT", -14, -16)
+    close:SetSize(24, 24)
+    close:SetPoint("TOPRIGHT", -10, -10)
     close.hl = rect(close, "HIGHLIGHT", 1, 1, 1, 0.07)
     close.hl:SetAllPoints()
+    close.lines = {}
     for _, ang in ipairs({ 45, -45 }) do
         local l = rect(close, "ARTWORK", MUTED[1], MUTED[2], MUTED[3], 1)
-        l:SetSize(13, 1.5)
+        l:SetSize(12, 1.5)
         l:SetPoint("CENTER")
         if l.SetRotation then l:SetRotation(math.rad(ang)) end
+        close.lines[#close.lines + 1] = l
     end
+    close:SetScript("OnEnter", function(self) for _, l in ipairs(self.lines) do l:SetColorTexture(1, 1, 1, 1) end end)
+    close:SetScript("OnLeave", function(self) for _, l in ipairs(self.lines) do l:SetColorTexture(MUTED[1], MUTED[2], MUTED[3], 1) end end)
     close:SetScript("OnClick", function() frame:Hide() end)
 
+    -- bloque de profesión: icono con marco + nombre + barra de habilidad
+    frame.profIcon = makeIcon(frame, 50)
+    frame.profIcon:SetPoint("TOPRIGHT", -50, -20)
+    frame.profIcon:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.55)
+    local barW = 250
     local bar = CreateFrame("Frame", nil, frame)
-    bar:SetSize(230, 3)
-    bar:SetPoint("TOPRIGHT", close, "TOPLEFT", -16, -21)
-    local barBg = rect(bar, "BACKGROUND", 1, 1, 1, 0.08)
-    barBg:SetAllPoints()
-    bar.fill = rect(bar, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 1)
-    bar.fill:SetPoint("TOPLEFT"); bar.fill:SetPoint("BOTTOMLEFT")
+    bar:SetSize(barW, 10)
+    bar:SetPoint("BOTTOMRIGHT", frame.profIcon, "BOTTOMLEFT", -14, 0)
+    bar.bg = rect(bar, "BACKGROUND", 0, 0, 0, 0.55)
+    bar.bg:SetAllPoints()
+    bar.edge = border(bar, GOLD[1], GOLD[2], GOLD[3], 0.30)
+    bar.fill = grad(bar:CreateTexture(nil, "ARTWORK"), "VERTICAL", { 0.98, 0.86, 0.55, 1 }, { 0.68, 0.54, 0.24, 1 })
+    bar.fill:SetPoint("TOPLEFT", 1, -1); bar.fill:SetPoint("BOTTOMLEFT", 1, 1)
     bar.fill:SetWidth(1)
+    bar.shine = rect(bar, "OVERLAY", 1, 1, 1, 0.16)
+    bar.shine:SetPoint("TOPLEFT", bar.fill, "TOPLEFT", 0, 0)
+    bar.shine:SetPoint("TOPRIGHT", bar.fill, "TOPRIGHT", 0, 0)
+    bar.shine:SetHeight(3)
+    -- marcas cada 25 %
+    for i = 1, 3 do
+        local tk = rect(bar, "OVERLAY", 0, 0, 0, 0.45)
+        tk:SetSize(1, 8)
+        tk:SetPoint("LEFT", bar, "LEFT", math.floor(barW * i / 4), 0)
+    end
     frame.bar = bar
-    frame.rankName = fs(frame, 12, MUTED)
-    frame.rankName:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 6)
-    frame.rank = fs(frame, 12, GOLD, "RIGHT")
-    frame.rank:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, 6)
+    frame.rankName = fs(frame, 17, GOLD_HI)
+    frame.rankName:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 9)
+    frame.rank = fs(frame, 12, TEXT, "RIGHT")
+    frame.rank:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, 9)
 
-    -- separadores
-    local top = rect(frame, "ARTWORK", 1, 1, 1, 0.08)
-    top:SetPoint("TOPLEFT", 0, -64); top:SetPoint("TOPRIGHT", 0, -64); top:SetHeight(1)
+    ---------------- fondos de columnas y divisores ----------------
+    local left = rect(frame, "BACKGROUND", 0.045, 0.045, 0.056, 1)
+    left:SetPoint("TOPLEFT", 1, -HEAD_H); left:SetPoint("BOTTOMLEFT", 1, FOOT_H)
+    left:SetWidth(LEFT_W - 1)
+    local footBg = rect(frame, "BACKGROUND", 0.042, 0.042, 0.052, 1)
+    footBg:SetPoint("BOTTOMLEFT", 1, 1); footBg:SetPoint("BOTTOMRIGHT", -1, 1); footBg:SetHeight(FOOT_H - 1)
+    -- divisor bajo la cabecera: filete dorado que se desvanece hacia los lados
+    local top = grad(frame:CreateTexture(nil, "ARTWORK"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.45 }, { GOLD[1], GOLD[2], GOLD[3], 0.05 })
+    top:SetPoint("TOPLEFT", 1, -HEAD_H); top:SetPoint("TOPRIGHT", -1, -HEAD_H); top:SetHeight(1)
     local foot = rect(frame, "ARTWORK", 1, 1, 1, 0.08)
-    foot:SetPoint("BOTTOMLEFT", 0, 42); foot:SetPoint("BOTTOMRIGHT", 0, 42); foot:SetHeight(1)
+    foot:SetPoint("BOTTOMLEFT", 1, FOOT_H); foot:SetPoint("BOTTOMRIGHT", -1, FOOT_H); foot:SetHeight(1)
     local mid = rect(frame, "ARTWORK", 1, 1, 1, 0.08)
-    mid:SetPoint("TOPLEFT", 330, -65); mid:SetPoint("BOTTOMLEFT", 330, 43); mid:SetWidth(1)
+    mid:SetPoint("TOPLEFT", LEFT_W, -HEAD_H - 1); mid:SetPoint("BOTTOMLEFT", LEFT_W, FOOT_H + 1); mid:SetWidth(1)
+    -- sombras interiores bajo la cabecera y sobre el pie
+    local sh1 = grad(frame:CreateTexture(nil, "ARTWORK"), "VERTICAL", { 0, 0, 0, 0.35 }, { 0, 0, 0, 0 })
+    sh1:SetPoint("TOPLEFT", 1, -HEAD_H - 1); sh1:SetPoint("TOPRIGHT", -1, -HEAD_H - 1); sh1:SetHeight(10)
+    local sh2 = grad(frame:CreateTexture(nil, "ARTWORK"), "VERTICAL", { 0, 0, 0, 0 }, { 0, 0, 0, 0.30 })
+    sh2:SetPoint("BOTTOMLEFT", 1, FOOT_H + 1); sh2:SetPoint("BOTTOMRIGHT", -1, FOOT_H + 1); sh2:SetHeight(8)
 
-    -- buscador discreto
+    ---------------- buscador ----------------
     local search = CreateFrame("EditBox", "RecetarioSearchBox", frame)
-    search:SetSize(298, 30)
-    search:SetPoint("TOPLEFT", 16, -78)
+    search:SetSize(324, 32)
+    search:SetPoint("TOPLEFT", 14, -(HEAD_H + 14))
     search:SetAutoFocus(false)
     search:SetFont(FONT, 13, "")
     search:SetTextColor(TEXT[1], TEXT[2], TEXT[3])
-    search:SetTextInsets(32, 28, 0, 0)
+    search:SetTextInsets(34, 30, 0, 0)
     search:SetMaxLetters(60)
-    search.bg = rect(search, "BACKGROUND", 1, 1, 1, 0.05)
+    search.bg = grad(search:CreateTexture(nil, "BACKGROUND"), "VERTICAL", { 1, 1, 1, 0.075 }, { 1, 1, 1, 0.03 })
     search.bg:SetAllPoints()
-    search.edge = border(search, GOLD[1], GOLD[2], GOLD[3], 0)
+    search.edge = border(search, 1, 1, 1, 0.10)
     local mag = search:CreateTexture(nil, "ARTWORK")
     mag:SetTexture("Interface\\Common\\UI-Searchbox-Icon")
     mag:SetSize(14, 14)
-    mag:SetPoint("LEFT", 10, 0)
-    mag:SetVertexColor(0.9, 0.9, 0.9)
-    mag:SetAlpha(0.5)
+    mag:SetPoint("LEFT", 12, 0)
+    mag:SetVertexColor(GOLD[1], GOLD[2], GOLD[3])
+    mag:SetAlpha(0.7)
     search.placeholder = fs(search, 13, MUTED)
-    search.placeholder:SetPoint("LEFT", 32, 0)
+    search.placeholder:SetPoint("LEFT", 34, 0)
     search.placeholder:SetText(T.SEARCH)
-    local function setEdge(a) for _, t in pairs(search.edge) do t:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], a) end end
+    local function setEdge(on)
+        if on then setBorder(search.edge, GOLD[1], GOLD[2], GOLD[3], 0.50) else setBorder(search.edge, 1, 1, 1, 0.10) end
+    end
     search:SetScript("OnTextChanged", function(self)
         local text = self:GetText() or ""
         self.placeholder:SetShown(text == "")
@@ -525,13 +747,13 @@ local function createFrame()
         self:ClearFocus()
     end)
     search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    search:SetScript("OnEditFocusGained", function() setEdge(0.30) end)
-    search:SetScript("OnEditFocusLost", function() setEdge(0) end)
+    search:SetScript("OnEditFocusGained", function() setEdge(true) end)
+    search:SetScript("OnEditFocusLost", function() setEdge(false) end)
     frame.search = search
     local clear = CreateFrame("Button", nil, search)
     clear:SetSize(22, 22)
-    clear:SetPoint("RIGHT", -4, 0)
-    clear.label = fs(clear, 16, MUTED, "CENTER")
+    clear:SetPoint("RIGHT", -5, 0)
+    clear.label = fs(clear, 17, MUTED, "CENTER")
     clear.label:SetPoint("CENTER", 0, 1)
     clear.label:SetText("×")
     clear:SetScript("OnEnter", function(self) self.label:SetTextColor(1, 1, 1) end)
@@ -540,30 +762,35 @@ local function createFrame()
     clear:Hide()
     search.clear = clear
 
-    -- filtros por dificultad (Todas / Óptima / Media / Fácil / Trivial)
+    ---------------- chips de dificultad ----------------
     frame.chips = {}
     local function updateChips()
         for _, ch in ipairs(frame.chips) do
             local on = (state.diff == ch.value)
             local c = ch.color
-            ch.bg:SetColorTexture(c[1], c[2], c[3], on and 0.20 or 0.05)
-            for _, t in pairs(ch.edge) do t:SetColorTexture(c[1], c[2], c[3], on and 0.65 or 0.12) end
+            ch.bg:SetColorTexture(c[1], c[2], c[3], on and 0.22 or 0.04)
+            setBorder(ch.edge, c[1], c[2], c[3], on and 0.70 or 0.14)
             ch.label:SetTextColor(on and 1 or c[1], on and 1 or c[2], on and 1 or c[3])
+            ch.dot:SetShown(ch.value ~= nil)
         end
     end
     frame.updateChips = updateChips
-    local defs = { { nil, T.ALL, GOLD, 50 } }
-    for i = 0, 3 do defs[#defs + 1] = { i, T.DIFF[i], DIFF[i], 58 } end
+    local defs = { { nil, T.ALL, GOLD, 52 } }
+    for i = 0, 3 do defs[#defs + 1] = { i, T.DIFF[i], DIFF[i], 64 } end
     local prev
     for _, df in ipairs(defs) do
         local ch = CreateFrame("Button", nil, frame)
-        ch:SetSize(df[4], 22)
+        ch:SetSize(df[4], 24)
         if prev then ch:SetPoint("LEFT", prev, "RIGHT", 4, 0) else ch:SetPoint("TOPLEFT", search, "BOTTOMLEFT", 0, -8) end
         ch.value, ch.color = df[1], df[3]
-        ch.bg = rect(ch, "BACKGROUND", 1, 1, 1, 0.05); ch.bg:SetAllPoints()
+        ch.bg = rect(ch, "BACKGROUND", 1, 1, 1, 0.04); ch.bg:SetAllPoints()
         ch.edge = border(ch, 1, 1, 1, 0.12)
         ch.hl = rect(ch, "HIGHLIGHT", 1, 1, 1, 0.08); ch.hl:SetAllPoints()
-        ch.label = fs(ch, 11, df[3], "CENTER"); ch.label:SetPoint("CENTER")
+        ch.dot = rect(ch, "ARTWORK", df[3][1], df[3][2], df[3][3], 1)
+        ch.dot:SetSize(5, 5)
+        ch.dot:SetPoint("LEFT", 8, 0)
+        ch.label = fs(ch, 11, df[3], "CENTER")
+        if df[1] == nil then ch.label:SetPoint("CENTER") else ch.label:SetPoint("CENTER", 4, 0) end
         ch.label:SetText(df[2])
         ch:SetScript("OnClick", function(self)
             state.diff = (state.diff == self.value) and nil or self.value
@@ -574,41 +801,76 @@ local function createFrame()
         prev = ch
     end
     updateChips()
+    local chipLine = rect(frame, "ARTWORK", 1, 1, 1, 0.06)
+    chipLine:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -(HEAD_H + 14 + 32 + 8 + 24 + 9))
+    chipLine:SetSize(LEFT_W - 1, 1)
 
-    -- lista
+    ---------------- lista ----------------
+    local listTop = HEAD_H + 14 + 32 + 8 + 24 + 9 + 4
     local scrollBox = CreateFrame("Frame", nil, frame, "WowScrollBoxList")
-    scrollBox:SetPoint("TOPLEFT", 8, -152)
-    scrollBox:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", 318, 50)
+    scrollBox:SetPoint("TOPLEFT", 6, -listTop)
+    scrollBox:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", 6 + ROW_W, FOOT_H + 6)
     local scrollBar = CreateFrame("EventFrame", nil, frame, "MinimalScrollBar")
-    scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 4, 0)
-    scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 4, 0)
+    scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 3, -2)
+    scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 3, 2)
     local lv = CreateScrollBoxListLinearView()
-    lv:SetElementExtentCalculator(function(_, d) return d.header and 40 or 34 end)
+    lv:SetElementExtentCalculator(function(_, d) return d.header and 44 or 42 end)
     lv:SetElementFactory(function(factory) factory("Button", initItem) end)
     ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, lv)
-    pcall(function() scrollBox:SetPanExtent(64) end)
+    pcall(function() scrollBox:SetPanExtent(84) end)
     view = { scrollBox = scrollBox }
     view.empty = fs(frame, 13, MUTED, "CENTER")
     view.empty:SetPoint("CENTER", scrollBox)
     view.empty:SetText(T.EMPTY)
     view.empty:Hide()
 
-    -- detalle
+    ---------------- detalle ----------------
     local d = CreateFrame("Frame", nil, frame)
-    d:SetPoint("TOPLEFT", 331, -65)
-    d:SetPoint("BOTTOMRIGHT", -1, 43)
-    -- fondo sólido algo más claro que la lista
+    d:SetPoint("TOPLEFT", LEFT_W + 1, -HEAD_H - 1)
+    d:SetPoint("BOTTOMRIGHT", -1, FOOT_H + 1)
+    -- fondo sólido algo más claro que la lista, con degradado muy suave hacia abajo
     d.bg = rect(d, "BACKGROUND", 0.075, 0.075, 0.09, 1)
     d.bg:SetAllPoints()
-    d.icon = makeIcon(d, 56)
-    d.icon:SetPoint("TOPLEFT", 28, -24)
-    d.icon:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.30)
-    d.name = fs(d, 22, { 1, 1, 1 })
-    d.name:SetPoint("TOPLEFT", d.icon, "TOPRIGHT", 16, -6)
-    d.name:SetPoint("RIGHT", -28, 0)
+    d.glow = grad(d:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { GOLD[1], GOLD[2], GOLD[3], 0.05 }, { GOLD[1], GOLD[2], GOLD[3], 0 })
+    d.glow:SetPoint("TOPLEFT"); d.glow:SetPoint("TOPRIGHT"); d.glow:SetHeight(180)
+
+    -- tarjeta del objeto resultante
+    local card = CreateFrame("Frame", nil, d)
+    card:SetPoint("TOPLEFT", 20, -20)
+    card:SetSize(CARD_W, 104)
+    card.bg = grad(card:CreateTexture(nil, "BACKGROUND"), "HORIZONTAL", { 1, 1, 1, 0.065 }, { 1, 1, 1, 0.02 })
+    card.bg:SetAllPoints()
+    card.edge = border(card, 1, 1, 1, 0.09)
+    d.cardTop = rect(card, "OVERLAY", GOLD[1], GOLD[2], GOLD[3], 0.4)
+    d.cardTop:SetPoint("TOPLEFT", 0, 0); d.cardTop:SetPoint("TOPRIGHT", 0, 0); d.cardTop:SetHeight(2)
+    d.card = card
+    -- halo + icono grande con marco de calidad
+    local haloF = CreateFrame("Frame", nil, card)
+    haloF:SetSize(74, 74)
+    haloF:SetPoint("LEFT", 14, -1)
+    d.halo = border(haloF, GOLD[1], GOLD[2], GOLD[3], 0.14)
+    d.icon = makeIcon(card, 64)
+    d.icon:SetPoint("CENTER", haloF, "CENTER", 0, 0)
+    d.icon:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.45)
+    d.name = fs(card, 20, { 1, 1, 1 })
+    d.name:SetPoint("TOPLEFT", haloF, "TOPRIGHT", 16, -8)
+    d.name:SetWidth(CARD_W - 74 - 14 - 16 - 16)
     d.name:SetWordWrap(false)
-    d.diff = fs(d, 12, TEXT)
-    d.diff:SetPoint("TOPLEFT", d.name, "BOTTOMLEFT", 0, -6)
+    -- píldora de dificultad
+    local pill = CreateFrame("Frame", nil, card)
+    pill:SetSize(80, 22)
+    pill:SetPoint("TOPLEFT", d.name, "BOTTOMLEFT", 0, -10)
+    d.pill = pill
+    d.pillBg = rect(pill, "BACKGROUND", 1, 1, 1, 0.14); d.pillBg:SetAllPoints()
+    d.pillEdge = border(pill, 1, 1, 1, 0.5)
+    d.pillDot = rect(pill, "ARTWORK", 1, 1, 1, 1)
+    d.pillDot:SetSize(6, 6); d.pillDot:SetPoint("LEFT", 10, 0)
+    d.pillLabel = fs(pill, 12, TEXT)
+    d.pillLabel:SetPoint("LEFT", 22, 0)
+    d.catText = fs(card, 12, MUTED)
+    d.catText:SetPoint("LEFT", pill, "RIGHT", 12, 0)
+    d.catText:SetWidth(180)
+    d.catText:SetWordWrap(false)
     -- icono del resultado: tooltip normal del juego
     d.icon:EnableMouse(true)
     d.icon:SetScript("OnEnter", function(self)
@@ -622,18 +884,20 @@ local function createFrame()
         GameTooltip:Show()
     end)
     d.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
     -- zona con scroll: información del objeto + reactivos
     d.scroll = CreateFrame("ScrollFrame", nil, d)
-    d.scroll:SetPoint("TOPLEFT", d.icon, "BOTTOMLEFT", 0, -22)
-    d.scroll:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", -20, 12)
+    d.scroll:SetPoint("TOPLEFT", card, "BOTTOMLEFT", 0, -22)
+    d.scroll:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", -28, 14)
     d.content = CreateFrame("Frame", nil, d.scroll)
-    d.content:SetSize(INFO_W + 20, 10)
+    d.content:SetSize(CW, 10)
     d.scroll:SetScrollChild(d.content)
     d.scroll:EnableMouseWheel(true)
     d.scroll.target = 0
     d.scroll:SetScript("OnMouseWheel", function(self, delta)
-        local max = math.max(0, d.content:GetHeight() - self:GetHeight())
-        self.target = math.min(max, math.max(0, (self.target or 0) - delta * 48))
+        local ch, sh = d.contentH, self:GetHeight()
+        local max = (type(ch) == "number" and type(sh) == "number") and math.max(0, ch - sh) or 0
+        self.target = math.min(max, math.max(0, (self.target or 0) - delta * 56))
         self:SetScript("OnUpdate", function(sf, el)
             local cur = sf:GetVerticalScroll() or 0
             local nv = cur + (sf.target - cur) * math.min(1, (el or 0.016) * 14)
@@ -641,26 +905,51 @@ local function createFrame()
             sf:SetVerticalScroll(nv)
         end)
     end)
+    d.scroll:SetScript("OnVerticalScroll", function() updateThumb() end)
+    d.scroll:SetScript("OnSizeChanged", function() updateThumb() end)
+    -- indicador de scroll
+    d.thumb = rect(d.scroll, "OVERLAY", GOLD[1], GOLD[2], GOLD[3], 0.35)
+    d.thumb:SetWidth(3)
+    d.thumb:Hide()
+
+    -- información: título de sección + caja
+    d.secInfo = makeSection(d.content)
+    d.secInfo.label:SetText(upper(T.INFO))
+    d.box = CreateFrame("Frame", nil, d.content)
+    d.box:SetSize(CW, 40)
+    d.box.bg = rect(d.box, "BACKGROUND", 0, 0, 0, 0.30)
+    d.box.bg:SetAllPoints()
+    d.box.edge = border(d.box, 1, 1, 1, 0.07)
+    d.box.accent = rect(d.box, "BORDER", GOLD[1], GOLD[2], GOLD[3], 0.35)
+    d.box.accent:SetPoint("TOPLEFT", 0, 0); d.box.accent:SetPoint("BOTTOMLEFT", 0, 0); d.box.accent:SetWidth(2)
     d.infoLines = {}
-    d.header = fs(d.content, 12, GOLD)
-    d.header:SetPoint("TOPLEFT", d.content, "TOPLEFT", 0, 0)
+
+    -- reactivos: tarjetas
+    d.secReag = makeSection(d.content)
+    d.secReag.label:SetText(upper(T.REAGENTS))
     d.reagents = {}
-    for i = 1, 8 do
+    for i = 1, MAX_REAG do
         local line = CreateFrame("Frame", nil, d.content)
-        line:SetHeight(42)
-        line:SetPoint("TOPLEFT", d.header, "BOTTOMLEFT", 0, -6 - (i - 1) * 42)
-        line:SetWidth(INFO_W)
-        line.sep = rect(line, "ARTWORK", 1, 1, 1, 0.08)
-        line.sep:SetPoint("BOTTOMLEFT"); line.sep:SetPoint("BOTTOMRIGHT"); line.sep:SetHeight(1)
-        line.icon = makeIcon(line, 26)
-        line.icon:SetPoint("LEFT", 0, 0)
+        line:SetSize(CW, 46)
+        line.bg = grad(line:CreateTexture(nil, "BACKGROUND"), "HORIZONTAL", { 1, 1, 1, 0.06 }, { 1, 1, 1, 0.02 })
+        line.bg:SetAllPoints()
+        line.edge = border(line, 1, 1, 1, 0.07)
+        line.icon = makeIcon(line, 32)
+        line.icon:SetPoint("LEFT", 8, 0)
         line.text = fs(line, 14, TEXT)
-        line.text:SetPoint("LEFT", line.icon, "RIGHT", 12, 0)
-        line.count = fs(line, 14, MUTED, "RIGHT")
-        line.count:SetPoint("RIGHT", 0, 0)
-        line.text:SetPoint("RIGHT", line.count, "LEFT", -10, 0)
+        line.text:SetPoint("TOPLEFT", line.icon, "TOPRIGHT", 12, -1)
+        line.text:SetWidth(CW - 8 - 32 - 12 - 74)
+        line.text:SetWordWrap(false)
+        line.qual = fs(line, 10, MUTED)
+        line.qual:SetPoint("BOTTOMLEFT", line.icon, "BOTTOMRIGHT", 12, 1)
+        -- cantidad en una pequeña placa
+        line.cbg = rect(line, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.12)
+        line.cbg:SetSize(48, 26)
+        line.cbg:SetPoint("RIGHT", -10, 0)
+        line.count = fs(line, 14, GOLD_HI, "CENTER")
+        line.count:SetPoint("CENTER", line.cbg, "CENTER", 0, 0)
         line:EnableMouse(true)
-        line.hl = rect(line, "HIGHLIGHT", GOLD[1], GOLD[2], GOLD[3], 0.07); line.hl:SetAllPoints()
+        line.hl = rect(line, "HIGHLIGHT", GOLD[1], GOLD[2], GOLD[3], 0.09); line.hl:SetAllPoints()
         line:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             if GameTooltip.SetItemByID then
@@ -675,30 +964,31 @@ local function createFrame()
     end
     frame.detail = d
 
-    -- pie
-    frame.count = fs(frame, 12, MUTED)
-    frame.count:SetPoint("BOTTOMLEFT", 22, 15)
-    local whisper = CreateFrame("Button", nil, frame)
-    whisper:SetSize(96, 26)
-    whisper:SetPoint("BOTTOMRIGHT", -18, 8)
-    whisper.hl = rect(whisper, "HIGHLIGHT", GOLD[1], GOLD[2], GOLD[3], 0.12)
-    whisper.hl:SetAllPoints()
-    whisper.edge = border(whisper, GOLD[1], GOLD[2], GOLD[3], 0.30)
-    whisper.label = fs(whisper, 12, GOLD, "CENTER")
-    whisper.label:SetPoint("CENTER")
-    whisper.label:SetText(T.WHISPER)
+    ---------------- pie ----------------
+    frame.count = fs(frame, 12, TEXT)
+    frame.count:SetPoint("BOTTOMLEFT", 22, 16)
+    local whisper = makeButton(frame, 100, 28, T.WHISPER, true)
+    whisper:SetPoint("BOTTOMRIGHT", -16, 9)
     whisper:SetScript("OnClick", function()
         if state.owner then ChatFrame_OpenChat("/w " .. state.owner .. " ") end
     end)
-    function whisper:SetEnabled(on)
-        self:EnableMouse(on)
-        self:SetAlpha(on and 1 or 0.35)
-    end
     frame.whisper = whisper
-    -- aviso de datos de caché / antiguos (naranja, junto al contador)
+    local collapse = makeButton(frame, 112, 28, T.COLLAPSE, false)
+    collapse:SetPoint("RIGHT", whisper, "LEFT", -8, 0)
+    collapse:SetScript("OnClick", function()
+        if not state.data then return end
+        local collapseAll = not state.allCollapsed
+        state.collapsed = {}
+        if collapseAll then
+            for ci = 1, #state.data.cats do state.collapsed[ci] = true end
+        end
+        rebuildList()
+    end)
+    frame.collapseBtn = collapse
+    -- aviso de datos de caché / antiguos (naranja, entre el contador y los botones)
     frame.notice = fs(frame, 12, { 1, 0.65, 0.2 })
     frame.notice:SetPoint("LEFT", frame.count, "RIGHT", 24, 0)
-    frame.notice:SetPoint("RIGHT", whisper, "LEFT", -14, 0)
+    frame.notice:SetPoint("RIGHT", collapse, "LEFT", -14, 0)
     frame.notice:SetJustifyH("LEFT")
     frame.notice:SetWordWrap(false)
 end
@@ -716,27 +1006,35 @@ function ns.ShowData(sender, data)
     state.selected = data.recipes[1]
     local color = data.class and C_ClassColor and C_ClassColor.GetClassColor(data.class)
     frame.player:SetText(color and color:WrapTextInColorCode(owner) or owner)
+    if color and type(color.r) == "number" then
+        frame.accent:SetColorTexture(color.r, color.g, color.b, 0.9)
+    else
+        frame.accent:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.9)
+    end
     local meta = (data.level and data.level > 0) and T.LEVEL:format(data.level) or ""
     if data.class and LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[data.class] then
         meta = meta .. (meta ~= "" and " · " or "") .. LOCALIZED_CLASS_NAMES_MALE[data.class]
     end
+    frame.meta:SetText(meta)
     -- reino de origen del dueño (realmID del GUID) y si coincide con el tuyo
     local okr, realmTxt = pcall(function() return ns.HomeRealmShort and data.guid and ns.HomeRealmShort(data.guid, true) end)
-    if okr and realmTxt then meta = meta .. (meta ~= "" and "  ·  " or "") .. realmTxt end
-    frame.meta:SetText(meta)
+    frame.realm:SetText((okr and realmTxt) or "")
+    -- profesión: icono, nombre y barra de habilidad
+    frame.profIcon:SetIcon(professionIcon(data))
     frame.rankName:SetText(data.name or "")
+    local barW = 250
     if data.cur and (data.max or 0) > 0 then
-        frame.rank:SetText(data.cur .. " / " .. (data.max or 0))
+        frame.rank:SetText("|cffd9b56b" .. data.cur .. "|r / " .. (data.max or 0))
         local frac = math.min(1, data.cur / math.max(1, data.max or 1))
-        frame.bar.fill:SetWidth(math.max(1, 230 * frac))
-        frame.bar.fill:Show()
+        frame.bar.fill:SetWidth(math.max(1, (barW - 2) * frac))
+        frame.bar.fill:Show(); frame.bar.shine:Show()
     elseif data.rankName then
         -- enlace ajeno: solo se conoce el rango (por el spellID) y su máximo, no los puntos actuales
-        frame.rank:SetText(data.rankName .. " · máx. " .. (data.max or 0))
-        frame.bar.fill:Hide()
+        frame.rank:SetText(data.rankName .. " · " .. T.MAX .. " " .. (data.max or 0))
+        frame.bar.fill:Hide(); frame.bar.shine:Hide()
     else
-        frame.rank:SetText("nivel desconocido")
-        frame.bar.fill:Hide()
+        frame.rank:SetText(T.UNKNOWN)
+        frame.bar.fill:Hide(); frame.bar.shine:Hide()
     end
     frame.notice:SetText(data.notice or "")
     frame.whisper:SetEnabled(sender ~= UnitName("player"))
