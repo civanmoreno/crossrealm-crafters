@@ -16,8 +16,7 @@ local L = es and {
     NO_DATA = "Recetario: %s aún no ha abierto su profesión con el addon.",
     NO_OWN = "Recetario: abre una de tus profesiones para guardar tus recetas.",
     SAVED = "Recetario: guardadas %d recetas de %s.",
-    LINK_FAIL = "Recetario: no se pudo crear el enlace de la profesión.",
-    HELP = "Recetario: /rec (mis recetas) · /rec enlazar · /rec ver Nombre",
+    HELP = "Recetario: /rec (mis recetas) · /rec ver Nombre",
 } or {
     LOADING = "Recetario: receiving recipes from %s… (%d/%d)",
     LOADED = "Recetario: received %d recipes from %s.",
@@ -25,8 +24,7 @@ local L = es and {
     NO_DATA = "Recetario: %s has not opened their profession with the addon yet.",
     NO_OWN = "Recetario: open one of your professions to save your recipes.",
     SAVED = "Recetario: saved %d recipes of %s.",
-    LINK_FAIL = "Recetario: could not create the profession link.",
-    HELP = "Recetario: /rec (my recipes) · /rec link · /rec view Name",
+    HELP = "Recetario: /rec (my recipes) · /rec view Name",
 }
 ns.L = L
 
@@ -301,30 +299,6 @@ local function onMessage(text, sender)
 end
 
 --------------------------------------------------------------------------
--- Enlace de la profesión propia en el chat
---------------------------------------------------------------------------
-function ns.GetOwnLink()
-    local T = C_TradeSkillUI
-    local link
-    if T then
-        if T.GetTradeSkillListLink then link = T.GetTradeSkillListLink() end
-        if not link and T.GetTradeSkillLink then link = T.GetTradeSkillLink() end
-    end
-    if link then return link end
-    local me = db.chars[myKey()]
-    local p = me and pickProfession(me)
-    if not p then return end
-    return ("|cffffd000|Htrade:%s:%d:%d:%d|h[%s]|h|r"):format(UnitGUID("player"), p.id, p.cur, p.max, p.name)
-end
-
-function ns.LinkInChat()
-    local link = ns.GetOwnLink()
-    if not link then say(L.LINK_FAIL); return end
-    local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
-    if not (insert and insert(link)) then ChatFrame_OpenChat(link) end
-end
-
---------------------------------------------------------------------------
 -- Clic en un enlace de profesión de otro jugador
 --------------------------------------------------------------------------
 local function onItemRef(link, text)
@@ -349,6 +323,7 @@ f:RegisterEvent("ADDON_LOADED")
 f:RegisterEvent("PLAYER_LOGIN")
 f:RegisterEvent("TRADE_SKILL_SHOW")
 f:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
+f:RegisterEvent("SKILL_LINES_CHANGED")
 f:RegisterEvent("CHAT_MSG_ADDON")
 f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
     if event == "ADDON_LOADED" then
@@ -359,17 +334,13 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
             db.cache = db.cache or {}
             ns.db = db
         end
-        if a1 == "Blizzard_Professions" or a1 == "Blizzard_TradeSkillUI" then
-            if ns.AttachLinkButton then ns.AttachLinkButton() end
-        end
     elseif event == "PLAYER_LOGIN" then
         local reg = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or RegisterAddonMessagePrefix
         reg(ns.PREFIX)
+        C_Timer.After(6, ns.QueueScrape)
         hooksecurefunc("SetItemRef", onItemRef)
-        if ns.AttachLinkButton then ns.AttachLinkButton() end
-    elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
+    elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" or event == "SKILL_LINES_CHANGED" then
         ns.QueueScrape()
-        if ns.AttachLinkButton then ns.AttachLinkButton() end
     elseif event == "CHAT_MSG_ADDON" then
         if a1 == ns.PREFIX and a3 == "WHISPER" and a2 then
             xpcall(onMessage, geterrorhandler(), a2, a4)
@@ -385,8 +356,6 @@ SlashCmdList.RECETARIO = function(msg)
     cmd = cmd and cmd:lower()
     if not cmd then
         ns.ShowOwn()
-    elseif cmd == "enlazar" or cmd == "link" then
-        ns.LinkInChat()
     elseif (cmd == "ver" or cmd == "view") and rest ~= "" then
         ns.Request(rest)
     else

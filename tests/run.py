@@ -117,6 +117,5 @@ for _, m in ipairs(CHAT) do print(m) end
 -- mensaje de "sin datos" y comando
 ev(nil, "CHAT_MSG_ADDON", "Recetario", "E^nodata", "WHISPER", "Zed")
 SlashCmdList.RECETARIO("ayuda")
-SlashCmdList.RECETARIO("enlazar")
 print("OK")
 ''')

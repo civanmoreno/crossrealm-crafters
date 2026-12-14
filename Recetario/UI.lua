@@ -1,12 +1,12 @@
--- Recetario: ventana de recetas con plantillas nativas de Blizzard y botón «Enlazar en el chat».
+-- Recetario: ventana de recetas con plantillas nativas de Blizzard.
 local ADDON, ns = ...
 local es = (GetLocale() or ""):sub(1, 2) == "es"
 local T = es and {
     SEARCH = "Buscar", RECIPES = "%d recetas", REAGENTS = "Reactivos:", WHISPER = "Susurrar", CLOSE = "Cerrar",
-    TITLE = "%s de %s", LINK = "Enlazar en el chat", LEVEL = "Nivel %d", EMPTY = "Sin resultados",
+    TITLE = "%s de %s", LEVEL = "Nivel %d", EMPTY = "Sin resultados",
 } or {
     SEARCH = "Search", RECIPES = "%d recipes", REAGENTS = "Reagents:", WHISPER = "Whisper", CLOSE = "Close",
-    TITLE = "%s (%s)", LINK = "Link in chat", LEVEL = "Level %d", EMPTY = "No results",
+    TITLE = "%s (%s)", LEVEL = "Level %d", EMPTY = "No results",
 }
 
 -- colores de dificultad (naranja, amarillo, verde, gris)
@@ -304,18 +304,3 @@ ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 ev:SetScript("OnEvent", function()
     if frame and frame:IsShown() and state.selected then updateDetail() end
 end)
-
---------------------------------------------------------------------------
--- Botón «Enlazar en el chat» en la ventana de profesión
---------------------------------------------------------------------------
-local linkBtn
-function ns.AttachLinkButton()
-    if linkBtn then return end
-    local parent = _G.ProfessionsFrame or _G.TradeSkillFrame
-    if not parent then return end
-    linkBtn = CreateFrame("Button", "RecetarioLinkButton", parent, "UIPanelButtonTemplate")
-    linkBtn:SetSize(130, 22)
-    linkBtn:SetPoint("BOTTOMRIGHT", parent, "TOPRIGHT", -4, 2)
-    linkBtn:SetText(T.LINK)
-    linkBtn:SetScript("OnClick", ns.LinkInChat)
-end
