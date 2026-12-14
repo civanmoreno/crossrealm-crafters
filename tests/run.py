@@ -25,7 +25,14 @@ function CreateFrame(kind, name, parent, tpl)
   local f = proxy()
   rawset(f, "Inset", proxy())
   rawset(f, "GetFrameLevel", function() return 1 end)
-  rawset(f, "SetScript", function(self, ev, fn) if ev == "OnEvent" then handlers[#handlers+1] = fn end end)
+  local sc = {}
+  rawset(f, "scripts", sc)
+  rawset(f, "SetScript", function(self, ev, fn) sc[ev] = fn; if ev == "OnEvent" then handlers[#handlers+1] = fn end end)
+  if kind == "EditBox" then
+    local txt = ""
+    rawset(f, "SetText", function(self, t) txt = t or "" end)
+    rawset(f, "GetText", function() return txt end)
+  end
   if name then _G[name] = f end
   return f
 end
@@ -120,6 +127,25 @@ assert(got.recipes[1].name:find("Receta") and got.recipes[1].reag[1][2] == 2, "c
 assert(got.cur == 412 and got.max == 450 and #got.cats == 3, "cabecera")
 assert(DP and #DP > 40, "lista de la ventana: " .. tostring(DP and #DP))
 print("recetas:", #got.recipes, "filas visibles:", #DP)
+do -- filtro del buscador (nombre, categoría) y de dificultad
+    local sb = RecetarioSearchBox
+    local function filt(txt)
+        sb:SetText(txt)
+        local f = sb.scripts and sb.scripts.OnTextChanged or (sb.GetScript and sb:GetScript("OnTextChanged"))
+        if f then f(sb) end
+        return DP and #DP or -1
+    end
+    local all = #DP
+    local n1 = filt("zzzzqq")
+    assert(n1 == 0, "filtro sin resultados: " .. n1)
+    local n2 = filt(got.recipes[1].name)
+    assert(n2 >= 2 and n2 < all, "filtro por nombre: " .. n2 .. "/" .. all)
+    local n3 = filt(got.cats[1])
+    assert(n3 >= 2, "filtro por categoría: " .. n3)
+    filt("")
+    assert(#DP == all, "limpiar restaura la lista")
+    print("filtro OK")
+end
 for _, m in ipairs(CHAT) do print(m) end
 
 -- interceptación de enlaces de profesión en el chat

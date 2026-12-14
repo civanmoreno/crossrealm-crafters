@@ -3,11 +3,11 @@
 local ADDON, ns = ...
 local es = (GetLocale() or ""):sub(1, 2) == "es"
 local T = es and {
-    SEARCH = "Buscar", RECIPES = "%d recetas", REAGENTS = "Reactivos", WHISPER = "Susurrar",
+    SEARCH = "Buscar receta, categoría o reactivo", ALL = "Todas", RECIPES = "%d de %d recetas", REAGENTS = "Reactivos", WHISPER = "Susurrar",
     LEVEL = "Nivel %d", EMPTY = "Sin resultados",
     DIFF = { [0] = "Óptima", "Media", "Fácil", "Trivial" },
 } or {
-    SEARCH = "Search", RECIPES = "%d recipes", REAGENTS = "Reagents", WHISPER = "Whisper",
+    SEARCH = "Search recipe, category or reagent", ALL = "All", RECIPES = "%d of %d recipes", REAGENTS = "Reagents", WHISPER = "Whisper",
     LEVEL = "Level %d", EMPTY = "No results",
     DIFF = { [0] = "Optimal", "Medium", "Easy", "Trivial" },
 }
@@ -25,7 +25,7 @@ local DIFF = {
 }
 
 local frame, view, provider
-local state = { collapsed = {}, selected = nil, data = nil, owner = nil, query = "" }
+local state = { collapsed = {}, selected = nil, data = nil, owner = nil, query = "", diff = nil }
 
 local function itemName(id)
     local n = (C_Item and C_Item.GetItemInfo and C_Item.GetItemInfo(id)) or GetItemInfo(id)
@@ -214,7 +214,7 @@ end
 local function rebuildList()
     if not frame or not state.data then return end
     local q = strtrim(state.query):lower():gsub("%s+", "")
-    local searching = q ~= ""
+    local searching = q ~= "" or state.diff ~= nil
     local function has(s) return s and s:lower():gsub("%s+", ""):find(q, 1, true) end
     local groups, shown = {}, 0
     for _, r in ipairs(state.data.recipes) do
@@ -225,6 +225,7 @@ local function rebuildList()
                 if has(itemName(x[1])) then match = true; break end
             end
         end
+        if match and state.diff ~= nil and (r.diff or 0) ~= state.diff then match = false end
         if match then
             groups[r.cat] = groups[r.cat] or {}
             table.insert(groups[r.cat], r)
@@ -236,7 +237,7 @@ local function rebuildList()
         local g = groups[ci]
         if g then
             local collapsed = state.collapsed[ci] and not searching
-            flat[#flat + 1] = { header = true, cat = ci, name = cname, collapsed = collapsed }
+            flat[#flat + 1] = { header = true, cat = ci, name = cname, collapsed = collapsed, n = #g }
             if not collapsed then
                 for _, r in ipairs(g) do flat[#flat + 1] = { recipe = r } end
             end
@@ -245,7 +246,8 @@ local function rebuildList()
     provider = CreateDataProvider(flat)
     view.scrollBox:SetDataProvider(provider)
     view.empty:SetShown(#flat == 0)
-    frame.count:SetText(T.RECIPES:format(shown))
+    frame.count:SetText(T.RECIPES:format(shown, #state.data.recipes))
+    if frame.search and frame.search.clear then frame.search.clear:SetShown((state.query or "") ~= "") end
 end
 
 local INFO_W = 440 -- ancho del texto de información
@@ -254,7 +256,7 @@ local retries = 0
 local function infoLine(d, i)
     local ln = d.infoLines[i]
     if not ln then
-        ln = { l = fs(d.content, 13, TEXT), r = fs(d.content, 13, TEXT, "RIGHT") }
+        ln = { l = fs(d.content, 14, TEXT), r = fs(d.content, 14, TEXT, "RIGHT") }
         ln.l:SetWidth(INFO_W)
         ln.l:SetWordWrap(true)
         d.infoLines[i] = ln
@@ -317,6 +319,8 @@ local function updateDetail()
     if d.shownRecipe ~= r then
         d.shownRecipe = r
         retries = 0
+        d.scroll.target = 0
+        d.scroll:SetScript("OnUpdate", nil)
         if d.scroll.SetVerticalScroll then d.scroll:SetVerticalScroll(0) end
     end
     if not complete then refreshSoon() end
@@ -356,7 +360,7 @@ end
 
 -- Una sola plantilla de fila para cabeceras y recetas (el ScrollBox reutiliza los frames).
 local function buildRow(row)
-    row.hl = rect(row, "HIGHLIGHT", 1, 1, 1, 0.04)
+    row.hl = rect(row, "HIGHLIGHT", GOLD[1], GOLD[2], GOLD[3], 0.09)
     row.hl:SetPoint("TOPLEFT", 0, -1); row.hl:SetPoint("BOTTOMRIGHT", 0, 1)
     row.sel = rect(row, "BACKGROUND", GOLD[1], GOLD[2], GOLD[3], 0.10)
     row.sel:SetPoint("TOPLEFT", 0, -1); row.sel:SetPoint("BOTTOMRIGHT", 0, 1)
@@ -364,14 +368,14 @@ local function buildRow(row)
     row.selBar:SetPoint("TOPLEFT", 0, -1); row.selBar:SetPoint("BOTTOMLEFT", 0, 1); row.selBar:SetWidth(2)
     row.icon = makeIcon(row, 24)
     row.icon:SetPoint("LEFT", 10, 0)
-    row.text = fs(row, 13, TEXT)
+    row.text = fs(row, 14, TEXT)
     row.text:SetPoint("LEFT", row.icon, "RIGHT", 10, 0)
     row.text:SetPoint("RIGHT", -22, 0)
     row.text:SetWordWrap(false)
     row.dot = rect(row, "ARTWORK", 1, 1, 1, 1)
     row.dot:SetSize(6, 6)
     row.dot:SetPoint("RIGHT", -10, 0)
-    row.cat = fs(row, 11, GOLD)
+    row.cat = fs(row, 12, GOLD)
     row.cat:SetPoint("LEFT", 6, -2)
     row.line = rect(row, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.18)
     row.line:SetHeight(1)
@@ -393,7 +397,7 @@ local function initItem(row, d)
     if isHeader then
         row.recipe = nil
         row.sel:Hide(); row.selBar:Hide()
-        row.cat:SetText(upper(d.name))
+        row.cat:SetText(upper(d.name) .. "  |cff8c8a82" .. (d.n or 0) .. "|r")
         row.sign:SetText(d.collapsed and "+" or "–")
         row:SetScript("OnClick", function()
             state.collapsed[d.cat] = not state.collapsed[d.cat]
@@ -407,6 +411,8 @@ local function initItem(row, d)
         row.text:SetTextColor(c[1], c[2], c[3])
         row.dot:SetColorTexture(c[1], c[2], c[3], 1)
         row.icon:SetIcon((r.icon and r.icon ~= 0) and r.icon or QUESTION)
+        local ci = infoCache[r.id]
+        if ci and ci.color then row.icon:SetEdge(ci.color[1], ci.color[2], ci.color[3], 0.75) else row.icon:SetEdge(1, 1, 1, 0.12) end
         row:SetScript("OnClick", function() select_(r) end)
         row:Refresh()
     end
@@ -481,7 +487,7 @@ local function createFrame()
     search:SetAutoFocus(false)
     search:SetFont(FONT, 13, "")
     search:SetTextColor(TEXT[1], TEXT[2], TEXT[3])
-    search:SetTextInsets(32, 10, 0, 0)
+    search:SetTextInsets(32, 28, 0, 0)
     search:SetMaxLetters(60)
     search.bg = rect(search, "BACKGROUND", 1, 1, 1, 0.05)
     search.bg:SetAllPoints()
@@ -512,10 +518,56 @@ local function createFrame()
     search:SetScript("OnEditFocusGained", function() setEdge(0.30) end)
     search:SetScript("OnEditFocusLost", function() setEdge(0) end)
     frame.search = search
+    local clear = CreateFrame("Button", nil, search)
+    clear:SetSize(22, 22)
+    clear:SetPoint("RIGHT", -4, 0)
+    clear.label = fs(clear, 16, MUTED, "CENTER")
+    clear.label:SetPoint("CENTER", 0, 1)
+    clear.label:SetText("×")
+    clear:SetScript("OnEnter", function(self) self.label:SetTextColor(1, 1, 1) end)
+    clear:SetScript("OnLeave", function(self) self.label:SetTextColor(MUTED[1], MUTED[2], MUTED[3]) end)
+    clear:SetScript("OnClick", function() search:SetText(""); search:ClearFocus() end)
+    clear:Hide()
+    search.clear = clear
+
+    -- filtros por dificultad (Todas / Óptima / Media / Fácil / Trivial)
+    frame.chips = {}
+    local function updateChips()
+        for _, ch in ipairs(frame.chips) do
+            local on = (state.diff == ch.value)
+            local c = ch.color
+            ch.bg:SetColorTexture(c[1], c[2], c[3], on and 0.20 or 0.05)
+            for _, t in pairs(ch.edge) do t:SetColorTexture(c[1], c[2], c[3], on and 0.65 or 0.12) end
+            ch.label:SetTextColor(on and 1 or c[1], on and 1 or c[2], on and 1 or c[3])
+        end
+    end
+    frame.updateChips = updateChips
+    local defs = { { nil, T.ALL, GOLD, 50 } }
+    for i = 0, 3 do defs[#defs + 1] = { i, T.DIFF[i], DIFF[i], 58 } end
+    local prev
+    for _, df in ipairs(defs) do
+        local ch = CreateFrame("Button", nil, frame)
+        ch:SetSize(df[4], 22)
+        if prev then ch:SetPoint("LEFT", prev, "RIGHT", 4, 0) else ch:SetPoint("TOPLEFT", search, "BOTTOMLEFT", 0, -8) end
+        ch.value, ch.color = df[1], df[3]
+        ch.bg = rect(ch, "BACKGROUND", 1, 1, 1, 0.05); ch.bg:SetAllPoints()
+        ch.edge = border(ch, 1, 1, 1, 0.12)
+        ch.hl = rect(ch, "HIGHLIGHT", 1, 1, 1, 0.08); ch.hl:SetAllPoints()
+        ch.label = fs(ch, 11, df[3], "CENTER"); ch.label:SetPoint("CENTER")
+        ch.label:SetText(df[2])
+        ch:SetScript("OnClick", function(self)
+            state.diff = (state.diff == self.value) and nil or self.value
+            updateChips()
+            rebuildList()
+        end)
+        frame.chips[#frame.chips + 1] = ch
+        prev = ch
+    end
+    updateChips()
 
     -- lista
     local scrollBox = CreateFrame("Frame", nil, frame, "WowScrollBoxList")
-    scrollBox:SetPoint("TOPLEFT", 8, -118)
+    scrollBox:SetPoint("TOPLEFT", 8, -152)
     scrollBox:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", 318, 50)
     local scrollBar = CreateFrame("EventFrame", nil, frame, "MinimalScrollBar")
     scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 4, 0)
@@ -524,6 +576,7 @@ local function createFrame()
     lv:SetElementExtentCalculator(function(_, d) return d.header and 30 or 32 end)
     lv:SetElementFactory(function(factory) factory("Button", initItem) end)
     ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, lv)
+    pcall(function() scrollBox:SetPanExtent(64) end)
     view = { scrollBox = scrollBox }
     view.empty = fs(frame, 13, MUTED, "CENTER")
     view.empty:SetPoint("CENTER", scrollBox)
@@ -540,7 +593,7 @@ local function createFrame()
     d.icon = makeIcon(d, 56)
     d.icon:SetPoint("TOPLEFT", 28, -24)
     d.icon:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.30)
-    d.name = fs(d, 21, { 1, 1, 1 })
+    d.name = fs(d, 22, { 1, 1, 1 })
     d.name:SetPoint("TOPLEFT", d.icon, "TOPRIGHT", 16, -6)
     d.name:SetPoint("RIGHT", -28, 0)
     d.name:SetWordWrap(false)
@@ -567,13 +620,19 @@ local function createFrame()
     d.content:SetSize(INFO_W + 20, 10)
     d.scroll:SetScrollChild(d.content)
     d.scroll:EnableMouseWheel(true)
+    d.scroll.target = 0
     d.scroll:SetScript("OnMouseWheel", function(self, delta)
         local max = math.max(0, d.content:GetHeight() - self:GetHeight())
-        local v = math.min(max, math.max(0, (self:GetVerticalScroll() or 0) - delta * 40))
-        self:SetVerticalScroll(v)
+        self.target = math.min(max, math.max(0, (self.target or 0) - delta * 48))
+        self:SetScript("OnUpdate", function(sf, el)
+            local cur = sf:GetVerticalScroll() or 0
+            local nv = cur + (sf.target - cur) * math.min(1, (el or 0.016) * 14)
+            if math.abs(sf.target - nv) < 0.5 then nv = sf.target; sf:SetScript("OnUpdate", nil) end
+            sf:SetVerticalScroll(nv)
+        end)
     end)
     d.infoLines = {}
-    d.header = fs(d.content, 11, GOLD)
+    d.header = fs(d.content, 12, GOLD)
     d.header:SetPoint("TOPLEFT", d.content, "TOPLEFT", 0, 0)
     d.reagents = {}
     for i = 1, 8 do
@@ -585,12 +644,13 @@ local function createFrame()
         line.sep:SetPoint("BOTTOMLEFT"); line.sep:SetPoint("BOTTOMRIGHT"); line.sep:SetHeight(1)
         line.icon = makeIcon(line, 26)
         line.icon:SetPoint("LEFT", 0, 0)
-        line.text = fs(line, 13, TEXT)
+        line.text = fs(line, 14, TEXT)
         line.text:SetPoint("LEFT", line.icon, "RIGHT", 12, 0)
-        line.count = fs(line, 13, MUTED, "RIGHT")
+        line.count = fs(line, 14, MUTED, "RIGHT")
         line.count:SetPoint("RIGHT", 0, 0)
         line.text:SetPoint("RIGHT", line.count, "LEFT", -10, 0)
         line:EnableMouse(true)
+        line.hl = rect(line, "HIGHLIGHT", GOLD[1], GOLD[2], GOLD[3], 0.07); line.hl:SetAllPoints()
         line:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             if GameTooltip.SetItemByID then
@@ -639,6 +699,8 @@ function ns.ShowData(sender, data)
     if ns.dlog then ns.dlog(("MUESTRA: jugador=%s GUID=%s profesión=%s id=%s recetas=%d"):format(tostring(owner), tostring(data.guid), tostring(data.name), tostring(data.id), #data.recipes)) end
     state.data, state.owner, state.query = data, sender, ""
     state.collapsed = {}
+    state.diff = nil
+    if frame.updateChips then frame.updateChips() end
     RecetarioSearchBox:SetText("")
     state.query = ""
     state.selected = data.recipes[1]
