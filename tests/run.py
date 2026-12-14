@@ -106,7 +106,7 @@ ev(nil, "ADDON_LOADED", "Recetario")
 for i = #msgs, 2, -1 do msgs[i], msgs[i-1] = msgs[i-1], msgs[i] end -- cabecera al final no sirve: la ponemos primero
 table.sort(msgs, function(a, b) return (a:sub(1,1) == "H") and (b:sub(1,1) ~= "H") end)
 for _, m in ipairs(msgs) do ev(nil, "CHAT_MSG_ADDON", "Recetario", m, "WHISPER", "Alice-Realm") end
-local got = RecetarioDB.cache["Alice"]
+local got = RecetarioDB.cache["Alice|alquimia"]
 assert(got, "sin datos recibidos")
 assert(#got.recipes == 40, "recetas recibidas: " .. #got.recipes)
 assert(got.recipes[1].name:find("Receta") and got.recipes[1].reag[1][2] == 2, "contenido")
@@ -139,7 +139,7 @@ ORIG_SET = function() LINKED = true end
 click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 drain()
-assert(RecetarioDB.cache.Alice and #RecetarioDB.cache.Alice.recipes == 40, "vía API sin addon")
+assert(RecetarioDB.cache["Alice|alquimia"] and #RecetarioDB.cache["Alice|alquimia"].recipes == 40, "vía API sin addon")
 assert(CLOSED, "se cierra la ventana nativa")
 assert(#SENT == n0, "con la API no se envían mensajes de addon")
 -- la API no devuelve nada: aviso claro y respaldo por mensajes de addon
@@ -151,6 +151,47 @@ local sawFail, sawQ = false, false
 for i = CHAT_N, #CHAT do if CHAT[i] and CHAT[i]:find("no devolvió datos") then sawFail = true end end
 for i = n0 + 1, #SENT do if SENT[i][1]:sub(1, 1) == "Q" then sawQ = true end end
 assert(sawFail and sawQ, "respaldo por addon tras fallo de la API")
+-- (v0.5.3) enlace ajeno con la ventana aún en la profesión PROPIA (no enlazada): no se muestra nada propio
+RecetarioDB.cache = {}
+LINKED = false; ORIG_SET = nil
+ev(nil, "TRADE_SKILL_LIST_UPDATE")
+local shown0 = #RecetarioDB.diag
+click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Peletería]", "LeftButton")
+ev(nil, "TRADE_SKILL_LIST_UPDATE")
+ev(nil, "TRADE_SKILL_DATA_SOURCE_CHANGED")
+drain()
+assert(next(RecetarioDB.cache) == nil, "no se guardan/muestran datos propios para un enlace ajeno")
+local sawNoOwn = false
+for _, m in ipairs(RecetarioDB.diag) do if m:find("sin datos del enlace") then sawNoOwn = true end end
+assert(sawNoOwn, "se registra que no llegaron datos")
+-- enlace con datos: se lee en el propio evento (antes de que el juego cierre) y se identifica por skillLine
+C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = id == 333 and "Peletería" or "Encantamiento", skillLevel = 300, maxSkillLevel = 375} end
+C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 0, professionName = "", skillLevel = 0, maxSkillLevel = 0} end
+ORIG_SET = function() LINKED = true end
+click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Peletería]", "LeftButton")
+ev(nil, "TRADE_SKILL_LIST_UPDATE")
+LINKED = false -- el juego vuelve a la propia justo después
+drain()
+local pel = RecetarioDB.cache["Alice|peletería"]
+assert(pel and pel.id == 333 and pel.name == "Peletería" and pel.cur == 300 and #pel.recipes == 40, "profesión del enlace por skillLine")
+local sawShow = false
+for _, m in ipairs(RecetarioDB.diag) do if m:find("MUESTRA: jugador=Alice") and m:find("Peletería") then sawShow = true end end
+assert(sawShow, "el registro dice qué se muestra y de qué GUID")
+-- guardado propio con id 0 / sin nombre: se descarta; con skillLine real se guarda por separado
+ORIG_SET = nil; LINKED = false
+RecetarioDB.chars[CURRENT] = nil
+ns.Scrape()
+assert(not (RecetarioDB.chars[CURRENT] and RecetarioDB.chars[CURRENT].profs[0]), "no se guarda la profesión con id 0")
+C_TradeSkillUI.GetChildProfessionInfo = function() return {professionID = 333, professionName = "Peletería"} end
+ns.Scrape()
+C_TradeSkillUI.GetChildProfessionInfo = function() return {professionID = 333 + 1, professionName = "Encantamiento"} end
+ns.Scrape()
+local pr = RecetarioDB.chars[CURRENT].profs
+assert(pr[333] and pr[333].name == "Peletería" and pr[334] and pr[334].name == "Encantamiento" and not pr[0], "varias profesiones por separado")
+C_TradeSkillUI.GetChildProfessionInfo = nil
+C_TradeSkillUI.GetProfessionInfoBySkillLineID = nil
+C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 171, professionName = "Alquimia", skillLevel = 412, maxSkillLevel = 450} end
+RecetarioDB.cache = {}
 -- diagnóstico: el clic se registra y se deja pasar al juego
 SlashCmdList.RECETARIO("diag")
 local nOrig = #origCalls
@@ -169,7 +210,7 @@ LINKED = true; ORIG_SET = function() LINKED = true end
 click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 drain()
-assert(RecetarioDB.cache.Alice and #RecetarioDB.cache.Alice.recipes == 40, "con diag Recetario se abre igual")
+assert(RecetarioDB.cache["Alice|alquimia"] and #RecetarioDB.cache["Alice|alquimia"].recipes == 40, "con diag Recetario se abre igual")
 for i = 1, 600 do RecetarioDB.diag[#RecetarioDB.diag + 1] = "x" end
 click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
 assert(#RecetarioDB.diag <= 500, "límite de líneas del diag")

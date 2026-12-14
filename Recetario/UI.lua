@@ -630,6 +630,7 @@ end
 function ns.ShowData(sender, data)
     if not frame then createFrame() end
     local owner = data.owner or sender
+    if ns.dlog then ns.dlog(("MUESTRA: jugador=%s GUID=%s profesión=%s id=%s recetas=%d"):format(tostring(owner), tostring(data.guid), tostring(data.name), tostring(data.id), #data.recipes)) end
     state.data, state.owner, state.query = data, sender, ""
     state.collapsed = {}
     RecetarioSearchBox:SetText("")

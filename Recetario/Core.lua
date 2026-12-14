@@ -39,21 +39,57 @@ ns.Say = say
 
 local db
 local function myKey() return UnitName("player") end
+local apiTry          -- intento de enlace en curso: { target, hint, guid, skillLine, link, t, done }
 
 --------------------------------------------------------------------------
 -- Captura de recetas propias
 --------------------------------------------------------------------------
 local function clean(s) return (tostring(s or ""):gsub("[%^~|\n\r]", " ")) end
 
--- Lee la profesión abierta en el juego. linked=true permite leer la de otro jugador (enlace).
-function ns.ReadProfession(linked)
+ns.dlog = function() end   -- se sustituye por dsay más abajo
+
+local function pc(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, a = pcall(fn, ...)
+    if ok then return a end
+end
+
+-- Identifica la profesión abierta: devuelve skillLineID, nombre, cur, max (o nil, motivo).
+-- expectSkillLine: el del enlace (campo 4 de trade:GUID:spell:skillLine) cuando se lee un enlace.
+local function resolveProfession(expectSkillLine, hint)
     local T = C_TradeSkillUI
-    if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo) then return end
-    local isLinked = T.IsTradeSkillLinked and T.IsTradeSkillLinked()
-    if isLinked and not linked then return end
-    if not linked and T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return end
-    local base = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
-    if not (base and base.professionID) then return end
+    local base = pc(T.GetBaseProfessionInfo) or {}
+    local child = pc(T.GetChildProfessionInfo) or {}
+    local sl = tonumber(expectSkillLine)
+    if not sl or sl <= 0 then
+        sl = (child.professionID and child.professionID > 0 and child.professionID)
+            or (base.professionID and base.professionID > 0 and base.professionID)
+            or pc(T.GetProfessionChildSkillLineID)
+        if not sl or sl <= 0 then sl = nil end
+    end
+    local info = sl and pc(T.GetProfessionInfoBySkillLineID, sl) or {}
+    local function nonempty(s) return type(s) == "string" and s ~= "" and s or nil end
+    local name = (sl and nonempty(info.professionName)) or nonempty(child.professionName) or nonempty(base.professionName)
+        or (sl and nonempty(pc(T.GetTradeSkillDisplayName, sl))) or nonempty(hint)
+    if not sl then return nil, "sin skillLineID (base=" .. tostring(base.professionID) .. ")" end
+    if not name then return nil, "sin nombre de profesión (skillLine " .. sl .. ")" end
+    local cur = info.skillLevel or child.skillLevel or base.skillLevel or 0
+    local max = info.maxSkillLevel or child.maxSkillLevel or base.maxSkillLevel or 0
+    return sl, name, cur, max
+end
+
+-- Lee la profesión abierta en el juego. linked=true: debe ser la de un enlace (IsTradeSkillLinked);
+-- opts.skillLine / opts.hint identifican la profesión del enlace. Devuelve prof, isLinked, motivo.
+function ns.ReadProfession(linked, opts)
+    opts = opts or {}
+    local T = C_TradeSkillUI
+    if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo) then return nil, false, "sin API" end
+    local isLinked = T.IsTradeSkillLinked and T.IsTradeSkillLinked() and true or false
+    if linked and not isLinked then return nil, isLinked, "no es un enlace (datos propios: se ignoran)" end
+    if isLinked and not linked then return nil, isLinked, "es un enlace" end
+    if not linked and T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return nil, isLinked, "gremio" end
+    local sl, name, cur, max = resolveProfession(linked and opts.skillLine or nil, opts.hint)
+    if not sl then return nil, isLinked, name end
 
     local ids = T.GetAllRecipeIDs() or {}
     local cats, catIndex, recipes = {}, {}, {}
@@ -87,21 +123,23 @@ function ns.ReadProfession(linked)
             }
         end
     end
-    if #recipes == 0 then return end
+    if #recipes == 0 then return nil, isLinked, "0 recetas aprendidas (de " .. #ids .. ")" end
     table.sort(recipes, function(a, b)
         if a.cat ~= b.cat then return a.cat < b.cat end
         return a.name < b.name
     end)
     return {
-        id = base.professionID, name = clean(base.professionName or "?"),
-        cur = base.skillLevel or 0, max = base.maxSkillLevel or 0,
+        id = sl, name = clean(name), cur = cur, max = max,
         cats = cats, recipes = recipes, time = time(),
     }, isLinked
 end
-
 function ns.Scrape()
-    local prof = ns.ReadProfession(false)
-    if not prof then return end
+    if apiTry and not apiTry.done then return end
+    local prof, _, why = ns.ReadProfession(false)
+    if not prof then
+        ns.dlog("guardado propio descartado: " .. tostring(why))
+        return
+    end
     local base = { professionID = prof.id, professionName = prof.name }
     local recipes, cats = prof.recipes, prof.cats
 
@@ -110,7 +148,9 @@ function ns.Scrape()
     db.chars[myKey()] = me
     me.name, me.class, me.level = UnitName("player"), class, UnitLevel("player")
     me.guid = UnitGUID("player")
+    me.profs[0] = nil
     me.profs[base.professionID] = prof
+    ns.dlog(("guardado propio: GUID=%s profesión=%s id=%s recetas=%d"):format(tostring(me.guid), base.professionName, tostring(base.professionID), #recipes))
     me.last = base.professionID
     ns.lastSaved = #recipes
     return #recipes, base.professionName
@@ -207,16 +247,20 @@ local function enqueue(text, target)
     if not ticker then ticker = C_Timer.NewTicker(SEND_INTERVAL, pump) end
 end
 
-local function pickProfession(me, hint)
+-- strict=true: si se pide una profesión concreta y no se tiene, devuelve nil (no otra distinta).
+local function pickProfession(me, hint, skillLine, strict)
     if not me then return end
+    if skillLine and me.profs[tonumber(skillLine)] then return me.profs[tonumber(skillLine)] end
     if hint and hint ~= "" then
         for _, p in pairs(me.profs) do
-            if p.name:lower() == hint:lower() then return p end
+            if (p.name or ""):lower() == hint:lower() then return p end
         end
+        if strict then return end
+    elseif strict and skillLine then
+        return
     end
     return me.profs[me.last or 0] or next(me.profs) and select(2, next(me.profs))
 end
-
 local function sendProfession(target, hint)
     local me = db.chars[myKey()]
     local p = pickProfession(me, hint)
@@ -246,7 +290,7 @@ function ns.Request(target, hint, fallback)
         ns.ShowOwn(hint); return
     end
     local key = shortName(target)
-    local cached = db.cache[key]
+    local cached = hint and hint ~= "" and db.cache[key .. "|" .. hint:lower()] or nil
     if cached then ns.ShowData(target, cached) end
     local entry = { t = GetTime(), got = false, fallback = (not cached) and fallback or nil }
     pending[key] = entry
@@ -270,7 +314,7 @@ local function finish(sender, s)
         class = s.hdr.class, cats = s.hdr.cats, recipes = decodeRecipes(table.concat(s.parts)),
         time = time(), owner = shortName(sender),
     }
-    db.cache[key] = data
+    db.cache[key .. "|" .. tostring(data.name or ""):lower()] = data
     sessions[sender] = nil
     pending[key] = nil
     say(L.LOADED:format(#data.recipes, shortName(sender)))
@@ -338,7 +382,10 @@ local function parseTradeLink(link, text)
     if not name or name == "" then return end
     local target = (realm and realm ~= "") and (name .. "-" .. realm) or name
     local hint = type(text) == "string" and text:match("%[(.-)%]") or nil
-    return target, hint
+    local fields = {}
+    for part in link:gmatch("[^:]+") do fields[#fields + 1] = part end
+    -- trade:GUID:spellID:skillLineID
+    return target, hint, guid, tonumber(fields[4]), tonumber(fields[3])
 end
 
 --------------------------------------------------------------------------
@@ -348,8 +395,8 @@ local diag = { on = false }
 local DIAG_MAX_LINES = 500
 local function esc(s) return (tostring(s):gsub("|", "||")) end
 -- Escribe en el chat y en RecetarioDB.diag (SavedVariables, con límite de líneas).
-local function dsay(msg)
-    DEFAULT_CHAT_FRAME:AddMessage("|cff66ccff[diag]|r " .. msg)
+local function dlog(msg, quiet)
+    if not quiet then DEFAULT_CHAT_FRAME:AddMessage("|cff66ccff[diag]|r " .. msg) end
     if db then
         db.diag = db.diag or {}
         local t = db.diag
@@ -358,12 +405,15 @@ local function dsay(msg)
         while #t > DIAG_MAX_LINES do table.remove(t, 1) end
     end
 end
+local function dsay(msg) dlog(msg, false) end
+-- registro silencioso (solo SavedVariables), siempre activo: qué se captura y qué se muestra
+ns.dlog = function(msg) dlog("[reg] " .. tostring(msg), true) end
 
 --------------------------------------------------------------------------
 -- Vía 1 (sin addon en el otro jugador): pedir los datos al juego por C_TradeSkillUI
 --------------------------------------------------------------------------
 local API_TIMEOUT = 4
-local apiTry          -- intento en curso: { target, hint, link, t, done }
+
 local hiddenFrames = {}
 
 -- Mientras se espera la respuesta del juego, la ventana nativa (que falla) no se ve.
@@ -392,24 +442,31 @@ local function closeNative()
     showNative()
 end
 
+-- Lee los datos del enlace. SOLO acepta datos con IsTradeSkillLinked()=true; si el juego
+-- aún tiene la profesión propia (o nada), no se muestra nada y se sigue esperando.
 local function finishApi(try, reason)
     if try.done then return end
-    local ok, prof, isLinked = pcall(ns.ReadProfession, true)
-    if not ok then prof = nil end
-    if diag.on then
-        dsay(("C_TradeSkillUI datos (%s): ok=%s linked=%s recetas=%s prof=%s"):format(tostring(reason), tostring(ok),
-            tostring(isLinked), prof and tostring(#prof.recipes) or "nil", prof and esc(prof.name) or tostring(prof)))
-    end
-    if prof and (isLinked or reason == "event") and #prof.recipes > 0 then
+    local ok, prof, isLinked, why = pcall(ns.ReadProfession, true, { skillLine = try.skillLine, hint = try.hint })
+    if not ok then why = prof; prof = nil end
+    ns.dlog(("lectura de enlace (%s): jugador=%s GUID=%s skillLine=%s linked=%s recetas=%s prof=%s%s"):format(
+        tostring(reason), tostring(try.target), tostring(try.guid), tostring(try.skillLine), tostring(isLinked),
+        prof and tostring(#prof.recipes) or "nil", prof and esc(prof.name) or "nil", why and (" motivo=" .. tostring(why)) or ""))
+    if prof and isLinked and #prof.recipes > 0 then
         try.done = true
         if apiTry == try then apiTry = nil end
         closeNative()
         local key = shortName(try.target)
+        local class
+        if try.guid and GetPlayerInfoByGUID then
+            local _, _, eng = GetPlayerInfoByGUID(try.guid)
+            class = eng
+        end
         local data = {
-            id = prof.id, name = prof.name, cur = prof.cur, max = prof.max, level = 0, class = "",
+            id = prof.id, name = prof.name, cur = prof.cur, max = prof.max, level = 0, class = class or "",
             cats = prof.cats, recipes = prof.recipes, time = time(), owner = key,
+            guid = try.guid, skillLine = try.skillLine,
         }
-        db.cache[key] = data
+        db.cache[key .. "|" .. prof.name:lower()] = data
         say(L.API_OK:format(#data.recipes, key))
         ns.ShowData(try.target, data)
         return true
@@ -418,9 +475,10 @@ local function finishApi(try, reason)
 end
 
 -- Devuelve true si el clic queda atendido por Recetario.
-local function startApi(link, text, target, hint, orig, self)
-    local try = { target = target, hint = hint, link = link, t = GetTime() }
+local function startApi(link, text, target, hint, guid, skillLine, orig, self)
+    local try = { target = target, hint = hint, guid = guid, skillLine = skillLine, link = link, t = GetTime() }
     apiTry = try
+    ns.dlog(("clic en enlace: jugador=%s GUID=%s skillLine=%s profesión=%s"):format(tostring(target), tostring(guid), tostring(skillLine), tostring(hint)))
     say(L.API_ASK:format(shortName(target)))
     hideNative()
     -- se deja que el juego procese el enlace (así pide los datos al servidor) con la ventana oculta
@@ -431,19 +489,22 @@ local function startApi(link, text, target, hint, orig, self)
         try.done = true
         if apiTry == try then apiTry = nil end
         closeNative()
+        ns.dlog("sin datos del enlace de " .. tostring(target) .. ": no se muestra nada propio")
         say(L.API_FAIL:format(shortName(target)))
         ns.Request(target, hint, nil)   -- respaldo: mensajes de addon
     end)
 end
 
+-- Se lee EN el propio evento (el juego emite TRADE_SKILL_CLOSE justo después y vuelve a la profesión propia).
 function ns.OnApiEvent(event)
     local try = apiTry
     if not try or try.done then return end
     if event == "TRADE_SKILL_LIST_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
-        C_Timer.After(0.5, function() finishApi(try, "event") end)
+        if not finishApi(try, "evento " .. event) then
+            C_Timer.After(0.3, function() finishApi(try, "reintento") end)
+        end
     end
 end
-
 --------------------------------------------------------------------------
 -- Diagnóstico (/rec diag)
 --------------------------------------------------------------------------
@@ -453,7 +514,7 @@ local DIAG_EVENTS = { "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST
     "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "UI_ERROR_MESSAGE", "LUA_WARNING" }
 local diagFrame
 
-local function diagState(tag)
+local function diagState(tag, skillLine)
     local T = C_TradeSkillUI
     local parts = { tag }
     local function try(name, fn)
@@ -463,7 +524,11 @@ local function diagState(tag)
     end
     try("IsTradeSkillLinked", function() return T.IsTradeSkillLinked() end)
     try("IsTradeSkillReady", function() return T.IsTradeSkillReady() end)
-    try("GetTradeSkillDisplayName", function() return T.GetTradeSkillDisplayName() end)
+    try("GetTradeSkillDisplayName", function() return T.GetTradeSkillDisplayName(skillLine or 0) end)
+    try("GetChildProfessionInfo", function()
+        local b = T.GetChildProfessionInfo()
+        return b and (tostring(b.professionID) .. "/" .. tostring(b.professionName)) or "nil"
+    end)
     try("GetBaseProfessionInfo", function()
         local b = T.GetBaseProfessionInfo()
         return b and (tostring(b.professionID) .. "/" .. tostring(b.professionName) .. " " .. tostring(b.skillLevel) .. "/" .. tostring(b.maxSkillLevel)) or "nil"
@@ -496,12 +561,12 @@ local function logLink(link, text, button)
     dsay("  texto = " .. esc(text))
 end
 
-function ns.DiagLink(link, text, button)
+function ns.DiagLink(link, text, button, skillLine)
     if not diag.on or type(link) ~= "string" or not link:find("^trade:") then return end
     logLink(link, text, button)
-    diagState("estado al hacer clic")
-    C_Timer.After(1, function() diagState("estado +1s") end)
-    C_Timer.After(4, function() diagState("estado +4s") end)
+    diagState("estado al hacer clic", skillLine)
+    C_Timer.After(1, function() diagState("estado +1s", skillLine) end)
+    C_Timer.After(4, function() diagState("estado +4s", skillLine) end)
 end
 
 local function diagToggle()
@@ -545,19 +610,18 @@ end
 -- true si el clic queda atendido por Recetario (no se llama al original)
 local function handleTradeLink(link, text, button, orig, self)
     if type(link) ~= "string" or not link:find("^trade:") then return false end
-    if diag.on then ns.DiagLink(link, text, button) end -- solo registra; sigue el flujo normal
+    local target, hint, guid, skillLine = parseTradeLink(link, text)
+    if diag.on then ns.DiagLink(link, text, button, skillLine) end -- solo registra; sigue el flujo normal
     if button ~= "LeftButton" or (IsModifiedClick and IsModifiedClick()) then return false end
-    local target, hint = parseTradeLink(link, text)
     if not target then return false end
     if shortName(target) == UnitName("player") then
         local me = db and db.chars[myKey()]
-        if pickProfession(me, hint) then ns.ShowOwn(hint); return true end
-        return false -- aún sin datos propios: comportamiento normal del juego
+        if pickProfession(me, hint, skillLine, true) then ns.ShowOwn(hint, skillLine); return true end
+        return false -- sin datos propios de esa profesión: comportamiento normal del juego
     end
-    startApi(link, text, target, hint, orig, self)
+    startApi(link, text, target, hint, guid, skillLine, orig, self)
     return true
 end
-
 local function wrapChatFrame(cf)
     if not cf or cf.recetarioWrapped or not cf.GetScript then return end
     local orig = cf:GetScript("OnHyperlinkClick")
@@ -595,6 +659,16 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
             db.chars = db.chars or {}
             db.cache = db.cache or {}
             ns.db = db
+            if db.chars then
+                for _, c in pairs(db.chars) do
+                    if c.profs then
+                        c.profs[0] = nil
+                        for id, p in pairs(c.profs) do if not p.name or p.name == "" then c.profs[id] = nil end end
+                        if c.last and not c.profs[c.last] then c.last = nil end
+                    end
+                end
+            end
+            for k in pairs(db.cache) do if not tostring(k):find("|", 1, true) then db.cache[k] = nil end end
         end
     elseif event == "PLAYER_LOGIN" then
         local reg = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or RegisterAddonMessagePrefix
@@ -645,13 +719,13 @@ SlashCmdList.RECETARIO = function(msg)
     end
 end
 
-function ns.ShowOwn(hint)
+function ns.ShowOwn(hint, skillLine)
     local me = db.chars[myKey()]
-    local p = pickProfession(me, hint)
+    local p = pickProfession(me, hint, skillLine, hint ~= nil or skillLine ~= nil)
     if not p then say(L.NO_OWN); return end
     local data = {
         id = p.id, name = p.name, cur = p.cur, max = p.max, level = me.level, class = me.class,
-        cats = p.cats, recipes = p.recipes, owner = me.name,
+        cats = p.cats, recipes = p.recipes, owner = me.name, guid = me.guid,
     }
     ns.ShowData(me.name, data)
 end
