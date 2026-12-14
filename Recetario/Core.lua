@@ -148,6 +148,34 @@ function ns.LinkedLevel(sl, name)
             LG("NIVEL API " .. nm .. " → no existe")
         end
     end
+    -- barra de rango de la ventana nativa (aún abierta con el enlace activo)
+    for _, path in ipairs({ "ProfessionsFrame.CraftingPage.RankBar", "ProfessionsFrame.CraftingPage.SkillBar",
+                            "TradeSkillFrame.RankFrame", "TradeSkillFrame.RankBar" }) do
+        local obj = _G
+        for part in path:gmatch("[^.]+") do obj = type(obj) == "table" and obj[part] or nil end
+        if type(obj) == "table" then
+            local okv, lo, hi = pcall(function()
+                local a, b = obj:GetMinMaxValues()
+                return obj:GetValue(), b
+            end)
+            local txt
+            for _, k in ipairs({ "Text", "Rank", "text", "RankText" }) do
+                local t = obj[k]
+                if type(t) == "table" and t.GetText then
+                    local okt, s = pcall(t.GetText, t)
+                    if okt and s then txt = s; break end
+                end
+            end
+            LG(("NIVEL API barra %s → valor=%s máx=%s texto=%s"):format(path, sf(okv and lo or nil), sf(okv and hi or nil), sf(txt)))
+            if okv and type(lo) == "number" and type(hi) == "number" then add("barra " .. path, lo, hi) end
+            if txt then
+                local a, b = tostring(txt):match("(%d+)%s*/%s*(%d+)")
+                if a then add("texto barra " .. path, a, b) end
+            end
+        else
+            LG("NIVEL API barra " .. path .. " → no existe")
+        end
+    end
     local own = ownLevels(sl, name)
     for k, v in pairs(own) do LG(("NIVEL propio (%s) = %s"):format(v, k)) end
     for _, c in ipairs(cands) do

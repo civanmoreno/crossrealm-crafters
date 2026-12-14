@@ -660,7 +660,7 @@ function ns.ShowData(sender, data)
         frame.rank:SetText(data.rankName .. " · máx. " .. (data.max or 0))
         frame.bar.fill:Hide()
     else
-        frame.rank:SetText("")
+        frame.rank:SetText("nivel desconocido")
         frame.bar.fill:Hide()
     end
     frame.notice:SetText(data.notice or "")
