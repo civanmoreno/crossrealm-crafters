@@ -454,6 +454,24 @@ do
   C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = "Encantamiento de Midnight", parentProfessionID = 333, skillLevel = 42, maxSkillLevel = 100} end
   c, m = ns.OwnSkill(2900, "Encantamiento")
   assert(c == 42 and m == 100, "skillLine hija")
+  -- (v0.9.2) varias profesiones propias: cada una devuelve SU nivel, ninguna el de otra
+  local PR = {{"Herrería", 150, 300, 164}, {"Alquimia", 225, 300, 171}, {"Encantamiento", 87, 100, 333}, {"Cocina", 40, 75, 185}}
+  C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = "", skillLevel = 0, maxSkillLevel = 0} end
+  GetProfessions = function() return 1, 2, 3, 4 end
+  GetProfessionInfo = function(i) local p = PR[i]; return p[1], nil, p[2], p[3], nil, nil, p[4] end
+  for _, p in ipairs(PR) do
+    local c2, m2 = ns.OwnSkill(p[4], p[1])
+    assert(c2 == p[2] and m2 == p[3], "nivel propio de " .. p[1] .. " got " .. tostring(c2) .. "/" .. tostring(m2))
+    c2, m2 = ns.OwnSkill(nil, p[1])
+    assert(c2 == p[2] and m2 == p[3], "nivel propio por nombre de " .. p[1])
+  end
+  -- nivel de otro jugador (API del enlace) distinto del propio, en cada profesión
+  local LV = {[164] = {"Herrería", 275, 300}, [171] = {"Alquimia", 300, 300}, [333] = {"Encantamiento", 12, 75}, [185] = {"Cocina", 75, 75}}
+  C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) local l = LV[id]; return {professionID = id, professionName = l[1], skillLevel = l[2], maxSkillLevel = l[3]} end
+  for id, l in pairs(LV) do
+    local lc2, lm2 = ns.LinkedLevel(id, l[1])
+    assert(lc2 == l[2] and lm2 == l[3], "nivel del enlace de " .. l[1] .. " got " .. tostring(lc2) .. "/" .. tostring(lm2))
+  end
   C_TradeSkillUI.GetBaseProfessionInfo, C_TradeSkillUI.GetProfessionInfoBySkillLineID, GetProfessions, GetProfessionInfo = sBase, sInfo, sGP, sGPI
   print("nivel propio OK")
 end
