@@ -90,6 +90,25 @@ local function resolveProfession(expectSkillLine, hint)
     return sl, name, cur, max
 end
 
+-- Rango de la profesión según el spellID del enlace (Apprentice 75, Journeyman 150, Expert 225, Artisan 300).
+local RANKS = { { "Apprentice", 75 }, { "Journeyman", 150 }, { "Expert", 225 }, { "Artisan", 300 } }
+local RANK_SPELLS = {
+    -- Alquimia, Herrería, Encantamiento, Ingeniería, Peletería, Sastrería, Cocina, Primeros auxilios
+    [2259] = 1, [3101] = 2, [3464] = 3, [11611] = 4,
+    [2018] = 1, [3100] = 2, [3538] = 3, [9785] = 4,
+    [7411] = 1, [7412] = 2, [7413] = 3, [13920] = 4,
+    [4036] = 1, [4037] = 2, [4038] = 3, [12656] = 4,
+    [2108] = 1, [3104] = 2, [3811] = 3, [10662] = 4,
+    [3908] = 1, [3909] = 2, [3910] = 3, [12180] = 4,
+    [2550] = 1, [3102] = 2, [3413] = 3, [18260] = 4,
+    [3273] = 1, [3274] = 2, [7924] = 3, [10846] = 4,
+}
+-- devuelve nombre del rango y máximo, o nil si el spellID no se conoce
+function ns.RankFromSpell(spellID)
+    local r = RANK_SPELLS[tonumber(spellID) or 0]
+    if r then return RANKS[r][1], RANKS[r][2] end
+end
+
 -- Firma de una lista de recetas (cantidad + hash de todos los IDs): sirve para saber si el juego
 -- sigue devolviendo la lista de antes (propia o de otro enlace) en vez de la del enlace nuevo.
 function ns.ListSig(ids)
@@ -527,8 +546,10 @@ local function finishApi(try, reason)
     -- Al agotarse el tiempo sin que llegue ningún evento, el juego no ha refrescado nada porque la lista es
     -- idéntica a la que ya tenía cargada (otro jugador con las mismas recetas). Si está en modo enlace y es de
     -- la profesión pedida, se acepta; solo se rechaza si coincide con las recetas propias guardadas.
-    local lenient = reason == "timeout" and prof and isLinked and try.stale[prof.sig] ~= "recetas propias guardadas"
-    if prof and try.stale[prof.sig] and not lenient and not (try.changed and reason ~= "evento TRADE_SKILL_DATA_SOURCE_CHANGED") then
+    -- v0.6.2: YA NO se acepta una lista vieja al agotarse el tiempo (el log real mostró que Gata Golda y Mardok
+    -- recibían la lista de Papaya Ya: 124 recetas con la misma firma, sin ningún evento del servidor). Si no se
+    -- puede asegurar que la lista es nueva para este enlace, se muestra el aviso de error.
+    if prof and try.stale[prof.sig] and not (try.changed and reason ~= "evento TRADE_SKILL_DATA_SOURCE_CHANGED") then
         ns.dlog("lectura rechazada: son recetas de antes del clic (" .. tostring(try.stale[prof.sig]) .. ", firma " .. tostring(prof.sig) .. ")")
         return false
     end
@@ -543,8 +564,13 @@ local function finishApi(try, reason)
             local _, _, eng = GetPlayerInfoByGUID(try.guid)
             class = eng
         end
+        -- GetBaseProfessionInfo & co. devuelven el nivel de la profesión PROPIA, no el del otro jugador:
+        -- el rango se deduce del spellID del enlace y el nivel actual es desconocido.
+        local rankName, rankMax = ns.RankFromSpell(try.spellID)
+        local curv, maxv = prof.cur, prof.max
+        if rankName then curv, maxv = nil, rankMax else curv, maxv = nil, nil end
         local data = {
-            id = prof.id, name = prof.name, cur = prof.cur, max = prof.max, level = 0, class = class or "",
+            id = prof.id, name = prof.name, cur = curv, max = maxv, rankName = rankName, level = 0, class = class or "",
             cats = prof.cats, recipes = prof.recipes, time = time(), owner = key,
             guid = try.guid, skillLine = try.skillLine,
         }
@@ -552,7 +578,7 @@ local function finishApi(try, reason)
         say(L.API_OK:format(#data.recipes, key))
         ns.ShowData(try.target, data)
         LGEND("ÉXITO", ("la API del juego devolvió %d recetas de %s (%s) nivel/rango=%s/%s, lectura por «%s», %.2fs tras el clic"):format(
-            #data.recipes, sf(prof.name), sf(try.target), sf(prof.cur), sf(prof.max), sf(reason), GetTime() - try.t))
+            #data.recipes, sf(prof.name), sf(try.target), sf(rankName or "?"), sf(maxv), sf(reason), GetTime() - try.t))
         return true
     end
     return false
@@ -561,6 +587,7 @@ end
 -- Devuelve true si el clic queda atendido por Recetario.
 local function startApi(link, text, target, hint, guid, skillLine, orig, self)
     local try = { target = target, hint = hint, guid = guid, skillLine = skillLine, link = link, t = GetTime() }
+    try.spellID = tonumber(tostring(link):match("^trade:[^:]+:(%d+)"))
     -- un clic nuevo anula el intento anterior (sus temporizadores ya no pueden mostrar nada)
     if apiTry and not apiTry.done then apiTry.done = true end
     reqSeq = reqSeq + 1

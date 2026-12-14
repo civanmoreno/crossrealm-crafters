@@ -644,9 +644,19 @@ function ns.ShowData(sender, data)
     end
     frame.meta:SetText(meta)
     frame.rankName:SetText(data.name or "")
-    frame.rank:SetText((data.cur or 0) .. " / " .. (data.max or 0))
-    local frac = math.min(1, (data.cur or 0) / math.max(1, data.max or 1))
-    frame.bar.fill:SetWidth(math.max(1, 230 * frac))
+    if data.cur then
+        frame.rank:SetText(data.cur .. " / " .. (data.max or 0))
+        local frac = math.min(1, data.cur / math.max(1, data.max or 1))
+        frame.bar.fill:SetWidth(math.max(1, 230 * frac))
+        frame.bar.fill:Show()
+    elseif data.rankName then
+        -- enlace ajeno: solo se conoce el rango (por el spellID) y su máximo, no los puntos actuales
+        frame.rank:SetText(data.rankName .. " · máx. " .. (data.max or 0))
+        frame.bar.fill:Hide()
+    else
+        frame.rank:SetText("")
+        frame.bar.fill:Hide()
+    end
     frame.whisper:SetEnabled(sender ~= UnitName("player"))
     frame:Show()
     frame:Raise()

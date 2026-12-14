@@ -187,7 +187,10 @@ LINKED = false -- el juego vuelve a la propia justo después
 drain()
 LINKRECS = linkA
 local pel = RecetarioDB.cache["Alice|peletería"]
-assert(pel and pel.id == 333 and pel.name == "Peletería" and pel.cur == 300 and #pel.recipes == 40, "profesión del enlace por skillLine")
+assert(pel and pel.id == 333 and pel.name == "Peletería" and pel.cur == nil and pel.max == nil and #pel.recipes == 40, "profesión del enlace por skillLine; sin inventar nivel propio")
+assert(ns.RankFromSpell(3538) == "Expert" and select(2, ns.RankFromSpell(3538)) == 225, "rango Expert")
+assert(select(2, ns.RankFromSpell(9785)) == 300 and select(2, ns.RankFromSpell(3811)) == 225 and select(2, ns.RankFromSpell(12180)) == 300, "rangos por spellID")
+assert(ns.RankFromSpell(171) == nil, "spellID desconocido: sin rango")
 local sawShow = false
 for _, m in ipairs(RecetarioDB.diag) do if m:find("MUESTRA: jugador=Alice") and m:find("Peletería") then sawShow = true end end
 assert(sawShow, "el registro dice qué se muestra y de qué GUID")
@@ -298,10 +301,13 @@ do
   -- otro jugador, misma lista, sin eventos (el juego no refresca)
   ORIG_SET = function() end
   CHAT_N = #CHAT
-  click(ChatFrame1, "trade:Player-1-BBB:171:334", "[Encantamiento]", "LeftButton")
-  drain()
-  assert(shown and shown.n == 27 and shown.owner == "Alice", "lista idéntica sin eventos: se muestra al agotarse el tiempo")
-  for i = CHAT_N, #CHAT do assert(not CHAT[i]:find("no se pudieron"), "sin mensaje de error") end
+  RecetarioDB.cache = {}
+  click(ChatFrame1, "trade:Player-1-BBB:3538:334", "[Encantamiento]", "LeftButton")
+  drain(); drain()
+  assert(shown == nil, "(v0.6.2) lista idéntica sin eventos: NO se muestra, es de otro enlace")
+  local sawErr = false
+  for i = CHAT_N, #CHAT do if CHAT[i]:find("no se pudieron") then sawErr = true end end
+  assert(sawErr, "se muestra el aviso de error: " .. table.concat(CHAT, " | ", CHAT_N))
   ns.ShowData = old
   LINKRECS = linkA
   ORIG_SET = nil; LINKED = false
