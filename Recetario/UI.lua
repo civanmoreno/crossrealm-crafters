@@ -648,6 +648,9 @@ function ns.ShowData(sender, data)
     if data.class and LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[data.class] then
         meta = meta .. (meta ~= "" and " · " or "") .. LOCALIZED_CLASS_NAMES_MALE[data.class]
     end
+    -- reino de origen del dueño (realmID del GUID) y si coincide con el tuyo
+    local okr, realmTxt = pcall(function() return ns.HomeRealmShort and data.guid and ns.HomeRealmShort(data.guid, true) end)
+    if okr and realmTxt then meta = meta .. (meta ~= "" and "  ·  " or "") .. realmTxt end
     frame.meta:SetText(meta)
     frame.rankName:SetText(data.name or "")
     if data.cur then

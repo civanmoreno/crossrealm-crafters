@@ -69,7 +69,8 @@ C_TradeSkillUI = {
   GetCategoryInfo = function(c) return {name = "Cat" .. c} end,
   GetRecipeSchematic = function(id) return {reagentSlotSchematics = {{reagentType = 1, quantityRequired = 2, reagents = {{itemID = 900 + id}}}}} end,
 }
-Enum = {CraftingReagentType = {Basic = 1}}
+Enum = {CraftingReagentType = {Basic = 1}, TooltipDataType = {Unit = 2}}
+TooltipDataProcessor = {AddTooltipPostCall = function(kind, fn) TTPOST = fn end}
 C_ChatInfo = {RegisterAddonMessagePrefix = function() end,
   SendAddonMessage = function(prefix, text, ch, target) assert(#text + #prefix <= 255, "mensaje largo"); sent[#sent+1] = {text, target, ch}; return 0 end}
 SENT = sent
@@ -659,6 +660,60 @@ do
   assert(w6e == "Alice-ValeeraTest", "destino por tabla de reinos: " .. tostring(w6e))
   GetRealmInfoByID = nil
   print("reino de otro reino con GetPlayerInfoByGUID vacío OK")
+end
+-- (v0.8.0) reino de origen: /rec reino, cabecera, aviso y tooltip
+do
+  CURRENT = "Bob"; RecetarioDB = {chars = {}, cache = {}}; ev(nil, "ADDON_LOADED", "Recetario")
+  GetPlayerInfoByGUID = function(g) return nil, nil, nil, nil, nil, "Alice", "" end
+  local say0 = #CHAT
+  local function lastChat(n0) local t = {}; for i = n0 + 1, #CHAT do t[#t + 1] = CHAT[i] end; return table.concat(t, "\n") end
+  SlashCmdList.RECETARIO("reino")
+  local o = lastChat(say0)
+  assert(o:find("reino de origen 2", 1, true), "reino propio: " .. o)
+  assert(o:find("selecciona", 1, true), "sin objetivo ni nombre: pista")
+  -- objetivo del mismo reino
+  UnitExists = function(u) return u == "target" end
+  UnitIsPlayer = function() return true end
+  UnitName = function(u) return u == "target" and "Zoe" or CURRENT end
+  local realG = UnitGUID
+  UnitGUID = function(u) if u == "target" then return "Player-2-ZOE" end return realG(u) end
+  local n1 = #CHAT
+  SlashCmdList.RECETARIO("reino")
+  o = lastChat(n1)
+  assert(o:find("Zoe: reino de origen 2", 1, true) and o:find("mismo reino de origen: el enlace normal debería abrir", 1, true), "mismo reino: " .. o)
+  -- objetivo de otro reino
+  UnitGUID = function(u) if u == "target" then return "Player-6922-ZOE" end return realG(u) end
+  local n2 = #CHAT
+  SlashCmdList.RECETARIO("reino")
+  o = lastChat(n2)
+  assert(o:find("reino de origen 6922", 1, true) and o:find("otro reino de origen: solo funciona si tiene Recetario", 1, true), "otro reino: " .. o)
+  -- por nombre, conocido por el chat, con nombre de reino
+  UnitExists = function() return false end
+  ev(nil, "CHAT_MSG_SAY", "hola", "Kai-Zul'jin", "", "", "", "", "", 0, "", "", 91, "Player-6934-KAI")
+  local n3 = #CHAT
+  SlashCmdList.RECETARIO("reino Kai")
+  o = lastChat(n3)
+  assert(o:find("reino de origen 6934 (Zul'jin)", 1, true) and o:find("otro reino de origen", 1, true), "por nombre: " .. o)
+  -- nombre desconocido
+  local n4 = #CHAT
+  SlashCmdList.RECETARIO("reino Nadie")
+  assert(lastChat(n4):find("no conozco el GUID de Nadie", 1, true), "desconocido")
+  -- cabecera y aviso
+  assert(ns.HomeRealmShort("Player-6934-KAI"):find("Reino de origen 6934", 1, true), "texto corto")
+  assert(ns.HomeRealmShort("Player-2-ZOE"):find("igual que el tuyo", 1, true), "texto mismo reino")
+  assert(ns.HomeRealmShort("Player-6934-KAI"):find("distinto del tuyo (2)", 1, true), "texto otro reino")
+  assert(ns.HomeRealmShort("basura") == nil and ns.HomeRealm(nil) == nil, "GUID no válido")
+  -- tooltip
+  local added
+  GameTooltip = {AddLine = function(_, t) added = t end, Show = function() end}
+  assert(TTPOST, "hook de tooltip registrado")
+  TTPOST(GameTooltip, {guid = "Player-6934-KAI"})
+  assert(added and added:find("6934", 1, true), "línea en el tooltip")
+  added = nil; TTPOST(GameTooltip, {guid = "Creature-0-1"}); assert(added == nil, "no jugadores sin línea")
+  TTPOST({}, {guid = "Player-6934-KAI"}); assert(added == nil, "otros tooltips sin línea")
+  TTPOST(GameTooltip, {}) 
+  CURRENT = "Bob"
+  print("reino de origen OK")
 end
 -- mensaje de "sin datos" y comando
 ev(nil, "CHAT_MSG_ADDON", "Recetario", "E^nodata", "WHISPER", "Zed")

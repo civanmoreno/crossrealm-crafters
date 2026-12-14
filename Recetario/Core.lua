@@ -22,7 +22,20 @@ local L = es and {
     NO_DATA = "Recetario: %s aún no ha abierto su profesión con el addon. No hay más vías para ver sus recetas.",
     NO_OWN = "Recetario: abre una de tus profesiones para guardar tus recetas.",
     SAVED = "Recetario: guardadas %d recetas de %s.",
-    HELP = "Recetario: /rec (mis recetas) · /rec ver Nombre · /rec log (registro de enlaces) · /rec canal (canal oculto) · /rec diag (diagnóstico)",
+    HELP = "Recetario: /rec (mis recetas) · /rec ver Nombre · /rec reino [Nombre] · /rec log (registro de enlaces) · /rec canal (canal oculto) · /rec diag (diagnóstico)",
+    REALM_WORD = "reino de origen", REALM_WORD_SHORT = "Reino de origen",
+    REALM_SAME_SHORT = "igual que el tuyo", REALM_DIFF_SHORT = "distinto del tuyo (%s)",
+    REALM_SAME_NOTE = "mismo reino de origen que el tuyo", REALM_DIFF_NOTE = "otro reino de origen (el tuyo es %s)",
+    REALM_NOTICE = "Recetario: %s: %s%s.",
+    REALM_OWN = "Recetario: tu %s.",
+    REALM_NO_OWN = "Recetario: no se pudo leer tu GUID.",
+    REALM_HINT = "Recetario: selecciona a un jugador o escribe /rec reino Nombre.",
+    REALM_UNKNOWN = "Recetario: no conozco el GUID de %s (necesito verlo en el chat, el grupo, como objetivo o haber abierto su enlace).",
+    REALM_SELF = "Recetario: ese eres tú.",
+    REALM_OTHER = "Recetario: %s: %s — %s",
+    REALM_SAME_FULL = "mismo reino de origen: el enlace normal debería abrir",
+    REALM_DIFF_FULL = "otro reino de origen: solo funciona si tiene Recetario",
+    REALM_TIP = "Reino de origen %s",
 } or {
     LOADING = "Recetario: receiving recipes from %s… (%d/%d)",
     LOADED = "Recetario: received %d recipes from %s.",
@@ -36,7 +49,19 @@ local L = es and {
     NO_DATA = "Recetario: %s has not opened their profession with the addon yet. No other way to see their recipes.",
     NO_OWN = "Recetario: open one of your professions to save your recipes.",
     SAVED = "Recetario: saved %d recipes of %s.",
-    HELP = "Recetario: /rec (my recipes) · /rec view Name · /rec diag (diagnostics)",
+    HELP = "Recetario: /rec (my recipes) · /rec view Name · /rec reino [Name] (home realm) · /rec diag (diagnostics)",
+    REALM_WORD = "home realm", REALM_WORD_SHORT = "Home realm",
+    REALM_SAME_SHORT = "same as yours", REALM_DIFF_SHORT = "different from yours (%s)",
+    REALM_SAME_NOTE = "same home realm as yours", REALM_DIFF_NOTE = "other home realm (yours is %s)",
+    REALM_NOTICE = "Recetario: %s: %s%s.",
+    REALM_OWN = "Recetario: your %s.",
+    REALM_NO_OWN = "Recetario: could not read your GUID.",
+    REALM_HINT = "Recetario: target a player or type /rec reino Name.",
+    REALM_UNKNOWN = "Recetario: I don't know %s's GUID (I need to see them in chat, group, as target, or have opened their link).",
+    REALM_SELF = "Recetario: that is you.",
+    REALM_OTHER = "Recetario: %s: %s — %s",
+    REALM_SAME_FULL = "same home realm: the normal link should open",
+    REALM_DIFF_FULL = "other home realm: only works if they run Recetario",
 }
 ns.L = L
 
@@ -911,6 +936,124 @@ end
 
 function ns.UnknownRealm(guid) return unknownRealm[guid] end
 
+--------------------------------------------------------------------------
+-- (v0.8.0) Reino de origen: dato fiable = realmID del GUID (Player-XXXX-...); el nombre es solo un extra.
+-- Los enlaces de profesión del juego solo se abren entre personajes con el mismo realmID.
+--------------------------------------------------------------------------
+local function ownGuid()
+    local ok, g = pcall(UnitGUID, "player")
+    return ok and type(g) == "string" and g or nil
+end
+local function homeRealmName(guid, same)
+    -- nombre sin ruido: solo extra, nunca se usa para decidir
+    if same then
+        if GetRealmName then local ok, r = pcall(GetRealmName); if ok and type(r) == "string" and r ~= "" then return r end end
+        local n = ownRealmName(); return n ~= "" and n or nil
+    end
+    local ok, _, _, _, _, _, _, apiRealm = pcall(GetPlayerInfoByGUID, guid)
+    if ok and type(apiRealm) == "string" and apiRealm ~= "" then return apiRealm end
+    local chat = chatAuthor[guid]
+    local cr = chat and chat.author:match("^[^-]+%-(.+)$")
+    if cr and cr ~= "" then return cr end
+    local r = realmFromTable(guid)
+    return r
+end
+-- Devuelve nil si el GUID no es de jugador; si no, { id, myId, same (true/false/nil), name }
+function ns.HomeRealm(guid)
+    local id = realmIdOf(guid)
+    if not id then return nil end
+    local myId = realmIdOf(ownGuid())
+    local same = (myId ~= nil) and (myId == id) or nil
+    if myId ~= nil and myId ~= id then same = false end
+    local name = homeRealmName(guid, same)
+    return { id = id, myId = myId, same = same, name = name }
+end
+-- «reino de origen 6922 (Nombre)»
+local function realmLabel(h)
+    return L.REALM_WORD .. " " .. h.id .. ((h.name and h.name ~= "") and (" (" .. h.name .. ")") or "")
+end
+-- texto corto de comparación para la cabecera (con color) y para el chat
+function ns.HomeRealmShort(guid, colored)
+    local h = ns.HomeRealm(guid)
+    if not h then return nil end
+    local txt, col
+    if h.same == true then txt, col = L.REALM_SAME_SHORT, "ff66dd88"
+    elseif h.same == false then txt, col = L.REALM_DIFF_SHORT:format(h.myId), "ffffa633"
+    else txt, col = "", "ffaaaaaa" end
+    local s = L.REALM_WORD_SHORT .. " " .. h.id .. ((h.name and h.name ~= "") and (" (" .. h.name .. ")") or "")
+    if txt ~= "" then s = s .. " · " .. txt end
+    if colored then return "|c" .. col .. s .. "|r" end
+    return s
+end
+-- línea de aviso en el chat al pulsar un enlace
+function ns.HomeRealmNotice(who, guid)
+    local h = ns.HomeRealm(guid)
+    if not h then return nil end
+    local cmp = (h.same == true) and L.REALM_SAME_NOTE or (h.same == false) and L.REALM_DIFF_NOTE:format(h.myId) or ""
+    if cmp ~= "" then cmp = ", " .. cmp end
+    return L.REALM_NOTICE:format(who, realmLabel(h), cmp)
+end
+
+-- GUID de un jugador por nombre: unidades conocidas, chat visto, datos guardados
+local function guidByName(name)
+    local want = (name:match("^[^-]+") or name):lower()
+    for _, u in ipairs({ "target", "mouseover", "focus", "player" }) do
+        local okE, ex = pcall(UnitExists, u)
+        if okE and ex then
+            local okN, n = pcall(UnitName, u)
+            local okG, g = pcall(UnitGUID, u)
+            if okN and okG and type(n) == "string" and n:lower() == want and type(g) == "string" and g:find("^Player%-") then return g end
+        end
+    end
+    for i = 1, 40 do
+        local u = (i <= 4) and ("party" .. i) or ("raid" .. (i - 4))
+        local okN, n = pcall(UnitName, u)
+        if okN and type(n) == "string" and n:lower() == want then
+            local okG, g = pcall(UnitGUID, u)
+            if okG and type(g) == "string" and g:find("^Player%-") then return g end
+        end
+    end
+    for g, c in pairs(chatAuthor) do
+        local n = c.author:match("^[^-]+") or c.author
+        if n:lower() == want then return g end
+    end
+    if db then
+        if db.chars then
+            for k, c in pairs(db.chars) do if k:lower() == want and c.guid then return c.guid end end
+        end
+        if db.cache then
+            for _, c in pairs(db.cache) do if c.guid and c.owner and c.owner:lower() == want then return c.guid end end
+        end
+    end
+end
+
+function ns.RealmCommand(arg)
+    local mine = ownGuid()
+    local h0 = mine and ns.HomeRealm(mine)
+    if not h0 then say(L.REALM_NO_OWN); return end
+    say(L.REALM_OWN:format(realmLabel(h0)))
+    local guid, who
+    arg = strtrim(arg or "")
+    if arg ~= "" then
+        who = arg
+        guid = guidByName(arg)
+        if not guid then say(L.REALM_UNKNOWN:format(arg)); return end
+    else
+        local okE, ex = pcall(UnitExists, "target")
+        local okP, isP = pcall(UnitIsPlayer, "target")
+        if not (okE and ex and okP and isP) then say(L.REALM_HINT); return end
+        local okG, g = pcall(UnitGUID, "target")
+        local okN, n = pcall(UnitName, "target")
+        guid, who = okG and g or nil, okN and n or "?"
+        if type(guid) ~= "string" then say(L.REALM_UNKNOWN:format(tostring(who))); return end
+    end
+    local h = ns.HomeRealm(guid)
+    if not h then say(L.REALM_UNKNOWN:format(tostring(who))); return end
+    if guid == mine then say(L.REALM_SELF); return end
+    local verdict = (h.same == true) and L.REALM_SAME_FULL or (h.same == false) and L.REALM_DIFF_FULL or ""
+    say(L.REALM_OTHER:format(who, realmLabel(h), verdict))
+end
+
 local function parseTradeLink(link, text)
     local guid
     for part in link:gmatch("[^:]+") do
@@ -1078,6 +1221,8 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
     for sig, why in pairs(try.stale) do nstale = nstale + 1; LG(("firma de lista que NO vale: %s = %s"):format(sf(sig), sf(why))) end
     LG(("VÍA 1 (API del juego): se pide el enlace al juego con la ventana nativa oculta; espera máx. %ds; %d firmas excluidas"):format(API_TIMEOUT, nstale))
     say(L.API_ASK:format(shortName(target)))
+    local okn, rn = pcall(ns.HomeRealmNotice, shortName(target), guid)
+    if okn and rn then say(rn) end
     hideNative()
     -- se deja que el juego procese el enlace (así pide los datos al servidor) con la ventana oculta
     if orig then
@@ -1382,6 +1527,9 @@ SlashCmdList.RECETARIO = function(msg)
         C_Timer.After(3, function()
             say(("Recetario: canal oculto %s → número %s (0 = no unido)"):format("RecetarioNet", tostring(ns.ChannelId())))
         end)
+    elseif cmd == "reino" or cmd == "realm" then
+        local ok, err = pcall(ns.RealmCommand, rest)
+        if not ok then say("Recetario: " .. tostring(err)) end
     elseif (cmd == "ver" or cmd == "view") and rest ~= "" then
         ns.Request(rest)
     else
@@ -1398,4 +1546,22 @@ function ns.ShowOwn(hint, skillLine)
         cats = p.cats, recipes = p.recipes, owner = me.name, guid = me.guid,
     }
     ns.ShowData(me.name, data)
+end
+--------------------------------------------------------------------------
+-- (v0.8.0) Tooltip del jugador: línea pequeña con su reino de origen (todo protegido con pcall)
+--------------------------------------------------------------------------
+local function addRealmToTooltip(tooltip, data)
+    if tooltip ~= GameTooltip then return end
+    local guid = data and data.guid
+    if issecretvalue and issecretvalue(guid) then return end
+    if type(guid) ~= "string" or not guid:find("^Player%-") then return end
+    local line = ns.HomeRealmShort(guid, true)
+    if not line then return end
+    tooltip:AddLine(line, 1, 1, 1)
+    tooltip:Show()
+end
+if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit then
+    pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Unit, function(tooltip, data)
+        pcall(addRealmToTooltip, tooltip, data)
+    end)
 end
