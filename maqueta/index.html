@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Recetario — Maqueta de interfaz</title>
+<style>
+:root{
+  --gold:#c8a24a; --gold-hi:#ffd100; --gold-dk:#6b5320;
+  --bg:#0d0b09; --panel:#16120d; --panel2:#1d1812;
+  --txt:#e8dcc0; --mut:#9a8d72;
+  --q-common:#fff; --q-unc:#1eff00; --q-rare:#0070dd; --q-epic:#a335ee; --q-leg:#ff8000;
+  --ok:#1eff00; --bad:#ff4040;
+}
+*{box-sizing:border-box}
+body{margin:0;padding:32px 20px 60px;background:radial-gradient(ellipse at top,#2a2118 0,#0a0806 70%) fixed;
+  font-family:"Friz Quadrata TT","Palatino Linotype","Book Antiqua",Georgia,serif;color:var(--txt)}
+h1{text-align:center;color:var(--gold-hi);font-weight:normal;letter-spacing:2px;text-shadow:0 2px 4px #000;margin:0 0 4px}
+.sub{text-align:center;color:var(--mut);margin-bottom:34px;font-style:italic}
+h2.sec{max-width:760px;margin:44px auto 14px;color:var(--gold);font-weight:normal;font-size:18px;border-bottom:1px solid var(--gold-dk);padding-bottom:6px}
+h2.sec span{background:var(--gold);color:#000;border-radius:50%;display:inline-block;width:24px;height:24px;text-align:center;line-height:24px;font-size:14px;margin-right:8px;font-weight:bold}
+
+/* Marco WoW */
+.frame{position:relative;margin:0 auto;background:linear-gradient(180deg,#1b1610,#100d09);
+  border:2px solid var(--gold);border-radius:6px;
+  box-shadow:0 0 0 1px #000,0 0 0 4px #2a2112,0 0 0 5px var(--gold-dk),0 12px 40px #000c, inset 0 0 40px #000a}
+.titlebar{height:34px;display:flex;align-items:center;justify-content:center;position:relative;
+  background:linear-gradient(180deg,#3a2e19,#1f1809);border-bottom:2px solid var(--gold);color:var(--gold-hi);font-size:15px;letter-spacing:1px;text-shadow:0 1px 2px #000}
+.close{position:absolute;right:6px;top:5px;width:24px;height:24px;border:1px solid var(--gold);border-radius:3px;background:#3a1410;color:#ffb0a0;text-align:center;line-height:21px;font-family:Arial;font-size:14px}
+
+/* Pantalla 1 */
+#win{width:860px}
+.head{display:flex;align-items:center;gap:14px;padding:12px 16px;border-bottom:1px solid var(--gold-dk);background:var(--panel2)}
+.portrait{width:56px;height:56px;border:2px solid var(--gold);border-radius:50%;background:radial-gradient(circle at 35% 30%,#7be0ff,#1a4a6a 70%);display:grid;place-items:center;font-size:28px;box-shadow:0 0 8px #000}
+.who .name{font-size:20px;color:#f58cba;text-shadow:0 1px 2px #000}
+.who .meta{color:var(--mut);font-size:13px}
+.skill{margin-left:auto;width:250px}
+.skill .lbl{display:flex;justify-content:space-between;font-size:13px;margin-bottom:3px}
+.skill .lbl b{color:var(--gold-hi);font-weight:normal}
+.bar{height:16px;background:#050403;border:1px solid var(--gold-dk);border-radius:3px;overflow:hidden;position:relative}
+.bar i{display:block;height:100%;background:linear-gradient(180deg,#3fae3f,#1a6a1a);box-shadow:inset 0 1px 0 #ffffff40}
+.bar.gold i{background:linear-gradient(180deg,#e6b94a,#8a6414)}
+.bar span{position:absolute;inset:0;text-align:center;font-size:11px;line-height:14px;text-shadow:0 1px 1px #000;font-family:Arial,sans-serif}
+.body{display:flex;height:470px}
+.left{width:390px;border-right:1px solid var(--gold-dk);display:flex;flex-direction:column;background:var(--panel)}
+.search{margin:10px;position:relative}
+.search input{width:100%;padding:7px 10px 7px 30px;background:#050403;border:1px solid var(--gold-dk);border-radius:3px;color:var(--txt);font:inherit;font-size:14px;outline:none}
+.search input:focus{border-color:var(--gold)}
+.search:before{content:"🔍";position:absolute;left:8px;top:5px;font-size:14px;opacity:.7}
+.list{overflow-y:auto;flex:1;padding:0 6px 8px}
+.cat{display:flex;align-items:center;gap:6px;color:var(--gold);font-size:14px;padding:7px 4px 4px;margin-top:4px;border-bottom:1px solid #3a2e19;cursor:default}
+.cat:before{content:"▼";font-size:9px}
+.rec{display:flex;align-items:center;gap:8px;padding:4px 6px;margin:2px 0;border:1px solid transparent;border-radius:3px;font-size:14px;cursor:pointer}
+.rec:hover{background:#2a2217}
+.rec.sel{background:linear-gradient(90deg,#4a3913,#2a2010);border-color:var(--gold)}
+.rec .lvl{margin-left:auto;font-size:12px}
+.ico{width:30px;height:30px;flex:none;border-radius:3px;display:grid;place-items:center;font-size:18px;border:2px solid #888;background:#0a0807;box-shadow:inset 0 0 6px #000}
+.ico.c{border-color:#bbb}.ico.u{border-color:var(--q-unc)}.ico.r{border-color:var(--q-rare)}.ico.e{border-color:var(--q-epic)}
+.q-u{color:var(--q-unc)}.q-c{color:var(--q-common)}.q-r{color:#4aa3ff}.q-e{color:#c97bff}
+.skillup-o{color:#ff8040}.skillup-y{color:#ffff00}.skillup-g{color:#40bf40}.skillup-x{color:#808080}
+.right{flex:1;padding:16px 20px;background:linear-gradient(180deg,#14100b,#0e0b08);overflow:hidden}
+.right h3{margin:0;font-weight:normal;font-size:22px}
+.right .big{display:flex;gap:14px;align-items:center;margin-bottom:12px}
+.right .big .ico{width:52px;height:52px;font-size:32px}
+.right .desc{color:#ffd100;font-size:14px;margin:8px 0 14px;line-height:1.4}
+.right h4{margin:14px 0 6px;color:var(--gold);font-weight:normal;font-size:14px;border-bottom:1px solid #3a2e19;padding-bottom:3px}
+.mat{display:flex;align-items:center;gap:10px;padding:4px 0;font-size:14px}
+.mat .ico{width:34px;height:34px;font-size:20px}
+.mat .n{margin-left:auto;color:var(--txt)}
+.tag{display:inline-block;font-size:11px;padding:1px 6px;border:1px solid var(--gold-dk);border-radius:8px;color:var(--mut);margin-right:4px}
+.foot{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--gold-dk);background:var(--panel2);font-size:12px;color:var(--mut)}
+.foot .sp{margin-left:auto}
+.btn{display:inline-block;padding:6px 16px;font:inherit;font-size:13px;color:var(--gold-hi);cursor:pointer;
+  background:linear-gradient(180deg,#6a1c14,#3a0e0a);border:1px solid var(--gold);border-radius:4px;text-shadow:0 1px 2px #000;box-shadow:inset 0 1px 0 #ffffff30,0 1px 3px #000}
+.btn:hover{filter:brightness(1.25)}
+.btn.sm{padding:3px 10px;font-size:12px}
+.list::-webkit-scrollbar{width:10px}.list::-webkit-scrollbar-track{background:#0a0806}.list::-webkit-scrollbar-thumb{background:var(--gold-dk);border-radius:5px}
+
+/* Pantalla 2 */
+.two{display:flex;gap:30px;justify-content:center;flex-wrap:wrap;max-width:1000px;margin:0 auto}
+.chat{width:560px;height:230px;background:#000a;border:1px solid #333;border-radius:4px;padding:8px 10px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;text-shadow:1px 1px 1px #000}
+.chat .g{color:#aaffaa}.chat .p{color:#ff80ff}.chat .s{color:#ffffff}
+.chat a{color:#ffd100;text-decoration:none;cursor:pointer}
+.chat a:hover{text-decoration:underline}
+.chat a.addon{color:#ffd100}
+.chat .badge{background:#1a6a1a;color:#caffca;font-size:10px;padding:0 4px;border-radius:2px;vertical-align:1px;margin-left:3px}
+.tip{position:relative;align-self:flex-start;width:260px;background:#080605f2;border:2px solid #5a4a2a;border-radius:6px;padding:10px 12px;font-family:Arial,sans-serif;font-size:13px;box-shadow:0 6px 18px #000}
+.tip .t{color:var(--gold-hi);font-size:15px;margin-bottom:4px}
+.tip .hint{color:#1eff00;margin-top:8px}
+.tip div{margin:2px 0}
+.prof{width:440px}
+.prof .titlebar{justify-content:flex-start;padding-left:14px}
+.prof .inner{padding:14px;position:relative;height:200px;background:
+  repeating-linear-gradient(45deg,#1a1510 0 8px,#17120d 8px 16px)}
+.prof .row{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+.prof .bar{flex:1}
+.prof .nota{position:absolute;left:14px;bottom:12px;color:var(--mut);font-size:12px;font-style:italic;font-family:inherit}
+.prof .linkbtn{position:absolute;right:14px;bottom:12px;}
+.callout{position:absolute;font-size:12px;color:#ffd100;font-style:italic}
+.cap{text-align:center;color:var(--mut);font-size:12px;margin-top:8px;font-style:italic}
+
+/* Pantalla 3 */
+.toasts{display:flex;gap:30px;justify-content:center;flex-wrap:wrap}
+.toast{width:360px;padding:0;overflow:hidden}
+.toast .in{padding:12px 14px 14px;display:flex;gap:12px}
+.toast .ico{width:44px;height:44px;font-size:26px;border-color:var(--gold)}
+.toast .tx{flex:1;font-size:14px}
+.toast .tx small{display:block;color:var(--mut);font-size:12px;margin:2px 0 8px}
+.toast .bar{height:14px}
+.toast .x{position:absolute;right:6px;top:4px;color:#ffb0a0;font-family:Arial;font-size:13px}
+.shim{animation:sh 1.6s linear infinite;background-size:200% 100%!important;background-image:linear-gradient(90deg,#3fae3f 0,#7be07b 50%,#3fae3f 100%)!important}
+@keyframes sh{to{background-position:-200% 0}}
+.err .bar i{background:linear-gradient(180deg,#d04040,#701010)}
+.ok .tx b{color:var(--ok);font-weight:normal}
+.legend{max-width:760px;margin:30px auto 0;color:var(--mut);font-size:13px;line-height:1.6;border:1px dashed var(--gold-dk);padding:12px 16px;border-radius:6px}
+.legend b{color:var(--gold)}
+</style>
+</head>
+<body>
+<h1>RECETARIO</h1>
+<div class="sub">Maqueta visual del addon — datos inventados · no es el addon real</div>
+
+<!-- ============ 1 ============ -->
+<h2 class="sec"><span>1</span>Ventana que ve quien hace clic en un enlace</h2>
+
+<div class="frame" id="win">
+  <div class="titlebar">Recetario — Profesión de Thalindra<div class="close">X</div></div>
+  <div class="head">
+    <div class="portrait">🧝</div>
+    <div class="who">
+      <div class="name">Thalindra</div>
+      <div class="meta">Nivel 80 · Elfa de sangre · Sacerdote &lt;Los Cuervos de Plata&gt;</div>
+    </div>
+    <div class="skill">
+      <div class="lbl"><span>⚗️ Alquimia</span><b>Maestro · 412 / 450</b></div>
+      <div class="bar"><i style="width:91.5%"></i><span>412 / 450</span></div>
+    </div>
+  </div>
+  <div class="body">
+    <div class="left">
+      <div class="search"><input id="q" placeholder="Buscar receta o material…" autocomplete="off"></div>
+      <div class="list" id="list"></div>
+    </div>
+    <div class="right" id="det"></div>
+  </div>
+  <div class="foot">
+    <span>✔ 37 recetas · datos de hace 2 min</span>
+    <span class="sp"></span>
+    <span class="btn sm">Copiar lista de materiales</span>
+    <span class="btn sm">Susurrar a Thalindra</span>
+  </div>
+</div>
+<div class="cap">Haz clic en las recetas de la maqueta, y escribe en el buscador: funcionan.</div>
+
+<!-- ============ 2 ============ -->
+<h2 class="sec"><span>2</span>El enlace en el chat y el botón para enlazar tu profesión</h2>
+
+<div class="two">
+  <div>
+    <div class="chat">
+      <div class="g">[Hermandad] <b>Marwen</b>: ¿alguien hace pociones de maná?</div>
+      <div class="g">[Hermandad] <b>Thalindra</b>: yo mismo, mira →
+        <a class="addon" href="#">[Alquimia: 412/450]</a><span class="badge">Recetario</span></div>
+      <div class="s">[General] <b>Korrin</b>: LFM mazmorra, falta tanque</div>
+      <div class="p">[Susurro de Dagorn]: ¿me haces un frasco de maná grande?</div>
+      <div class="g">[Hermandad] <b>Marwen</b>: <a href="#" style="color:#ffd100">[Herrería: 380/450]</a> <span style="color:#888">(sin addon: enlace normal)</span></div>
+    </div>
+    <div class="cap">Quien tiene el addon ve la etiqueta verde y, al hacer clic, se abre la ventana 1.</div>
+  </div>
+  <div class="tip">
+    <div class="t">Alquimia — Thalindra</div>
+    <div>Maestro · 412 / 450</div>
+    <div style="color:#9a8d72">37 recetas guardadas</div>
+    <div class="hint">Clic: ver recetas<br>Mayús+clic: pedir actualización</div>
+  </div>
+</div>
+
+<div style="height:26px"></div>
+<div class="two">
+  <div class="frame prof">
+    <div class="titlebar">Alquimia<div class="close">X</div></div>
+    <div class="inner">
+      <div class="row"><div class="ico u" style="width:34px;height:34px;display:grid;place-items:center;border:2px solid #1eff00;border-radius:3px">⚗️</div>
+        <div class="bar"><i style="width:91.5%"></i><span>Maestro 412 / 450</span></div></div>
+      <div class="nota">Ventana de profesión de WoW (simulada)</div>
+      <div class="linkbtn btn">🔗 Enlazar en el chat</div>
+    </div>
+  </div>
+  <div style="width:300px;align-self:center;color:var(--mut);font-size:13px;line-height:1.6">
+    <b style="color:var(--gold)">Botón «Enlazar en el chat»</b><br>
+    Aparece en la ventana de tu profesión. Un clic pega el enlace en la caja de chat activa (o en la de la hermandad si Mayús).<br>
+    Si aún no has abierto la profesión, el botón aparece gris con el texto «Abre la profesión una vez».
+    <div style="margin-top:10px"><span class="btn" style="filter:grayscale(1) brightness(.6);cursor:default">🔗 Enlazar en el chat</span></div>
+  </div>
+</div>
+
+<!-- ============ 3 ============ -->
+<h2 class="sec"><span>3</span>Avisos de estado</h2>
+
+<div class="toasts">
+  <div class="frame toast">
+    <div class="titlebar" style="height:26px;font-size:12px">Recetario<div class="close" style="top:1px;width:20px;height:20px;line-height:17px">X</div></div>
+    <div class="in">
+      <div class="ico">⚗️</div>
+      <div class="tx">Recibiendo recetas de <span style="color:#f58cba">Thalindra</span>…
+        <small>Alquimia · 24 de 37 recetas</small>
+        <div class="bar"><i class="shim" style="width:65%"></i><span>65%</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="frame toast ok">
+    <div class="titlebar" style="height:26px;font-size:12px">Recetario<div class="close" style="top:1px;width:20px;height:20px;line-height:17px">X</div></div>
+    <div class="in">
+      <div class="ico">✔️</div>
+      <div class="tx"><b>¡Listo!</b> 37 recetas de Thalindra
+        <small>Abriendo ventana…</small>
+        <div class="bar"><i style="width:100%"></i><span>100%</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="frame toast err">
+    <div class="titlebar" style="height:26px;font-size:12px">Recetario<div class="close" style="top:1px;width:20px;height:20px;line-height:17px">X</div></div>
+    <div class="in">
+      <div class="ico">⚠️</div>
+      <div class="tx"><span style="color:var(--bad)">Thalindra no responde</span>
+        <small>Está desconectado o no tiene el addon.</small>
+        <span class="btn sm">Reintentar</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="legend">
+<b>Notas de diseño:</b> colores de calidad como en el juego (verde poco común, azul raro, morado épico); naranja/amarillo/verde/gris en el nivel de cada receta según su dificultad; los materiales muestran icono, nombre y cantidad; las categorías son plegables. Los iconos de esta maqueta son emojis; en el addon se usarán los iconos reales de los objetos.
+</div>
+
+<script>
+const D=[
+ ["Pociones de curación",[
+  ["Poción de curación superior","🧪","u",[["Hierba de plata","🌿","c",3],["Vial de cristal","🍶","c",1]],"Restaura de 700 a 900 p. de salud.","skillup-y",300],
+  ["Poción de curación enorme","🧪","u",[["Flor de sol","🌼","u",2],["Vial de cristal","🍶","c",1]],"Restaura de 1200 a 1500 p. de salud.","skillup-o",385],
+  ["Poción de curación runa","🧪","r",[["Lirio de luna","🌸","u",3],["Vial de cristal","🍶","c",1],["Esencia de agua","💧","r",1]],"Restaura 2500 p. de salud al instante.","skillup-o",420]]],
+ ["Pociones de maná",[
+  ["Frasco de maná grande","🔷","u",[["Hierba de sangre","🍃","c",2],["Vial de cristal","🍶","c",1]],"Restaura de 800 a 1000 p. de maná.","skillup-y",330],
+  ["Poción de maná superior","🔷","r",[["Flor de sol","🌼","u",3],["Esencia de aire","🌀","r",1],["Vial de cristal","🍶","c",1]],"Restaura de 2400 a 3000 p. de maná.","skillup-o",405]]],
+ ["Frascos y elixires",[
+  ["Frasco de sabiduría suprema","⚱️","e",[["Lirio de luna","🌸","u",7],["Esencia de fuego","🔥","r",3],["Frasco vacío","🫙","c",1]],"+125 de poder con hechizos durante 2 horas. Persiste tras la muerte.","skillup-o",415],
+  ["Elixir de agilidad","🟢","u",[["Hierba de plata","🌿","c",2],["Vial de cristal","🍶","c",1]],"+25 de agilidad durante 1 hora.","skillup-g",260],
+  ["Elixir de fuerza","🔴","u",[["Raíz de tierra","🥕","c",2],["Vial de cristal","🍶","c",1]],"+20 de fuerza durante 1 hora.","skillup-x",180]]],
+ ["Transmutación",[
+  ["Transmutar: Tierra en agua","💠","r",[["Esencia de tierra","🪨","r",1]],"Transmuta una esencia de tierra en agua.","skillup-y",350],
+  ["Piedra filosofal","🔮","e",[["Barra de torio","🔩","u",4],["Esencia de fuego","🔥","r",2]],"Una piedra rara con propiedades místicas.","skillup-o",430]]]
+];
+const list=document.getElementById('list'),det=document.getElementById('det'),q=document.getElementById('q');
+let cur=D[0][1][1];
+function esc(s){return s}
+function render(){
+  const f=q.value.trim().toLowerCase();list.innerHTML='';
+  D.forEach(([cat,rs])=>{
+    const m=rs.filter(r=>!f||r[0].toLowerCase().includes(f)||r[3].some(x=>x[0].toLowerCase().includes(f)));
+    if(!m.length)return;
+    const c=document.createElement('div');c.className='cat';c.textContent=cat+' ('+m.length+')';list.appendChild(c);
+    m.forEach(r=>{const d=document.createElement('div');d.className='rec'+(r===cur?' sel':'');
+      d.innerHTML=`<div class="ico ${r[2]}">${r[1]}</div><span class="q-${r[2]}">${r[0]}</span><span class="lvl ${r[5]}">${r[6]}</span>`;
+      d.onclick=()=>{cur=r;render()};list.appendChild(d)});
+  });
+  if(!list.children.length)list.innerHTML='<div style="padding:20px;color:#9a8d72;text-align:center">Ninguna receta coincide.</div>';
+  const r=cur;
+  det.innerHTML=`<div class="big"><div class="ico ${r[2]}">${r[1]}</div><div><h3 class="q-${r[2]}">${r[0]}</h3>
+    <span class="tag">Requiere nivel ${r[6]}</span><span class="tag">Alquimia</span></div></div>
+    <div class="desc">${r[4]}</div><h4>Materiales</h4>`+
+    r[3].map(m=>`<div class="mat"><div class="ico ${m[2]}">${m[1]}</div><span class="q-${m[2]}">${m[0]}</span><span class="n">× ${m[3]}</span></div>`).join('')+
+    `<h4>Dificultad</h4><div style="font-size:13px"><span class="skillup-o">Naranja ${r[6]}</span> · <span class="skillup-y">Amarillo ${r[6]+15}</span> · <span class="skillup-g">Verde ${r[6]+30}</span> · <span class="skillup-x">Gris ${r[6]+45}</span></div>`;
+}
+q.oninput=render;render();
+</script>
+</body>
+</html>
