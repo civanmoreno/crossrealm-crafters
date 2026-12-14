@@ -131,6 +131,48 @@ function Log.Snapshot(tag, skillLine)
         parts[#parts + 1] = n .. "=" .. st
     end
     Log.Add(table.concat(parts, " | "))
+    Log.Levels(tag, skillLine or (cur and cur.skillLine))
+end
+
+-- Nivel actual / máximo de la profesión del enlace (según la API en este instante) y de la propia
+-- en esa misma profesión (guardada por Recetario y según la API). Sirve para ver si el nivel influye.
+function Log.Levels(tag, skillLine)
+    if not accepting() then return end
+    local T = C_TradeSkillUI
+    local sl = tonumber(skillLine)
+    local function lv(i) return i and (safe(i.skillLevel) .. "/" .. safe(i.maxSkillLevel)) or "nil" end
+    local function get(name, ...)
+        if not (T and T[name]) then return nil end
+        local ok, r = pcall(T[name], ...)
+        return ok and type(r) == "table" and r or nil
+    end
+    local parts = { "NIVEL " .. tostring(tag) .. " (profesión del enlace, skillLine=" .. safe(sl) .. ")" }
+    parts[#parts + 1] = "BySkillLineID=" .. lv(sl and get("GetProfessionInfoBySkillLineID", sl))
+    parts[#parts + 1] = "Child=" .. lv(get("GetChildProfessionInfo"))
+    parts[#parts + 1] = "Base=" .. lv(get("GetBaseProfessionInfo"))
+    local mine = "no guardada"
+    local db = RecetarioDB
+    local me = UnitName and UnitName("player")
+    if db and db.chars and me then
+        for k, c in pairs(db.chars) do
+            if tostring(k):match("^[^-]+") == me and c.profs then
+                for _, p in pairs(c.profs) do
+                    if sl and p.id == sl then mine = safe(p.cur) .. "/" .. safe(p.max) .. " (guardada)" end
+                end
+            end
+        end
+    end
+    parts[#parts + 1] = "MÍA(guardada)=" .. mine
+    if GetProfessions and GetProfessionInfo then
+        local ok, list = pcall(function() return { GetProfessions() } end)
+        if ok then
+            for _, idx in pairs(list) do
+                local ok2, n, _, rank, maxr, _, _, line = pcall(GetProfessionInfo, idx)
+                if ok2 and n and line == sl then parts[#parts + 1] = "MÍA(GetProfessionInfo)=" .. safe(rank) .. "/" .. safe(maxr) end
+            end
+        end
+    end
+    Log.Add(table.concat(parts, " | "))
 end
 
 -- ¿Parece conectado / del mismo reino? Consulta todas las fuentes que el cliente puede tener.
@@ -246,6 +288,7 @@ function Log.Player(guid, target, hint, skillLine, spellID)
     if not (s and s.open) then return end
     s.guid, s.jugador, s.profesion, s.skillLine, s.spellID = guid, target, hint, skillLine, spellID
     addf("DUEÑO: nombre=%s GUID=%s profesión(texto)=%s skillLineID=%s spellID=%s", target, guid, hint, skillLine, spellID)
+    Log.Levels("al identificar el enlace", skillLine)
     if not (guid and GetPlayerInfoByGUID) then Log.Add("GetPlayerInfoByGUID no disponible o sin GUID"); return end
     local r = { pcall(GetPlayerInfoByGUID, guid) }
     if not r[1] then addf("GetPlayerInfoByGUID(%s) → ERROR %s", guid, r[2]); return end
@@ -261,6 +304,7 @@ function Log.End(result, why)
     if not (s and s.open) then return end
     s.resultado, s.motivo = result, why
     s.duracion = (GetTime and (GetTime() - (s.t0 or 0))) or 0
+    Log.Levels("en la decisión", s.skillLine)
     Log.Add(("DECISIÓN FINAL: %s — %s (duración %.2fs)"):format(result, safe(why), s.duracion))
     s.open = false
     s.grace = true
