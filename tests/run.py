@@ -617,6 +617,48 @@ do
   ns.ShowData = oldShow
   become("Bob")
   print("canal y caché OK")
+
+  -- 6) (v0.7.2) GetPlayerInfoByGUID devuelve el reino VACÍO también para otros reinos
+  become("Bob")   -- Bob: Player-2-BOB (realmID 2)
+  GetPlayerInfoByGUID = function(g) return nil, nil, nil, nil, nil, "Alice", "" end
+  local function clickAndSince(lnk)
+    LINKED = false; ORIG_SET = nil
+    local s0 = #SENT
+    click(ChatFrame1, lnk, "[Alquimia]", "LeftButton")
+    drain(); drain(); pumpAll()
+    local w, c
+    for _, m in ipairs(since(s0)) do
+      if m[3] == "WHISPER" and m[1]:sub(1, 1) == "Q" then w = m[2] end
+      if m[3] == "CHANNEL" and m[1]:sub(1, 2) == "N^" then c = m[1] end
+    end
+    return w, c
+  end
+  -- 6a) otro realmID (1 ≠ 2), sin mensaje de chat: no se susurra (iría a alguien de mi reino); canal por GUID sí
+  local w6, c6 = clickAndSince("trade:Player-1-ALI:13920:171")
+  assert(w6 == nil, "reino desconocido de otro reino: sin susurro, y fue " .. tostring(w6))
+  assert(c6 and c6:find("^N%^1%-ALI%^2%-BOB%^%d+%^Q%^"), "el canal funciona sin nombre de reino: " .. tostring(c6))
+  local lg6 = table.concat(RecetarioDB.log[#RecetarioDB.log].lines, "\n")
+  assert(lg6:find("OTRO REINO", 1, true) and lg6:find("NINGUNA", 1, true), "el registro indica otro reino por realmID y que ninguna vía dio el reino")
+  -- 6b) llega un mensaje de chat con el autor completo: ahora se susurra a Nombre-Reino
+  ev(nil, "CHAT_MSG_SAY", "mira |cffffd000|Htrade:Player-1-ALI:13920:171|h[Alquimia]|h|r", "Alice-Sanguinaria del Sur", "", "", "", "", "", 0, "", "", 77, "Player-1-ALI")
+  local w6b, c6b = clickAndSince("trade:Player-1-ALI:13920:171")
+  assert(w6b == "Alice-SanguinariadelSur", "destino por autor del chat: " .. tostring(w6b))
+  assert(c6b, "y el canal sigue enviándose")
+  local lg6b = table.concat(RecetarioDB.log[#RecetarioDB.log].lines, "\n")
+  assert(lg6b:find("chat: remitente del mensaje", 1, true), "el registro dice qué vía funcionó")
+  -- 6c) sin GUID de remitente: vale el autor del mensaje que contiene el enlace
+  ev(nil, "CHAT_MSG_GUILD", "|Htrade:Player-3-CAR:13920:171|h[Alquimia]|h", "Carol-Zul'jin", "", "", "", "", "", 0, "", "", 78, "")
+  local w6c = clickAndSince("trade:Player-3-CAR:13920:171")
+  assert(w6c == "Alice-Zuljin","destino por enlace en el mensaje: " .. tostring(w6c))
+  -- 6d) mismo realmID que yo: solo el nombre, aunque el chat dijera otro reino
+  local w6d = clickAndSince("trade:Player-2-XYZ:13920:171")
+  assert(w6d == "Alice", "mismo reino: solo nombre: " .. tostring(w6d))
+  -- 6e) tabla de reinos disponible (realmID → nombre)
+  GetRealmInfoByID = function(id) return id, "Valeera Test", "ValeeraTest" end
+  local w6e = clickAndSince("trade:Player-6-ZZZ:13920:171")
+  assert(w6e == "Alice-ValeeraTest", "destino por tabla de reinos: " .. tostring(w6e))
+  GetRealmInfoByID = nil
+  print("reino de otro reino con GetPlayerInfoByGUID vacío OK")
 end
 -- mensaje de "sin datos" y comando
 ev(nil, "CHAT_MSG_ADDON", "Recetario", "E^nodata", "WHISPER", "Zed")

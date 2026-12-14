@@ -630,8 +630,15 @@ function ns.Request(target, hint, fallback, guid, skillLine)
     LG(("RESPALDO POR ADDON: petición Q a %s (hint=%s, GUID=%s, caché previa=%s, canal=%s, espera %ds)"):format(
         sf(target), sf(hint), sf(guid), sf(cached ~= nil), useChan and (CHANNEL .. " nº " .. chanId) or "no disponible", wait))
     local q = "Q^" .. clean(hint or "") .. "^" .. tostring(skillLine or "") .. "^" .. nonce
-    local ok, serr = pcall(send, q, target)
-    LG(("RESPALDO POR ADDON: susurro a %s pcall ok=%s %s"):format(sf(target), sf(ok), ok and "" or sf(serr)))
+    local ok, serr = true, nil
+    if guid and ns.UnknownRealm and ns.UnknownRealm(guid) then
+        -- otro reino sin nombre de reino: un susurro al nombre solo iría a alguien del propio reino; va solo por el canal (GUID)
+        LG(("RESPALDO POR ADDON: NO se susurra a %s (otro reino de nombre desconocido); la petición va por el canal por GUID"):format(sf(target)))
+        ok = useChan
+    else
+        ok, serr = pcall(send, q, target)
+        LG(("RESPALDO POR ADDON: susurro a %s pcall ok=%s %s"):format(sf(target), sf(ok), ok and "" or sf(serr)))
+    end
     if useChan then enqueue(envelope(destSid, nonce, q), nil, true) end
     C_Timer.After(wait, function()
         LG(("TIMEOUT %ds respaldo por addon: respondió=%s, petición vigente=%s"):format(wait, sf(entry.got), sf(pending[key] == entry)))
@@ -791,22 +798,134 @@ end
 -- envuelve el script OnHyperlinkClick de cada ventana de chat. Los enlaces que no son
 -- de profesión (o con Mayús/Ctrl/Alt, o clic derecho) pasan intactos al manejador original.
 -- Nunca se toca ProfessionsFrame ni se oculta ningún marco de Blizzard.
+-- (v0.7.2) GetPlayerInfoByGUID devuelve el reino VACÍO incluso para otros reinos. Se obtiene por otras vías:
+-- 1) reino de GetPlayerInfoByGUID si viene, 2) autor «Nombre-Reino» del mensaje de chat donde vino el enlace
+-- (CHAT_MSG_*), 3) tabla realmID→nombre (LibRealmInfo / GetRealmInfoByID / C_RealmList si existen).
+-- Si el realmID del GUID ≠ el propio, el jugador es de otro reino aunque no se sepa el nombre del reino.
+local chatAuthor = {}      -- [GUID] = { author = "Nombre-Reino", how = "remitente"|"enlace" }
+local unknownRealm = {}    -- [GUID] = true: otro reino pero sin nombre de reino (solo canal oculto, sin susurro)
+local CHAT_EVENTS = { "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_EMOTE", "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER",
+    "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING",
+    "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER", "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM",
+    "CHAT_MSG_CHANNEL", "CHAT_MSG_COMMUNITIES_CHANNEL", "CHAT_MSG_BN_WHISPER" }
+local CHAT_EVENTS_SET = {}
+for _, e in ipairs(CHAT_EVENTS) do CHAT_EVENTS_SET[e] = true end
+local function realmIdOf(guid)
+    local id = type(guid) == "string" and guid:match("^Player%-(%d+)%-")
+    return id and tonumber(id) or nil
+end
+ns.RealmIdOf = realmIdOf
+local function normRealm(r) return (tostring(r or ""):gsub("[%s%-']", "")) end
+local function ownRealmName()
+    local own = ""
+    if GetNormalizedRealmName then local okr, r = pcall(GetNormalizedRealmName); if okr and r and r ~= "" then own = r end end
+    if own == "" and GetRealmName then local okr, r = pcall(GetRealmName); if okr and r then own = normRealm(r) end end
+    return own
+end
+-- se llama desde el evento CHAT_MSG_*: guarda GUID → autor completo
+function ns.NoteChat(text, author, senderGuid)
+    local ok = pcall(function()
+        if type(author) ~= "string" or author == "" then return end
+        if type(senderGuid) ~= "string" or not senderGuid:find("^Player%-") then senderGuid = nil end
+        if senderGuid then
+            chatAuthor[senderGuid] = { author = author, how = "remitente del mensaje" }
+        end
+        if type(text) == "string" then
+            for g in text:gmatch("|Htrade:(Player%-[%w%-]+):") do
+                -- el enlace es del remitente (lo normal); si no hay GUID de remitente, se supone igual
+                if not senderGuid or senderGuid == g then
+                    chatAuthor[g] = chatAuthor[g] or { author = author, how = "autor del mensaje con el enlace" }
+                end
+            end
+        end
+    end)
+    return ok
+end
+local function realmFromTable(guid)
+    local rid = realmIdOf(guid)
+    if not rid then return nil, "sin realmID" end
+    local tries = {}
+    local lib = LibStub and LibStub("LibRealmInfo", true)
+    if lib and lib.GetRealmInfoByGUID then
+        local ok, _, name, nname = pcall(lib.GetRealmInfoByGUID, lib, guid)
+        local r = ok and (nname or name)
+        if r and r ~= "" then return normRealm(r), "LibRealmInfo" end
+        tries[#tries + 1] = "LibRealmInfo=nada"
+    end
+    for _, fname in ipairs({ "GetRealmInfoByID", "GetRealmNameByID" }) do
+        local fn = _G[fname]
+        if fn then
+            local r = { pcall(fn, rid) }
+            local v = r[1] and (type(r[3]) == "string" and r[3] ~= "" and r[3] or (type(r[2]) == "string" and r[2]))
+            if v and v ~= "" then return normRealm(v), fname end
+            tries[#tries + 1] = fname .. "=nada"
+        end
+    end
+    if C_RealmList then
+        for _, fname in ipairs({ "GetRealmNameByID", "GetRealmInfoByID" }) do
+            if C_RealmList[fname] then
+                local r = { pcall(C_RealmList[fname], rid) }
+                local v = r[1] and (type(r[2]) == "string" and r[2] ~= "" and r[2])
+                if v then return normRealm(v), "C_RealmList." .. fname end
+                tries[#tries + 1] = "C_RealmList." .. fname .. "=nada"
+            end
+        end
+    end
+    return nil, (#tries > 0) and table.concat(tries, ", ") or "ninguna API de tabla de reinos disponible"
+end
+
+-- Devuelve nombre, reino normalizado ("" = mismo reino), otroReino(bool), cómo se obtuvo
+function ns.ResolveRealm(guid)
+    local _, _, _, _, _, apiName, apiRealm = GetPlayerInfoByGUID(guid)
+    local myId, gId = realmIdOf(UnitGUID("player")), realmIdOf(guid)
+    local foreign = (myId ~= nil and gId ~= nil and myId ~= gId)
+    local own = ownRealmName()
+    local name = (apiName and apiName ~= "") and apiName or nil
+    local chat = chatAuthor[guid]
+    local chatName, chatRealm
+    if chat then chatName, chatRealm = chat.author:match("^([^-]+)%-(.+)$"); chatName = chatName or chat.author end
+    name = name or chatName
+    local realm, how = nil, nil
+    local nApi = normRealm(apiRealm)
+    if nApi ~= "" then realm, how = nApi, "GetPlayerInfoByGUID" end
+    if not realm and chatRealm then realm, how = normRealm(chatRealm), "chat: " .. chat.how .. " (" .. chat.author .. ")" end
+    local tinfo
+    if not realm then
+        local r, h = realmFromTable(guid)
+        if r then realm, how = r, h else tinfo = h end
+    end
+    if not realm and not foreign and chat and chat.author and not chat.author:find("-", 1, true) and chatName then
+        how = "chat sin reino (mismo reino)"
+    end
+    if realm == own then realm = "" end
+    if not foreign and gId ~= nil then
+        if realm and realm ~= "" and not how:find("GetPlayerInfoByGUID", 1, true) then realm = "" end -- realmID propio manda
+    end
+    local unknown = foreign and (not realm or realm == "")
+    LG(("REINO: GUID=%s realmID jugador=%s propio=%s → %s | GetPlayerInfoByGUID reino=%s | chat=%s | tabla: %s | resultado reino=%s (vía %s)")
+        :format(sf(guid), sf(gId), sf(myId), foreign and "OTRO REINO" or "mismo reino", sf(apiRealm),
+        chat and (chat.author .. " [" .. chat.how .. "]") or "sin mensaje de chat registrado", sf(tinfo or "no consultada"),
+        sf(realm or ""), sf(how or (foreign and "NINGUNA: se usará solo el canal oculto" or "mismo reino"))))
+    return name, realm or "", foreign, how, unknown
+end
+
+function ns.UnknownRealm(guid) return unknownRealm[guid] end
+
 local function parseTradeLink(link, text)
     local guid
     for part in link:gmatch("[^:]+") do
         if part:find("^Player%-") then guid = part; break end
     end
     if not guid then return end
-    local _, _, _, _, _, name, realm = GetPlayerInfoByGUID(guid)
+    local name, nrealm, foreign, how, unknown = ns.ResolveRealm(guid)
     if not name or name == "" then return end
+    unknownRealm[guid] = unknown or nil
+    local own = ownRealmName()
     -- SendAddonMessage espera «Nombre-Reino» con el reino normalizado (sin espacios ni guiones)
-    local nrealm = (tostring(realm or ""):gsub("[%s%-]", ""))
-    local own = ""
-    if GetNormalizedRealmName then local okr, r = pcall(GetNormalizedRealmName); if okr and r then own = r end end
-    if nrealm == own then nrealm = "" end
     local target = (nrealm ~= "") and (name .. "-" .. nrealm) or name
-    LG(("DESTINO ADDON: GUID=%s nombre=%s reino(API)=%s reino normalizado=%s reino propio=%s → destino exacto=%s"):format(
-        sf(guid), sf(name), sf(realm), sf(nrealm), sf(own), sf(target)))
+    LG(("DESTINO ADDON: GUID=%s nombre=%s reino normalizado=%s reino propio=%s otro reino=%s vía=%s → destino exacto=%s%s"):format(
+        sf(guid), sf(name), sf(nrealm), sf(own), sf(foreign), sf(how), sf(target),
+        unknown and " (reino desconocido: NO se susurra, solo canal por GUID)" or ""))
     local hint = type(text) == "string" and text:match("%[(.-)%]") or nil
     local fields = {}
     for part in link:gmatch("[^:]+") do fields[#fields + 1] = part end
@@ -1164,7 +1283,13 @@ pcall(f.RegisterEvent, f, "TRADE_SKILL_DATA_SOURCE_CHANGED")
 f:RegisterEvent("CHAT_MSG_ADDON")
 pcall(f.RegisterEvent, f, "CHAT_MSG_SYSTEM")
 pcall(f.RegisterEvent, f, "CHAT_MSG_CHANNEL_NOTICE")
-f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
+for _, e in ipairs(CHAT_EVENTS) do pcall(f.RegisterEvent, f, e) end
+f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
+    if event:sub(1, 9) == "CHAT_MSG_" and CHAT_EVENTS_SET[event] then
+        -- arg1 texto, arg2 autor (Nombre-Reino), arg12 GUID del remitente (8.º tras a4)
+        ns.NoteChat(a1, a2, (select(8, ...)))
+        return
+    end
     if event == "ADDON_LOADED" then
         if a1 == ADDON then
             RecetarioDB = RecetarioDB or {}
