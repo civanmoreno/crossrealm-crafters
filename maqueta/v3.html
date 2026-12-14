@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Recetario — Maqueta v3 (minimalista oscuro)</title>
+<style>
+:root{
+  --gold:#d4b46a; --gold-soft:#d4b46a33; --gold-line:#d4b46a2e;
+  --bg:#0b0b0eC8; --line:#ffffff14; --txt:#e9e6df; --mut:#8d8a82;
+  --o:#ff8a4c; --y:#f2d44b; --g:#5fbf6a; --x:#7b7b7b;
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:"Segoe UI","Inter",system-ui,sans-serif;color:var(--txt);
+  /* escenario de "juego" detrás, para ver la transparencia */
+  background:
+    radial-gradient(circle at 20% 25%,#3d6b3a 0,transparent 35%),
+    radial-gradient(circle at 80% 70%,#8a5a2b 0,transparent 40%),
+    radial-gradient(circle at 60% 15%,#2b4f7a 0,transparent 35%),
+    linear-gradient(135deg,#1d2b1a,#2a2218 50%,#1a2330)}
+.note{position:fixed;top:10px;left:14px;font-size:12px;color:#fffa;text-shadow:0 1px 2px #000}
+.win{width:820px;height:560px;display:flex;flex-direction:column;background:var(--bg);
+  backdrop-filter:blur(10px);border:1px solid var(--gold-line);border-radius:10px;
+  box-shadow:0 20px 60px #000a;overflow:hidden}
+.top{display:flex;align-items:center;gap:14px;padding:18px 22px 14px}
+.who .name{font-size:18px;font-weight:600;color:#f58cba;letter-spacing:.2px}
+.who .meta{font-size:12px;color:var(--mut);margin-top:2px}
+.skill{margin-left:auto;width:230px}
+.skill .lbl{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-bottom:6px}
+.skill .lbl b{font-weight:500;color:var(--gold)}
+.bar{height:3px;border-radius:2px;background:#ffffff14;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#b8964a,var(--gold));border-radius:2px}
+.x{margin-left:6px;width:26px;height:26px;border-radius:6px;display:grid;place-items:center;color:var(--mut);cursor:pointer;font-size:15px}
+.x:hover{background:#ffffff12;color:var(--txt)}
+.body{flex:1;display:flex;min-height:0;border-top:1px solid var(--line)}
+.left{width:330px;display:flex;flex-direction:column;border-right:1px solid var(--line)}
+.search{margin:14px 16px 8px;position:relative}
+.search svg{position:absolute;left:10px;top:9px;opacity:.5}
+.search input{width:100%;padding:8px 10px 8px 32px;background:#ffffff0a;border:1px solid transparent;border-radius:7px;color:var(--txt);font:inherit;font-size:13px;outline:none;transition:.15s}
+.search input::placeholder{color:#8d8a82}
+.search input:focus{border-color:var(--gold-soft);background:#ffffff0f}
+.list{flex:1;overflow-y:auto;padding:0 8px 12px}
+.list::-webkit-scrollbar{width:6px}.list::-webkit-scrollbar-thumb{background:#ffffff1f;border-radius:3px}
+.cat{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--gold);opacity:.85;padding:14px 10px 6px;display:flex;gap:6px;align-items:center}
+.cat:after{content:"";flex:1;height:1px;background:var(--gold-line)}
+.rec{display:flex;align-items:center;gap:10px;padding:5px 10px;border-radius:7px;font-size:13px;cursor:pointer;border-left:2px solid transparent;transition:background .12s}
+.rec:hover{background:#ffffff0b}
+.rec.sel{background:#d4b46a1a;border-left-color:var(--gold)}
+.ico{width:26px;height:26px;flex:none;border-radius:6px;display:grid;place-items:center;font-size:15px;background:#ffffff0d;border:1px solid #ffffff1a}
+.rec .dot{margin-left:auto;width:6px;height:6px;border-radius:50%}
+.o{color:var(--o)}.y{color:var(--y)}.g{color:var(--g)}.xg{color:var(--x)}
+.d-o{background:var(--o)}.d-y{background:var(--y)}.d-g{background:var(--g)}.d-x{background:var(--x)}
+.right{flex:1;padding:24px 28px;overflow:hidden}
+.big{display:flex;gap:16px;align-items:center}
+.big .ico{width:56px;height:56px;font-size:30px;border-radius:10px;border-color:var(--gold-soft)}
+.big h3{margin:0;font-size:21px;font-weight:600}
+.big small{display:block;margin-top:4px;font-size:12px}
+.desc{margin:18px 0 22px;font-size:13px;line-height:1.6;color:#c9c5bb}
+h4{margin:0 0 10px;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--gold);font-weight:500;opacity:.85}
+.mat{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+.mat:last-child{border:0}
+.mat .n{margin-left:auto;color:var(--mut);font-variant-numeric:tabular-nums}
+.q-g{color:var(--g)}.q-b{color:#5aa9ff}.q-w{color:var(--txt)}
+.foot{display:flex;gap:10px;align-items:center;padding:10px 22px;border-top:1px solid var(--line);font-size:12px;color:var(--mut)}
+.btn{margin-left:auto;padding:6px 14px;border-radius:7px;border:1px solid var(--gold-soft);color:var(--gold);font-size:12px;cursor:pointer;background:transparent}
+.btn:hover{background:var(--gold-soft)}
+.btn+.btn{margin-left:0}
+</style>
+</head>
+<body>
+<div class="note">Maqueta v3 — minimalista oscuro semitransparente con acentos dorados · datos inventados · fondo = «el juego»</div>
+<div class="win">
+  <div class="top">
+    <div class="who">
+      <div class="name">Thalindra</div>
+      <div class="meta">Nivel 80 · Elfa de sangre · Sacerdote</div>
+    </div>
+    <div class="skill">
+      <div class="lbl"><span>Alquimia</span><b>412 / 450</b></div>
+      <div class="bar"><i style="width:91.5%"></i></div>
+    </div>
+    <div class="x">✕</div>
+  </div>
+  <div class="body">
+    <div class="left">
+      <div class="search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e9e6df" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="q" placeholder="Buscar" autocomplete="off">
+      </div>
+      <div class="list" id="list"></div>
+    </div>
+    <div class="right" id="det"></div>
+  </div>
+  <div class="foot">
+    <span id="count"></span>
+    <span class="btn">Copiar materiales</span>
+    <span class="btn">Susurrar</span>
+  </div>
+</div>
+<script>
+const D=[
+ ["Pociones",[
+  ["Poción de maná superior","🧪","o","Restaura 1800 a 3000 p. de maná. Reutilizable cada 2 min.",[["Brillospina","🌿","g",3],["Frasco de cristal","🍶","w",1]]],
+  ["Poción de curación mayor","🧪","y","Restaura 1200 a 1500 p. de salud.",[["Hierba de sangre","🌱","g",2],["Frasco de cristal","🍶","w",1]]],
+  ["Poción de agilidad","⚗️","g","Aumenta la agilidad en 25 durante 1 hora.",[["Flor de sol","🌼","g",2]]],
+  ["Poción de salud menor","🧪","xg","Restaura 70 a 90 p. de salud.",[["Hierba paz","🌿","w",1]]]]],
+ ["Frascos",[
+  ["Frasco de potencia suprema","🏺","o","Aumenta el poder de hechizo en 70 durante 2 horas.",[["Lágrima de sueño","💧","b",7],["Frasco de cristal","🍶","w",1]]],
+  ["Frasco de titanes","🏺","y","Aumenta la salud máxima en 400 durante 2 horas.",[["Lágrima de sueño","💧","b",5]]]]],
+ ["Transmutaciones",[
+  ["Transmutar: Acero a mitril","⚙️","y","Transmuta una barra de acero en mitril.",[["Barra de acero","🔩","w",1]]],
+  ["Transmutar: Aire a fuego","🔥","g","Transmuta aire primigenio en fuego.",[["Aire primigenio","🌬️","b",1]]]]]
+];
+let sel=[0,0];
+function render(){
+  const f=document.getElementById('q').value.toLowerCase().replace(/\s+/g,'');
+  let h='',n=0;
+  D.forEach((c,ci)=>{
+    const rows=c[1].map((r,ri)=>[r,ri]).filter(([r])=>!f||(r[0]+c[0]+r[4].map(m=>m[0]).join()).toLowerCase().replace(/\s+/g,'').includes(f));
+    if(!rows.length)return;
+    h+=`<div class="cat">${c[0]}</div>`;
+    rows.forEach(([r,ri])=>{n++;
+      h+=`<div class="rec ${sel[0]==ci&&sel[1]==ri?'sel':''}" onclick="sel=[${ci},${ri}];render()"><span class="ico">${r[1]}</span><span class="${r[2]}">${r[0]}</span><span class="dot d-${r[2]}"></span></div>`});
+  });
+  document.getElementById('list').innerHTML=h;
+  document.getElementById('count').textContent=n+' recetas';
+  const r=D[sel[0]][1][sel[1]];
+  const dn={o:'Óptimo',y:'Medio',g:'Fácil',xg:'Trivial'}[r[2]];
+  document.getElementById('det').innerHTML=`
+   <div class="big"><span class="ico">${r[1]}</span><div><h3>${r[0]}</h3><small class="${r[2]}">● ${dn}</small></div></div>
+   <div class="desc">${r[3]}</div><h4>Reactivos</h4>`+
+   r[4].map(m=>`<div class="mat"><span class="ico">${m[1]}</span><span class="q-${m[2]}">${m[0]}</span><span class="n">${m[3]}×</span></div>`).join('');
+}
+document.getElementById('q').oninput=render;render();
+</script>
+</body>
+</html>
