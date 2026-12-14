@@ -1,4 +1,4 @@
--- Recetario: ventana de recetas, estilo minimalista oscuro semitransparente con acentos dorados.
+-- Recetario: ventana de recetas, estilo minimalista oscuro (fondo opaco) con acentos dorados.
 -- Todo dibujado con texturas de color (sin marcos de Blizzard); lista con ScrollBox.
 local ADDON, ns = ...
 local es = (GetLocale() or ""):sub(1, 2) == "es"
@@ -236,8 +236,8 @@ local function createFrame()
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
     tinsert(UISpecialFrames, "RecetarioFrame")
 
-    -- fondo semitransparente y borde dorado muy sutil
-    local bg = rect(frame, "BACKGROUND", 0.043, 0.043, 0.055, 0.80)
+    -- fondo sólido y borde dorado muy sutil
+    local bg = rect(frame, "BACKGROUND", 0.055, 0.055, 0.067, 1)
     bg:SetAllPoints()
     border(frame, GOLD[1], GOLD[2], GOLD[3], 0.20)
 
@@ -341,7 +341,10 @@ local function createFrame()
     -- detalle
     local d = CreateFrame("Frame", nil, frame)
     d:SetPoint("TOPLEFT", 331, -65)
-    d:SetPoint("BOTTOMRIGHT", 0, 43)
+    d:SetPoint("BOTTOMRIGHT", -1, 43)
+    -- fondo sólido algo más claro que la lista
+    d.bg = rect(d, "BACKGROUND", 0.075, 0.075, 0.09, 1)
+    d.bg:SetAllPoints()
     d.icon = makeIcon(d, 56)
     d.icon:SetPoint("TOPLEFT", 28, -24)
     d.icon:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.30)
