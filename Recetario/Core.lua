@@ -382,6 +382,9 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
     elseif event == "PLAYER_LOGIN" then
         local reg = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or RegisterAddonMessagePrefix
         reg(ns.PREFIX)
+        local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+        ns.version = (getMeta and getMeta(ADDON, "Version")) or "?"
+        say("Recetario v" .. ns.version .. " cargado")
         C_Timer.After(6, ns.QueueScrape)
         wrapAllChatFrames()
         if hooksecurefunc and FCF_OpenTemporaryWindow then

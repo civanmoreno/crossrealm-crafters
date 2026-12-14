@@ -24,6 +24,7 @@ local handlers = {}
 function CreateFrame(kind, name, parent, tpl)
   local f = proxy()
   rawset(f, "Inset", proxy())
+  rawset(f, "GetFrameLevel", function() return 1 end)
   rawset(f, "SetScript", function(self, ev, fn) if ev == "OnEvent" then handlers[#handlers+1] = fn end end)
   if name then _G[name] = f end
   return f
