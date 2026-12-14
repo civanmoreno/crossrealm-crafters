@@ -37,6 +37,128 @@ local function itemIcon(id)
 end
 
 --------------------------------------------------------------------------
+-- Información del objeto resultante (líneas del tooltip del juego)
+--------------------------------------------------------------------------
+local infoCache = {}
+local scanTip
+
+local function rgb(c, default)
+    if type(c) == "table" and c.r then return { c.r, c.g, c.b } end
+    return default
+end
+
+local function pendingText(s)
+    return s == nil or s == "" or (RETRIEVING_ITEM_INFO and s == RETRIEVING_ITEM_INFO)
+end
+
+-- Convierte TooltipData (C_TooltipInfo) en líneas {l, r, lc, rc}.
+local function linesFromData(data)
+    if type(data) ~= "table" then return nil end
+    if TooltipUtil and TooltipUtil.SurfaceArgs then pcall(TooltipUtil.SurfaceArgs, data) end
+    if type(data.lines) ~= "table" then return nil end
+    local out = {}
+    for _, ln in ipairs(data.lines) do
+        if TooltipUtil and TooltipUtil.SurfaceArgs then pcall(TooltipUtil.SurfaceArgs, ln) end
+        out[#out + 1] = { l = ln.leftText, r = ln.rightText, lc = rgb(ln.leftColor), rc = rgb(ln.rightColor) }
+    end
+    return out
+end
+
+-- Respaldo: GameTooltip oculto y lectura de sus líneas.
+local function linesFromTooltip(setter)
+    if not scanTip then
+        scanTip = CreateFrame("GameTooltip", "RecetarioScanTooltip", UIParent, "GameTooltipTemplate")
+    end
+    scanTip:SetOwner(UIParent, "ANCHOR_NONE")
+    scanTip:ClearLines()
+    if not pcall(setter, scanTip) then return nil end
+    local out = {}
+    for i = 1, scanTip:NumLines() do
+        local L, R = _G["RecetarioScanTooltipTextLeft" .. i], _G["RecetarioScanTooltipTextRight" .. i]
+        local l = L and L:GetText()
+        local r = R and R:GetText()
+        if r == "" then r = nil end
+        local lr, lg, lb = 1, 1, 1
+        if L and L.GetTextColor then lr, lg, lb = L:GetTextColor() end
+        local rr, rg, rb = 1, 1, 1
+        if R and R.GetTextColor then rr, rg, rb = R:GetTextColor() end
+        out[#out + 1] = { l = l, r = r, lc = { lr, lg, lb }, rc = { rr, rg, rb } }
+    end
+    scanTip:Hide()
+    return out
+end
+
+local function spellDescription(id)
+    local desc
+    if C_Spell and C_Spell.GetSpellDescription then desc = C_Spell.GetSpellDescription(id)
+    elseif GetSpellDescription then desc = GetSpellDescription(id) end
+    return desc
+end
+
+-- Devuelve (info, completo). info = { item = bool, link, name, color, lines = {...} }.
+-- Solo se guarda en caché cuando está completo; si no, se reintenta al llegar los datos.
+local function recipeInfo(r)
+    if not r or not r.id then return nil, true end
+    local c = infoCache[r.id]
+    if c then return c, true end
+    local info, complete = { lines = {} }, true
+    local itemID, link
+    if C_TradeSkillUI then
+        if C_TradeSkillUI.GetRecipeOutputItemData then
+            local ok, o = pcall(C_TradeSkillUI.GetRecipeOutputItemData, r.id)
+            if ok and type(o) == "table" then itemID, link = o.itemID, o.hyperlink end
+        end
+        if not link and C_TradeSkillUI.GetRecipeItemLink then
+            local ok, l = pcall(C_TradeSkillUI.GetRecipeItemLink, r.id)
+            if ok and type(l) == "string" and l:find("item:", 1, true) then link = l end
+        end
+        if not itemID and C_TradeSkillUI.GetRecipeSchematic then
+            local ok, s = pcall(C_TradeSkillUI.GetRecipeSchematic, r.id, false)
+            if ok and type(s) == "table" and s.outputItemID and s.outputItemID ~= 0 then itemID = s.outputItemID end
+        end
+    end
+    if not link and itemID then link = "item:" .. itemID end
+    if link then
+        info.item, info.link, info.itemID = true, link, itemID
+        local lines
+        if C_TooltipInfo and C_TooltipInfo.GetRecipeResultItem then
+            local ok, d = pcall(C_TooltipInfo.GetRecipeResultItem, r.id)
+            if ok then lines = linesFromData(d) end
+        end
+        if (not lines or #lines == 0) and C_TooltipInfo and C_TooltipInfo.GetHyperlink then
+            local ok, d = pcall(C_TooltipInfo.GetHyperlink, link)
+            if ok then lines = linesFromData(d) end
+        end
+        if not lines or #lines == 0 then
+            lines = linesFromTooltip(function(t) t:SetHyperlink(link) end)
+        end
+        if lines and #lines > 0 and not pendingText(lines[1].l) then
+            info.name = lines[1].l
+            info.color = lines[1].lc
+            for i = 2, #lines do
+                if not pendingText(lines[i].l) or not pendingText(lines[i].r) then info.lines[#info.lines + 1] = lines[i] end
+            end
+        else
+            complete = false
+            local id = itemID or tonumber(link:match("item:(%d+)"))
+            if id and C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+        end
+    else
+        -- encantamiento / receta sin objeto: descripción del hechizo
+        local desc = spellDescription(r.id)
+        if C_Spell and C_Spell.RequestLoadSpellData then C_Spell.RequestLoadSpellData(r.id) end
+        if pendingText(desc) then
+            complete = false
+        else
+            info.lines[1] = { l = desc, lc = { 1, 0.82, 0 } }
+        end
+    end
+    if complete then infoCache[r.id] = info end
+    return info, complete
+end
+ns.RecipeInfo = recipeInfo
+
+--------------------------------------------------------------------------
 -- Utilidades de dibujo
 --------------------------------------------------------------------------
 local function fs(parent, size, col, justify, layer)
@@ -126,17 +248,78 @@ local function rebuildList()
     frame.count:SetText(T.RECIPES:format(shown))
 end
 
+local INFO_W = 440 -- ancho del texto de información
+local retries = 0
+
+local function infoLine(d, i)
+    local ln = d.infoLines[i]
+    if not ln then
+        ln = { l = fs(d.content, 13, TEXT), r = fs(d.content, 13, TEXT, "RIGHT") }
+        ln.l:SetWidth(INFO_W)
+        ln.l:SetWordWrap(true)
+        d.infoLines[i] = ln
+    end
+    return ln
+end
+
+local refreshSoon
 local function updateDetail()
     local d = frame.detail
     local r = state.selected
     d:SetShown(r ~= nil)
     if not r then return end
     d.icon:SetIcon((r.icon and r.icon ~= 0) and r.icon or QUESTION)
-    d.name:SetText(r.name)
+    local info, complete = recipeInfo(r)
+    d.name:SetText((info and info.name) or r.name)
+    local nc = info and info.color
+    if nc then d.name:SetTextColor(nc[1], nc[2], nc[3]) else d.name:SetTextColor(1, 1, 1) end
+    d.icon:SetEdge(nc and nc[1] or GOLD[1], nc and nc[2] or GOLD[2], nc and nc[3] or GOLD[3], nc and 0.8 or 0.30)
     local c = DIFF[r.diff] or DIFF[0]
     d.diff:SetText("● " .. (T.DIFF[r.diff] or T.DIFF[0]))
     d.diff:SetTextColor(c[1], c[2], c[3])
+    -- líneas de información
+    local y = 0
+    local lines = info and info.lines or {}
+    for i = 1, math.max(#lines, #d.infoLines) do
+        local ln, data = d.infoLines[i], lines[i]
+        if data then
+            ln = infoLine(d, i)
+            local lc = data.lc or TEXT
+            ln.l:SetTextColor(lc[1], lc[2], lc[3])
+            ln.l:SetWidth(data.r and INFO_W * 0.62 or INFO_W)
+            ln.l:SetText(data.l or "")
+            ln.l:ClearAllPoints()
+            ln.l:SetPoint("TOPLEFT", d.content, "TOPLEFT", 0, -y)
+            ln.l:Show()
+            if data.r then
+                local rc = data.rc or TEXT
+                ln.r:SetTextColor(rc[1], rc[2], rc[3])
+                ln.r:SetText(data.r)
+                ln.r:ClearAllPoints()
+                ln.r:SetPoint("TOPRIGHT", d.content, "TOPLEFT", INFO_W, -y)
+                ln.r:Show()
+            else
+                ln.r:Hide()
+            end
+            local h = ln.l:GetStringHeight()
+            if type(h) ~= "number" or h < 14 then h = 14 end
+            y = y + h + 3
+        elseif ln then
+            ln.l:Hide(); ln.r:Hide()
+        end
+    end
+    if #lines > 0 then y = y + 14 end
+    d.header:ClearAllPoints()
+    d.header:SetPoint("TOPLEFT", d.content, "TOPLEFT", 0, -y)
     d.header:SetText(#r.reag > 0 and upper(T.REAGENTS) or "")
+    local total = y + ((#r.reag > 0) and (14 + 6 + #r.reag * 42) or 0)
+    d.content:SetHeight(math.max(1, total))
+    if d.shownRecipe ~= r then
+        d.shownRecipe = r
+        retries = 0
+        if d.scroll.SetVerticalScroll then d.scroll:SetVerticalScroll(0) end
+    end
+    if not complete then refreshSoon() end
     for i = 1, 8 do
         local line = d.reagents[i]
         local x = r.reag[i]
@@ -154,6 +337,15 @@ local function updateDetail()
             line:Hide()
         end
     end
+end
+
+-- Reintento por temporizador (por si el evento de carga no llega): máx. 6 veces.
+refreshSoon = function()
+    if retries >= 6 or not C_Timer then return end
+    retries = retries + 1
+    C_Timer.After(0.6, function()
+        if frame and frame:IsShown() and state.selected then updateDetail() end
+    end)
 end
 
 local function select_(r)
@@ -354,14 +546,41 @@ local function createFrame()
     d.name:SetWordWrap(false)
     d.diff = fs(d, 12, TEXT)
     d.diff:SetPoint("TOPLEFT", d.name, "BOTTOMLEFT", 0, -6)
-    d.header = fs(d, 11, GOLD)
-    d.header:SetPoint("TOPLEFT", d.icon, "BOTTOMLEFT", 0, -30)
+    -- icono del resultado: tooltip normal del juego
+    d.icon:EnableMouse(true)
+    d.icon:SetScript("OnEnter", function(self)
+        local r = state.selected
+        if not r then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        local info = recipeInfo(r)
+        local ok = false
+        if info and info.link then ok = pcall(GameTooltip.SetHyperlink, GameTooltip, info.link) end
+        if not ok then pcall(GameTooltip.SetSpellByID, GameTooltip, r.id) end
+        GameTooltip:Show()
+    end)
+    d.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- zona con scroll: información del objeto + reactivos
+    d.scroll = CreateFrame("ScrollFrame", nil, d)
+    d.scroll:SetPoint("TOPLEFT", d.icon, "BOTTOMLEFT", 0, -22)
+    d.scroll:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", -20, 12)
+    d.content = CreateFrame("Frame", nil, d.scroll)
+    d.content:SetSize(INFO_W + 20, 10)
+    d.scroll:SetScrollChild(d.content)
+    d.scroll:EnableMouseWheel(true)
+    d.scroll:SetScript("OnMouseWheel", function(self, delta)
+        local max = math.max(0, d.content:GetHeight() - self:GetHeight())
+        local v = math.min(max, math.max(0, (self:GetVerticalScroll() or 0) - delta * 40))
+        self:SetVerticalScroll(v)
+    end)
+    d.infoLines = {}
+    d.header = fs(d.content, 11, GOLD)
+    d.header:SetPoint("TOPLEFT", d.content, "TOPLEFT", 0, 0)
     d.reagents = {}
     for i = 1, 8 do
-        local line = CreateFrame("Frame", nil, d)
+        local line = CreateFrame("Frame", nil, d.content)
         line:SetHeight(42)
         line:SetPoint("TOPLEFT", d.header, "BOTTOMLEFT", 0, -6 - (i - 1) * 42)
-        line:SetPoint("RIGHT", d, "RIGHT", -28, 0)
+        line:SetWidth(INFO_W)
         line.sep = rect(line, "ARTWORK", 1, 1, 1, 0.08)
         line.sep:SetPoint("BOTTOMLEFT"); line.sep:SetPoint("BOTTOMRIGHT"); line.sep:SetHeight(1)
         line.icon = makeIcon(line, 26)
@@ -374,7 +593,12 @@ local function createFrame()
         line:EnableMouse(true)
         line:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetItemByID(self.itemID)
+            if GameTooltip.SetItemByID then
+                GameTooltip:SetItemByID(self.itemID)
+            else
+                GameTooltip:SetHyperlink("item:" .. self.itemID)
+            end
+            GameTooltip:Show()
         end)
         line:SetScript("OnLeave", function() GameTooltip:Hide() end)
         d.reagents[i] = line
@@ -432,6 +656,8 @@ end
 -- recargar nombres de objeto cuando el cliente los descargue
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+pcall(ev.RegisterEvent, ev, "ITEM_DATA_LOAD_RESULT")
+pcall(ev.RegisterEvent, ev, "SPELL_DATA_LOAD_RESULT")
 ev:SetScript("OnEvent", function()
     if frame and frame:IsShown() and state.selected then updateDetail() end
 end)

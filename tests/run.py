@@ -175,6 +175,30 @@ click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
 assert(#RecetarioDB.diag <= 500, "límite de líneas del diag")
 SlashCmdList.RECETARIO("diag")
 print("interceptación OK")
+-- información del objeto: datos aún no en caché y luego disponibles
+local loaded = false
+local function L(t, r, c) return {leftText = t, rightText = r, leftColor = c} end
+C_TradeSkillUI.GetRecipeOutputItemData = function(id) return {itemID = 5000 + id, hyperlink = "|cffa335ee|Hitem:" .. (5000 + id) .. "|h[Espada]|h|r"} end
+C_TooltipInfo = {GetRecipeResultItem = function(id)
+  if not loaded then return {lines = {L(RETRIEVING_ITEM_INFO or "Recuperando información de objeto...")}} end
+  return {lines = {L("Espada épica", nil, {r = 0.64, g = 0.21, b = 0.93}), L("Se liga al recogerlo"), L("Una mano", "Espada"), L("45 - 80 de daño"), L("Nivel requerido: 60")}}
+end}
+RETRIEVING_ITEM_INFO = "Recuperando información de objeto..."
+local info, complete = ns.RecipeInfo({id = 7})
+assert(not complete, "sin caché: incompleto")
+loaded = true
+info, complete = ns.RecipeInfo({id = 7})
+assert(complete and info.item and info.name == "Espada épica" and #info.lines == 4, "tras cargar: líneas del objeto")
+assert(info.color[1] == 0.64, "color de calidad")
+assert(info.lines[2].r == "Espada", "texto derecho (ranura)")
+-- encantamiento: sin objeto, descripción del hechizo
+C_TradeSkillUI.GetRecipeOutputItemData = function() return nil end
+C_Spell = {GetSpellDescription = function(id) return "Aumenta la fuerza en 10." end}
+info, complete = ns.RecipeInfo({id = 8})
+assert(complete and not info.item and info.lines[1].l:find("fuerza"), "encantamiento: descripción")
+-- la ventana se actualiza al recibir el evento
+ev(nil, "GET_ITEM_INFO_RECEIVED")
+print("info de objeto OK")
 -- mensaje de "sin datos" y comando
 ev(nil, "CHAT_MSG_ADDON", "Recetario", "E^nodata", "WHISPER", "Zed")
 SlashCmdList.RECETARIO("ayuda")
