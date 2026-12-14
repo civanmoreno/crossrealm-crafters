@@ -94,6 +94,64 @@ local function pc(fn, ...)
     if ok then return a end
 end
 
+-- Número seguro: ignora valores secretos de Midnight y no numéricos.
+local function safeNum(v)
+    if issecretvalue and issecretvalue(v) then return nil end
+    if type(v) ~= "number" then return nil end
+    return v
+end
+
+-- Nivel PROPIO en una profesión (cur, max, fuente) probando todas las APIs: skillLine dado (y sus hijas por
+-- expansión), profesión abierta (hija/base) y, por último, GetProfessions/GetProfessionInfo (barra general).
+-- Se queda con la primera que tenga max>0; si no hay ninguna devuelve nil.
+function ns.OwnSkill(sl, name)
+    local T = C_TradeSkillUI or {}
+    local function fromInfo(src, r)
+        if type(r) ~= "table" then return end
+        -- no mezclar profesiones: si se pide un skillLine, el informe debe ser de ese (o de su profesión)
+        local pid = safeNum(r.professionID)
+        if sl and sl > 0 and pid and pid > 0 and pid ~= sl and safeNum(r.parentProfessionID) ~= sl
+            and not (name and r.professionName == name) then return end
+        if sl and sl > 0 and (not pid or pid <= 0) and not (name and r.professionName == name) and src ~= "skillLine" then return end
+        local c, m = safeNum(r.skillLevel), safeNum(r.maxSkillLevel)
+        if c and m and m > 0 then return c, m, src end
+    end
+    local c, m, s
+    if sl and sl > 0 then
+        c, m, s = fromInfo("skillLine", pc(T.GetProfessionInfoBySkillLineID, sl))
+        if c then return c, m, s end
+    end
+    c, m, s = fromInfo("hija", pc(T.GetChildProfessionInfo))
+    if c then return c, m, s end
+    -- hijas por expansión de la profesión abierta: la que coincida con el skillLine o la de mayor máximo
+    local kids = pc(T.GetChildProfessionInfos)
+    if type(kids) == "table" then
+        local bestC, bestM
+        for _, k in ipairs(kids) do
+            local kc, km = safeNum(k.skillLevel), safeNum(k.maxSkillLevel)
+            if kc and km and km > 0 then
+                if sl and (k.professionID == sl) then return kc, km, "hijas" end
+                if not bestM or km > bestM then bestC, bestM = kc, km end
+            end
+        end
+        if bestM and not sl then return bestC, bestM, "hijas" end
+    end
+    c, m, s = fromInfo("base", pc(T.GetBaseProfessionInfo))
+    if c then return c, m, s end
+    if GetProfessions and GetProfessionInfo then
+        local ok, list = pcall(function() return { GetProfessions() } end)
+        if ok then
+            for _, idx in pairs(list) do
+                local ok2, n, _, rank, maxr, _, _, line = pcall(GetProfessionInfo, idx)
+                rank, maxr = safeNum(rank), safeNum(maxr)
+                if ok2 and n and rank and maxr and maxr > 0 and ((sl and line == sl) or (name and n == name)) then
+                    return rank, maxr, "GetProfessionInfo"
+                end
+            end
+        end
+    end
+end
+
 -- Identifica la profesión abierta: devuelve skillLineID, nombre, cur, max (o nil, motivo).
 -- expectSkillLine: el del enlace (campo 4 de trade:GUID:spell:skillLine) cuando se lee un enlace.
 local function resolveProfession(expectSkillLine, hint)
@@ -116,8 +174,12 @@ local function resolveProfession(expectSkillLine, hint)
         or (sl and nonempty(pc(T.GetTradeSkillDisplayName, sl))) or nonempty(hint)
     if not sl then return nil, "sin skillLineID (base=" .. tostring(base.professionID) .. ")" end
     if not name then return nil, "sin nombre de profesión (skillLine " .. sl .. ")" end
-    local cur = info.skillLevel or child.skillLevel or base.skillLevel or 0
-    local max = info.maxSkillLevel or child.maxSkillLevel or base.maxSkillLevel or 0
+    local cur = safeNum(info.skillLevel) or safeNum(child.skillLevel) or safeNum(base.skillLevel) or 0
+    local max = safeNum(info.maxSkillLevel) or safeNum(child.maxSkillLevel) or safeNum(base.maxSkillLevel) or 0
+    if not expectSkillLine and (max <= 0 or cur <= 0 and max <= 0) then
+        local oc, om, src = ns.OwnSkill(sl, name)
+        if oc then cur, max = oc, om; LG(("NIVEL propio vía %s → %s/%s"):format(src, cur, max)) end
+    end
     return sl, name, cur, max
 end
 
@@ -513,7 +575,17 @@ local function enqueue(text, target, chan)
 end
 
 -- strict=true: si se pide una profesión concreta y no se tiene, devuelve nil (no otra distinta).
+local pickProfession0
 local function pickProfession(me, hint, skillLine, strict)
+    local p = pickProfession0(me, hint, skillLine, strict)
+    -- datos propios: renovar el nivel actual/máximo en el momento de usarlos (envío y ventana)
+    if p and me and db and db.chars and me == db.chars[myKey()] then
+        local ok, c, m = pcall(ns.OwnSkill, p.id, p.name)
+        if ok and c then p.cur, p.max = c, m end
+    end
+    return p
+end
+function pickProfession0(me, hint, skillLine, strict)
     if not me then return end
     if skillLine and me.profs[tonumber(skillLine)] then return me.profs[tonumber(skillLine)] end
     if hint and hint ~= "" then

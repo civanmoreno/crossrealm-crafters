@@ -715,7 +715,7 @@ function ns.ShowData(sender, data)
     if okr and realmTxt then meta = meta .. (meta ~= "" and "  ·  " or "") .. realmTxt end
     frame.meta:SetText(meta)
     frame.rankName:SetText(data.name or "")
-    if data.cur then
+    if data.cur and (data.max or 0) > 0 then
         frame.rank:SetText(data.cur .. " / " .. (data.max or 0))
         local frac = math.min(1, data.cur / math.max(1, data.max or 1))
         frame.bar.fill:SetWidth(math.max(1, 230 * frac))

@@ -437,6 +437,26 @@ do
   RecetarioDB.cache = {}
   print("registro OK")
 end
+-- (v0.9.1) nivel propio: APIs de C_TradeSkillUI a 0/0 o secretas, pero GetProfessionInfo lo tiene
+do
+  local sBase, sInfo, sGP, sGPI, sSecret = C_TradeSkillUI.GetBaseProfessionInfo, C_TradeSkillUI.GetProfessionInfoBySkillLineID, GetProfessions, GetProfessionInfo, issecretvalue
+  C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 0, professionName = "", skillLevel = 0, maxSkillLevel = 0} end
+  C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = "Encantamiento", skillLevel = 0, maxSkillLevel = 0} end
+  GetProfessions = function() return 1 end
+  GetProfessionInfo = function() return "Encantamiento", nil, 87, 100, nil, nil, 333 end
+  local c, m = ns.OwnSkill(333, "Encantamiento")
+  assert(c == 87 and m == 100, "nivel propio por GetProfessionInfo")
+  -- valores secretos: se ignoran
+  issecretvalue = function(v) return v == 87 end
+  assert(ns.OwnSkill(333, "Encantamiento") == nil, "valor secreto ignorado")
+  issecretvalue = sSecret
+  -- skillLine hija de expansión con nivel propio
+  C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = "Encantamiento de Midnight", parentProfessionID = 333, skillLevel = 42, maxSkillLevel = 100} end
+  c, m = ns.OwnSkill(2900, "Encantamiento")
+  assert(c == 42 and m == 100, "skillLine hija")
+  C_TradeSkillUI.GetBaseProfessionInfo, C_TradeSkillUI.GetProfessionInfoBySkillLineID, GetProfessions, GetProfessionInfo = sBase, sInfo, sGP, sGPI
+  print("nivel propio OK")
+end
 C_TradeSkillUI.GetChildProfessionInfo = nil
 C_TradeSkillUI.GetProfessionInfoBySkillLineID = nil
 C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 171, professionName = "Alquimia", skillLevel = 412, maxSkillLevel = 450} end
@@ -497,6 +517,8 @@ do
   function GetTime() return 1000 end
   GetChannelName = function(n) if n == "RecetarioNet" then return 5, n end return 0 end
   local DBS = {}
+  -- la API en vivo coincide con lo guardado de Alice (Alquimia 300/375); el nivel propio se renueva al usarlo
+  C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 171, professionName = "Alquimia", skillLevel = 300, maxSkillLevel = 375} end
   local arecs = {}
   for i = 1, 30 do arecs[i] = {id = i, cat = (i % 2) + 1, diff = i % 4, icon = 100 + i, name = "Receta " .. i, reag = {{900 + i, 2}}} end
   DBS.Alice = {chars = {Alice = {name = "Alice", class = "PRIEST", level = 70, last = 171,
