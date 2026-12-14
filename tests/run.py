@@ -151,9 +151,13 @@ assert(#SENT == n0, "con la API no se envían mensajes de addon")
 LINKED = false; ORIG_SET = nil
 RecetarioDB.cache = {}
 click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
-drain()
+drain(); drain()
 local sawFail, sawQ = false, false
-for i = CHAT_N, #CHAT do if CHAT[i] and CHAT[i]:find("no devolvió datos") then sawFail = true end end
+local nMsg = 0
+for i = CHAT_N, #CHAT do if CHAT[i] and CHAT[i]:find("Recetario: no se pudieron") then nMsg = nMsg + 1 end end
+assert(nMsg == 1, "un solo mensaje de error, hubo " .. nMsg)
+for i = CHAT_N, #CHAT do if CHAT[i] and (CHAT[i]:find("Probando el respaldo") or CHAT[i]:find("no responde")) then error("mensaje antiguo: " .. CHAT[i]) end end
+for i = CHAT_N, #CHAT do if CHAT[i] and CHAT[i]:find("no se pudieron obtener") then sawFail = true end end
 for i = n0 + 1, #SENT do if SENT[i][1]:sub(1, 1) == "Q" then sawQ = true end end
 assert(sawFail and sawQ, "respaldo por addon tras fallo de la API")
 -- (v0.5.3) enlace ajeno con la ventana aún en la profesión PROPIA (no enlazada): no se muestra nada propio
@@ -273,6 +277,33 @@ do
   ns.ShowData = old
   LINKRECS = linkA
   ORIG_SET = nil
+end
+-- (v0.5.6) otro jugador con EXACTAMENTE las mismas recetas que el enlace anterior y sin ningún evento:
+-- al agotarse el tiempo se muestran sus recetas (no hay error)
+do
+  local shown
+  local old = ns.ShowData
+  ns.ShowData = function(t, d) shown = { t = t, n = #d.recipes, owner = d.owner }; return old(t, d) end
+  C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = "Encantamiento", skillLevel = 300, maxSkillLevel = 375} end
+  local encRecs = {}
+  for i = 301, 327 do encRecs[#encRecs + 1] = i end
+  LINKRECS = encRecs
+  LINKED = false
+  ORIG_SET = function() LINKED = true end
+  click(ChatFrame1, "trade:Player-1-CCC:171:334", "[Encantamiento]", "LeftButton")
+  ev(nil, "TRADE_SKILL_LIST_UPDATE"); ev(nil, "TRADE_SKILL_DATA_SOURCE_CHANGED"); drain()
+  assert(shown and shown.n == 27, "mismo jugador mostrado")
+  shown = nil
+  -- otro jugador, misma lista, sin eventos (el juego no refresca)
+  ORIG_SET = function() end
+  CHAT_N = #CHAT
+  click(ChatFrame1, "trade:Player-1-BBB:171:334", "[Encantamiento]", "LeftButton")
+  drain()
+  assert(shown and shown.n == 27 and shown.owner == "Alice", "lista idéntica sin eventos: se muestra al agotarse el tiempo")
+  for i = CHAT_N, #CHAT do assert(not CHAT[i]:find("no se pudieron"), "sin mensaje de error") end
+  ns.ShowData = old
+  LINKRECS = linkA
+  ORIG_SET = nil; LINKED = false
 end
 C_TradeSkillUI.GetChildProfessionInfo = nil
 C_TradeSkillUI.GetProfessionInfoBySkillLineID = nil

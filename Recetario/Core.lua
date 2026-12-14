@@ -12,7 +12,7 @@ local es = (GetLocale() or ""):sub(1, 2) == "es"
 local L = es and {
     LOADING = "Recetario: recibiendo recetas de %s… (%d/%d)",
     LOADED = "Recetario: recibidas %d recetas de %s.",
-    NO_ADDON = "Recetario: %s no responde por addon (¿no lo tiene?). No hay más vías para ver sus recetas.",
+    NO_ADDON = "Recetario: no se pudieron obtener las recetas de %s (el servidor no devolvió datos y no tiene Recetario). Inténtalo de nuevo.",
     API_ASK = "Recetario: pidiendo al juego las recetas de %s…",
     API_OK = "Recetario: el juego devolvió %d recetas de %s (sin necesitar su addon).",
     API_FAIL = "Recetario: el servidor no devolvió datos de la profesión de %s. Probando el respaldo por mensajes de addon (solo funciona si tiene Recetario).",
@@ -23,7 +23,7 @@ local L = es and {
 } or {
     LOADING = "Recetario: receiving recipes from %s… (%d/%d)",
     LOADED = "Recetario: received %d recipes from %s.",
-    NO_ADDON = "Recetario: %s did not answer by addon (no addon?). No other way to see their recipes.",
+    NO_ADDON = "Recetario: could not get %s's recipes (the server returned no data and they don't run Recetario). Try again.",
     API_ASK = "Recetario: asking the game for %s's recipes…",
     API_OK = "Recetario: the game returned %d recipes of %s (no addon needed).",
     API_FAIL = "Recetario: the server returned no profession data for %s. Trying the addon-message fallback (only works if they run Recetario).",
@@ -484,7 +484,11 @@ local function finishApi(try, reason)
     -- la lista no puede ser la que el juego tenía antes del clic, ni una de las recetas guardadas del propio
     -- personaje, ni la del enlace anterior. Única excepción: tras DATA_SOURCE_CHANGED del propio enlace
     -- (dos jugadores con exactamente las mismas recetas).
-    if prof and try.stale[prof.sig] and not (try.changed and reason ~= "evento TRADE_SKILL_DATA_SOURCE_CHANGED") then
+    -- Al agotarse el tiempo sin que llegue ningún evento, el juego no ha refrescado nada porque la lista es
+    -- idéntica a la que ya tenía cargada (otro jugador con las mismas recetas). Si está en modo enlace y es de
+    -- la profesión pedida, se acepta; solo se rechaza si coincide con las recetas propias guardadas.
+    local lenient = reason == "timeout" and prof and isLinked and try.stale[prof.sig] ~= "recetas propias guardadas"
+    if prof and try.stale[prof.sig] and not lenient and not (try.changed and reason ~= "evento TRADE_SKILL_DATA_SOURCE_CHANGED") then
         ns.dlog("lectura rechazada: son recetas de antes del clic (" .. tostring(try.stale[prof.sig]) .. ", firma " .. tostring(prof.sig) .. ")")
         return false
     end
@@ -551,8 +555,8 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
         closeNative()
         ns.dlog("sin datos del enlace de " .. tostring(target) .. ": no se muestra nada propio")
         if try.seq ~= reqSeq then return end
-        say(L.API_FAIL:format(shortName(target)))
-        ns.Request(target, hint, nil)   -- respaldo: mensajes de addon
+        -- sin aviso aquí: ns.Request prueba el respaldo por addon y, solo si tampoco responde, dice un único mensaje
+        ns.Request(target, hint, nil)
     end)
 end
 
