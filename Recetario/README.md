@@ -17,4 +17,6 @@ Técnica: el addon envuelve el script OnHyperlinkClick de las ventanas de chat; 
 
 Opcional (depuración): `/rec` abre tus recetas guardadas y `/rec ver Nombre` pide las de un jugador.
 
+Jugadores de otro reino (v0.7.0): el servidor no entrega sus profesiones enlazadas, así que solo funciona si el otro tiene Recetario. La petición va por susurro de addon a `Nombre-Reino` (reino normalizado, sin espacios) y, a la vez, por un canal oculto compartido `RecetarioNet` (se une solo y no aparece en el chat; `/rec canal` muestra su número). Si el dueño no está, quien tenga guardadas sus recetas puede responder; la ventana lo avisa en naranja («DATOS DE CACHÉ…» con la fecha). Ambos jugadores deben tener la misma versión.
+
 Los datos se guardan en `RecetarioDB` (SavedVariables).

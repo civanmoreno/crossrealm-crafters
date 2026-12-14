@@ -625,6 +625,12 @@ local function createFrame()
         self:SetAlpha(on and 1 or 0.35)
     end
     frame.whisper = whisper
+    -- aviso de datos de caché / antiguos (naranja, junto al contador)
+    frame.notice = fs(frame, 12, { 1, 0.65, 0.2 })
+    frame.notice:SetPoint("LEFT", frame.count, "RIGHT", 24, 0)
+    frame.notice:SetPoint("RIGHT", whisper, "LEFT", -14, 0)
+    frame.notice:SetJustifyH("LEFT")
+    frame.notice:SetWordWrap(false)
 end
 
 function ns.ShowData(sender, data)
@@ -657,6 +663,7 @@ function ns.ShowData(sender, data)
         frame.rank:SetText("")
         frame.bar.fill:Hide()
     end
+    frame.notice:SetText(data.notice or "")
     frame.whisper:SetEnabled(sender ~= UnitName("player"))
     frame:Show()
     frame:Raise()

@@ -71,7 +71,7 @@ C_TradeSkillUI = {
 }
 Enum = {CraftingReagentType = {Basic = 1}}
 C_ChatInfo = {RegisterAddonMessagePrefix = function() end,
-  SendAddonMessage = function(prefix, text, ch, target) assert(#text + #prefix <= 255, "mensaje largo"); sent[#sent+1] = {text, target}; return 0 end}
+  SendAddonMessage = function(prefix, text, ch, target) assert(#text + #prefix <= 255, "mensaje largo"); sent[#sent+1] = {text, target, ch}; return 0 end}
 SENT = sent
 
 local function load(name)
@@ -364,7 +364,7 @@ do
   local t2 = joined(s2)
   assert(t2:find("ADDON ENVIADO prefijo=Recetario", 1, true) and #SENT > nSent, "mensaje de addon enviado registrado")
   assert(t2:find("TIMEOUT 4s de la API", 1, true) and t2:find("TIMEOUT 5s respaldo por addon", 1, true), "tiempos de espera")
-  assert(t2:find("no respondió por addon", 1, true), "motivo del fallo")
+  assert(t2:find("nadie respondió por addon", 1, true), "motivo del fallo")
   -- 3) respuesta de addon recibida
   nSent = #SENT
   click(ChatFrame1, "trade:Player-1-BBB:13920:333", "[Peletería]", "LeftButton")
@@ -463,6 +463,161 @@ assert(complete and not info.item and info.lines[1].l:find("fuerza"), "encantami
 -- la ventana se actualiza al recibir el evento
 ev(nil, "GET_ITEM_INFO_RECEIVED")
 print("info de objeto OK")
+-- (v0.7.0) destino con reino, canal oculto y caché compartida
+do
+  local GUIDS = {Alice = "Player-1-ALI", Bob = "Player-2-BOB", Carol = "Player-3-CAR", Dave = "Player-4-DAV", Erin = "Player-5-ERI"}
+  function UnitGUID() return GUIDS[CURRENT] or "Player-1-AAA" end
+  function GetTime() return 1000 end
+  GetChannelName = function(n) if n == "RecetarioNet" then return 5, n end return 0 end
+  local DBS = {}
+  local arecs = {}
+  for i = 1, 30 do arecs[i] = {id = i, cat = (i % 2) + 1, diff = i % 4, icon = 100 + i, name = "Receta " .. i, reag = {{900 + i, 2}}} end
+  DBS.Alice = {chars = {Alice = {name = "Alice", class = "PRIEST", level = 70, last = 171,
+    profs = {[171] = {id = 171, name = "Alquimia", cur = 300, max = 375, cats = {"Cat1", "Cat2"}, recipes = arecs, time = 1700000000}}}}, cache = {}}
+  local function become(n) CURRENT = n; DBS[n] = DBS[n] or {chars = {}, cache = {}}; RecetarioDB = DBS[n]; ev(nil, "ADDON_LOADED", "Recetario") end
+  local function pumpAll() for i = 1, 400 do TICKER() end end
+  local function since(n) local out = {}; for i = n + 1, #SENT do out[#out + 1] = SENT[i] end; return out end
+  local function deliver(msgs, ch, from) for _, m in ipairs(msgs) do ev(nil, "CHAT_MSG_ADDON", "Recetario", m[1], ch, from) end end
+  local shown
+  local oldShow = ns.ShowData
+  ns.ShowData = function(s, d) shown = d; return oldShow(s, d) end
+  local function chanOnly(msgs) for _, m in ipairs(msgs) do assert(m[3] == "CHANNEL" and m[2] == 5, "debe ir por el canal nº 5") end end
+
+  -- 1) clic en un enlace de otro reino: destino Nombre-Reino normalizado (sin espacios) por susurro y petición por el canal
+  become("Bob")
+  GetPlayerInfoByGUID = function(g) return nil, nil, nil, nil, nil, "Alice", "Sanguinaria del Sur" end
+  LINKED = false; ORIG_SET = nil
+  local b0 = #SENT
+  click(ChatFrame1, "trade:Player-1-ALI:13920:171", "[Alquimia]", "LeftButton")
+  drain(); drain(); pumpAll()
+  local m1 = since(b0)
+  local whisperTo, chanQ
+  for _, m in ipairs(m1) do
+    if m[3] == "WHISPER" and m[1]:sub(1, 1) == "Q" then whisperTo = m[2] end
+    if m[3] == "CHANNEL" and m[1]:sub(1, 2) == "N^" then chanQ = m[1] end
+  end
+  assert(whisperTo == "Alice-SanguinariadelSur", "destino del susurro: " .. tostring(whisperTo))
+  assert(chanQ and chanQ:find("^N%^1%-ALI%^2%-BOB%^%d+%^Q%^"), "petición por el canal dirigida al GUID: " .. tostring(chanQ))
+  local logtxt = table.concat(RecetarioDB.log[#RecetarioDB.log].lines, "\n")
+  assert(logtxt:find("destino exacto=Alice-SanguinariadelSur", 1, true), "destino exacto en el registro")
+  assert(logtxt:find("resultado=0=Success", 1, true), "código de retorno en el registro")
+
+  -- 2) el dueño responde por el canal (y la petición por susurro del mismo nonce se ignora)
+  become("Bob")
+  local b1 = #SENT
+  ns.Request("Alice-SanguinariadelSur", "Alquimia", nil, "Player-1-ALI", 171)
+  pumpAll()
+  local qs = since(b1)
+  local nonce
+  local chanMsg, whisperQ
+  for _, m in ipairs(qs) do
+    if m[3] == "CHANNEL" then chanMsg = m; nonce = m[1]:match("^N%^[^%^]*%^[^%^]*%^(%d+)%^") end
+    if m[3] == "WHISPER" then whisperQ = m end
+  end
+  assert(nonce and chanMsg and whisperQ, "petición doble (susurro + canal)")
+  become("Alice")
+  local a0 = #SENT
+  deliver({chanMsg}, "CHANNEL", "Bob-Realm")
+  pumpAll()
+  local ans = since(a0)
+  assert(#ans >= 3, "el dueño respondió: " .. #ans)
+  chanOnly(ans)
+  for _, m in ipairs(ans) do assert(m[1]:find("^N%^2%-BOB%^1%-ALI%^" .. nonce .. "%^"), "sobre de respuesta: " .. m[1]:sub(1, 40)) end
+  local a1 = #SENT
+  deliver({whisperQ}, "WHISPER", "Bob-Realm")
+  pumpAll()
+  assert(#since(a1) == 0, "la petición duplicada por susurro no se contesta otra vez")
+  -- Bob recibe (también las que no son para él se ignoran)
+  become("Bob")
+  ns.Request("Alice-SanguinariadelSur", "Alquimia", nil, "Player-1-ALI", 171)  -- vuelve a registrar la petición vigente
+  local qs2 = since(a1)
+  -- el nonce nuevo: se rehace con la petición vigente
+  local nonce2
+  for _, m in ipairs(qs2) do end
+  pumpAll()
+  for _, m in ipairs(since(a1)) do if m[3] == "CHANNEL" then nonce2 = m[1]:match("^N%^[^%^]*%^[^%^]*%^(%d+)%^") end end
+  assert(nonce2, "nonce de la petición vigente")
+  local replies = {}
+  for _, m in ipairs(ans) do replies[#replies + 1] = {(m[1]:gsub("%^" .. nonce .. "%^", "^" .. nonce2 .. "^", 1)), m[2], m[3]} end
+  shown = nil
+  deliver(replies, "CHANNEL", "Alice-Realm")
+  assert(shown and #shown.recipes == 30 and not shown.fromCache and not shown.notice, "Bob ve las 30 recetas del dueño sin aviso de caché")
+  assert(shown.cur == 300 and shown.max == 375 and #shown.cats == 2 and shown.recipes[1].reag[1][2] == 2, "contenido")
+  assert(DBS.Bob.cache["Alice|alquimia"] and DBS.Bob.cache["Alice|alquimia"].guid == "Player-1-ALI", "guardado en caché con GUID")
+
+  -- 3) Carol tiene la caché de Alice (la recibió antes): responde en su nombre, marcado como caché y con la fecha original
+  DBS.Carol = {chars = {}, cache = {["Alice|alquimia"] = DBS.Bob.cache["Alice|alquimia"]}}
+  DBS.Carol.cache["Alice|alquimia"].dataTime = 1700000000
+  DBS.Erin = {chars = {}, cache = {["Alice|alquimia"] = DBS.Bob.cache["Alice|alquimia"]}}
+  become("Dave")
+  local d0 = #SENT
+  ns.Request("Alice-SanguinariadelSur", "Alquimia", nil, "Player-1-ALI", 171)
+  pumpAll()
+  local dq
+  for _, m in ipairs(since(d0)) do if m[3] == "CHANNEL" then dq = m end end
+  local dn = dq[1]:match("^N%^[^%^]*%^[^%^]*%^(%d+)%^")
+  become("Carol")
+  local c0, tm0 = #SENT, #TIMERS
+  deliver({dq}, "CHANNEL", "Dave-Realm")
+  assert(#TIMERS > tm0, "Carol programa una respuesta retrasada")
+  assert(#since(c0) == 0, "no responde de inmediato")
+  local ct = {}
+  for i = tm0 + 1, #TIMERS do ct[#ct + 1] = TIMERS[i] end
+  -- Erin ve que Carol ya respondió y se calla
+  become("Erin")
+  local e0, tm1 = #SENT, #TIMERS
+  deliver({dq}, "CHANNEL", "Dave-Realm")
+  local et = {}
+  for i = tm1 + 1, #TIMERS do et[#et + 1] = TIMERS[i] end
+  become("Carol")
+  for _, t in ipairs(ct) do t() end
+  pumpAll()
+  local cans = since(c0)
+  assert(#cans >= 3, "Carol respondió desde su caché: " .. #cans)
+  chanOnly(cans)
+  assert(cans[1][1]:find("^N%^4%-DAV%^3%-CAR%^" .. dn .. "%^H%^"), "cabecera de la respuesta de caché")
+  assert(cans[1][1]:find("%^1700000000%^1%^Alice$"), "marca de caché y fecha original en la cabecera: " .. cans[1][1])
+  become("Erin")
+  e0 = #SENT
+  deliver({cans[1]}, "CHANNEL", "Carol-Realm")   -- Erin ve la respuesta de Carol en el canal
+  for _, t in ipairs(et) do t() end
+  pumpAll()
+  assert(#since(e0) == 0, "Erin se calla porque ya hay respuesta")
+  become("Dave")
+  shown = nil
+  deliver(cans, "CHANNEL", "Carol-Realm")
+  assert(shown and #shown.recipes == 30 and shown.fromCache and shown.notice and shown.notice:find("CACHÉ", 1, true)
+    and shown.notice:find("Carol", 1, true) and shown.dataTime == 1700000000, "Dave ve los datos con aviso de caché y fecha")
+  assert(shown.owner == "Alice", "los datos son de Alice, no de Carol")
+
+  -- 4) nunca recetas de otra persona: se pidieron las de otro GUID
+  become("Bob")
+  local w0 = #SENT
+  ns.Request("Alice-Realm", "Alquimia", nil, "Player-7-XYZ", 171)
+  become("Alice")
+  local w1 = #SENT
+  deliver({{"Q^Alquimia^171^55555"}}, "WHISPER", "Bob-Realm")
+  pumpAll()
+  local wr = {}
+  for _, m in ipairs(since(w1)) do if m[3] == "WHISPER" then wr[#wr + 1] = m end end
+  assert(#wr >= 3 and wr[1][3] == "WHISPER" and wr[1][2] == "Bob-Realm", "respuesta por susurro al nombre exacto del remitente: " .. #wr .. " " .. tostring(wr[1] and wr[1][3]) .. " " .. tostring(wr[1] and wr[1][2]) .. " " .. tostring(wr[1] and wr[1][1]))
+  become("Bob")
+  ns.Request("Alice-Realm", "Alquimia", nil, "Player-7-XYZ", 171)
+  shown = nil
+  for _, m in ipairs(wr) do if m[3] == "WHISPER" then ev(nil, "CHAT_MSG_ADDON", "Recetario", m[1], "WHISPER", "Alice-Realm") end end
+  assert(shown == nil, "datos de otro GUID descartados")
+
+  -- 5) datos antiguos (caché local) siempre con aviso
+  shown = nil
+  ns.Request("Alice-Realm", "Alquimia")
+  assert(shown and shown.notice and shown.notice:find("ANTIGUOS", 1, true), "caché local con aviso")
+  -- un sobre de canal ajeno o con formato raro no rompe nada
+  ev(nil, "CHAT_MSG_ADDON", "Recetario", "N^x", "CHANNEL", "Zed-Realm")
+  ev(nil, "CHAT_MSG_ADDON", "Recetario", "N^9-ZZZ^8-YYY^1^D^1^1^x", "CHANNEL", "Zed-Realm")
+  ns.ShowData = oldShow
+  become("Bob")
+  print("canal y caché OK")
+end
 -- mensaje de "sin datos" y comando
 ev(nil, "CHAT_MSG_ADDON", "Recetario", "E^nodata", "WHISPER", "Zed")
 SlashCmdList.RECETARIO("ayuda")

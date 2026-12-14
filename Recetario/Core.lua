@@ -12,6 +12,9 @@ local es = (GetLocale() or ""):sub(1, 2) == "es"
 local L = es and {
     LOADING = "Recetario: recibiendo recetas de %s… (%d/%d)",
     LOADED = "Recetario: recibidas %d recetas de %s.",
+    LOADED_CACHE = "Recetario: recibidas %d recetas de %s DE CACHÉ (las envió %s; datos del %s, puede que ya no estén al día).",
+    NOTICE_CACHE = "DATOS DE CACHÉ: los envió %s (no el dueño). Guardados el %s; pueden no estar al día.",
+    NOTICE_OLD = "DATOS ANTIGUOS: guardados el %s de una consulta anterior; pueden no estar al día.",
     NO_ADDON = "Recetario: no se pudieron obtener las recetas de %s (el servidor no devolvió datos y no tiene Recetario). Inténtalo de nuevo.",
     API_ASK = "Recetario: pidiendo al juego las recetas de %s…",
     API_OK = "Recetario: el juego devolvió %d recetas de %s (sin necesitar su addon).",
@@ -19,10 +22,13 @@ local L = es and {
     NO_DATA = "Recetario: %s aún no ha abierto su profesión con el addon. No hay más vías para ver sus recetas.",
     NO_OWN = "Recetario: abre una de tus profesiones para guardar tus recetas.",
     SAVED = "Recetario: guardadas %d recetas de %s.",
-    HELP = "Recetario: /rec (mis recetas) · /rec ver Nombre · /rec log (registro de enlaces) · /rec diag (diagnóstico)",
+    HELP = "Recetario: /rec (mis recetas) · /rec ver Nombre · /rec log (registro de enlaces) · /rec canal (canal oculto) · /rec diag (diagnóstico)",
 } or {
     LOADING = "Recetario: receiving recipes from %s… (%d/%d)",
     LOADED = "Recetario: received %d recipes from %s.",
+    LOADED_CACHE = "Recetario: received %d recipes of %s FROM CACHE (sent by %s; data from %s, may be outdated).",
+    NOTICE_CACHE = "CACHED DATA: sent by %s (not the owner). Saved %s; may be outdated.",
+    NOTICE_OLD = "OLD DATA: saved %s from an earlier lookup; may be outdated.",
     NO_ADDON = "Recetario: could not get %s's recipes (the server returned no data and they don't run Recetario). Try again.",
     API_ASK = "Recetario: asking the game for %s's recipes…",
     API_OK = "Recetario: the game returned %d recipes of %s (no addon needed).",
@@ -53,7 +59,7 @@ local apiTry          -- intento de enlace en curso: { target, hint, guid, skill
 --------------------------------------------------------------------------
 -- Captura de recetas propias
 --------------------------------------------------------------------------
-local function clean(s) return (tostring(s or ""):gsub("[%^~|\n\r]", " ")) end
+local function clean(s) return (tostring(s or ""):gsub("[%^~|\n\r\t]", " ")) end
 
 ns.dlog = function() end   -- se sustituye por dsay más abajo
 
@@ -324,14 +330,108 @@ local function decodeRecipes(str)
 end
 
 --------------------------------------------------------------------------
--- Envío con cola (evita el límite de mensajes de addon)
+-- Envío con cola (evita el límite de mensajes de addon): susurro y canal oculto
 --------------------------------------------------------------------------
+local RESULT_NAMES = { [0] = "Success", "InvalidPrefix", "InvalidMessage", "AddonMessageThrottle", "InvalidChatType",
+    "NotInGroup", "TargetRequired", "InvalidChannel", "ChannelThrottle", "GeneralError", "ChatThrottle", "NotInGuild" }
+local function resultName(r)
+    if r == true then return "true (aceptado)" end
+    if r == false then return "false (rechazado)" end
+    if r == nil then return "nil (esta API no devuelve código)" end
+    return tostring(r) .. "=" .. (RESULT_NAMES[r] or "?")
+end
+
+local function fmtDate(t)
+    if date and tonumber(t) and tonumber(t) > 0 then return date("%d/%m/%Y %H:%M", t) end
+    return "?"
+end
+
+-- canal oculto compartido (respaldo cuando el susurro de addon no llega entre reinos)
+local CHANNEL = "RecetarioNet"
+local CHAN_PAYLOAD = 180      -- bytes de datos por mensaje de canal (el sobre N^dest^src^nonce^ ocupa ~40)
+local CHAN_TIMEOUT = 10       -- espera total si se usa el canal (las cachés responden con retraso)
+local CACHE_DELAY = 2         -- los que responden desde caché esperan 2-4 s por si responde el dueño
+local chanId = 0
+local joinTries = 0
+
+local function refreshChannel()
+    local id = 0
+    if GetChannelName then
+        local ok, n = pcall(GetChannelName, CHANNEL)
+        if ok and type(n) == "number" then id = n end
+    end
+    chanId = id
+    return id
+end
+
+local function hideChannel()
+    if not ChatFrame_RemoveChannel then return end
+    for i = 1, (NUM_CHAT_FRAMES or 10) + 10 do
+        local cf = _G["ChatFrame" .. i]
+        if cf then pcall(ChatFrame_RemoveChannel, cf, CHANNEL) end
+    end
+end
+
+-- oculta los avisos «Te has unido al canal…» del canal
+local function chanFilter(_, _, ...)
+    local args = { ... }
+    local ok, hit = pcall(function()
+        local cname = args[4]
+        return type(cname) == "string" and cname:find(CHANNEL, 1, true) and true or false
+    end)
+    if ok and hit then return true end
+end
+
+local function joinChannel()
+    local join = JoinTemporaryChannel or JoinChannelByName
+    if not join then ns.dlog("canal " .. CHANNEL .. ": no existe JoinTemporaryChannel en este cliente"); return end
+    local id = refreshChannel()
+    if id == 0 then
+        joinTries = joinTries + 1
+        local ok, err = pcall(join, CHANNEL)
+        ns.dlog(("canal %s: unirse (intento %d) ok=%s %s"):format(CHANNEL, joinTries, tostring(ok), ok and "" or tostring(err)))
+        C_Timer.After(2, function()
+            local n = refreshChannel()
+            hideChannel()
+            ns.dlog(("canal %s: número tras unirse = %d (%s)"):format(CHANNEL, n, n > 0 and "unido y oculto en las ventanas de chat" or "NO unido"))
+            if n == 0 and joinTries < 4 then C_Timer.After(15, joinChannel) end
+        end)
+    else
+        hideChannel()
+        ns.dlog(("canal %s: ya unido, número %d"):format(CHANNEL, id))
+    end
+end
+ns.JoinChannel = joinChannel
+ns.HideChannel = hideChannel
+ns.ChanFilter = chanFilter
+ns.ChannelId = refreshChannel
+
+local function sidOf(guid) return guid and (tostring(guid):gsub("^Player%-", "")) or nil end
+local function mySid() return sidOf(UnitGUID("player")) or "?" end
+-- sobre de canal: N^destinatario^remitente^nonce^mensaje (los GUID sin «Player-»)
+local function envelope(dest, nonce, inner) return table.concat({ "N", dest, mySid(), nonce, inner }, "^") end
+
+local lastWhisper = { t = -100 }
+function ns.LastWhisper() return lastWhisper end
 local queue, ticker = {}, nil
-local function send(text, target)
+local function send(text, target, chan)
     local fn = C_ChatInfo and C_ChatInfo.SendAddonMessage or SendAddonMessage
-    local r = fn(ns.PREFIX, text, "WHISPER", target)
-    LG(("ADDON ENVIADO prefijo=%s canal=WHISPER destino=%s largo=%d inicio=%s → resultado=%s"):format(
-        ns.PREFIX, sf(target), #text, sf(text:sub(1, 60)), sf(r)))
+    local r
+    if chan then
+        local id = refreshChannel()
+        if id == 0 then
+            LG("ADDON CANAL: no se envía, el canal " .. CHANNEL .. " no está unido (GetChannelName=0)")
+            return 7
+        end
+        r = fn(ns.PREFIX, text, "CHANNEL", id)
+        LG(("ADDON ENVIADO prefijo=%s canal=CHANNEL(%s nº %d) largo=%d inicio=%s → resultado=%s"):format(
+            ns.PREFIX, CHANNEL, id, #text, sf(text:sub(1, 60)), resultName(r)))
+    else
+        r = fn(ns.PREFIX, text, "WHISPER", target)
+        lastWhisper = { t = GetTime(), target = target }
+        LG(("ADDON ENVIADO prefijo=%s canal=WHISPER destino=%s largo=%d inicio=%s → resultado=%s"):format(
+            ns.PREFIX, sf(target), #text, sf(text:sub(1, 60)), resultName(r)))
+    end
     return r
 end
 
@@ -341,11 +441,12 @@ local function pump()
         if ticker then ticker:Cancel(); ticker = nil end
         return
     end
-    local ok, r = pcall(send, item.text, item.target)
-    local throttled = (ok and (r == false or r == 3 or r == 8))
+    local ok, r = pcall(send, item.text, item.target, item.chan)
+    local throttled = (ok and (r == false or r == 3 or r == 8 or r == 10))
     if ok and not throttled then
         table.remove(queue, 1)
     elseif not ok then
+        LG("ADDON ERROR al enviar: " .. sf(r))
         table.remove(queue, 1)
     else
         item.tries = (item.tries or 0) + 1
@@ -353,8 +454,8 @@ local function pump()
     end
 end
 
-local function enqueue(text, target)
-    queue[#queue + 1] = { text = text, target = target }
+local function enqueue(text, target, chan)
+    queue[#queue + 1] = { text = text, target = target, chan = chan }
     if not ticker then ticker = C_Timer.NewTicker(SEND_INTERVAL, pump) end
 end
 
@@ -372,48 +473,144 @@ local function pickProfession(me, hint, skillLine, strict)
     end
     return me.profs[me.last or 0] or next(me.profs) and select(2, next(me.profs))
 end
-local function sendProfession(target, hint)
-    local me = db.chars[myKey()]
-    local p = pickProfession(me, hint)
-    if not p then enqueue("E^nodata", target); return end
-    local data = encodeRecipes(p)
-    local n = math.max(1, math.ceil(#data / PAYLOAD))
+
+-- ctx (canal): { dest = GUID corto del que debe recibirlo, nonce }; sin ctx: susurro a target
+local function reply(text, target, ctx)
+    if ctx then enqueue(envelope(ctx.dest, ctx.nonce, text), nil, true) else enqueue(text, target) end
+end
+
+-- meta: level, class, ownerSid, dataTime, cached (true = datos de caché, no del dueño), ownerName
+local function sendData(p, meta, target, ctx)
+    local body = table.concat(p.cats or {}, "~") .. "\t" .. encodeRecipes(p)
+    local size = ctx and CHAN_PAYLOAD or PAYLOAD
+    local n = math.max(1, math.ceil(#body / size))
     local sid = tostring(math.random(1000, 9999))
-    enqueue(table.concat({ "H", sid, n, p.id, p.name, p.cur, p.max, me.level or 0, me.class or "",
-        #p.recipes, table.concat(p.cats, "~") }, "^"), target)
+    reply(table.concat({ "H", sid, n, p.id or 0, p.name or "?", p.cur or "", p.max or "", meta.level or 0, meta.class or "",
+        #p.recipes, meta.ownerSid or "", meta.dataTime or 0, meta.cached and 1 or 0, meta.ownerName or "" }, "^"), target, ctx)
     for i = 1, n do
-        enqueue("D^" .. sid .. "^" .. i .. "^" .. data:sub((i - 1) * PAYLOAD + 1, i * PAYLOAD), target)
+        reply("D^" .. sid .. "^" .. i .. "^" .. body:sub((i - 1) * size + 1, i * size), target, ctx)
     end
+end
+
+local function sendProfession(target, hint, skillLine, ctx)
+    local me = db.chars[myKey()]
+    local p = pickProfession(me, hint, skillLine, true)
+    if not p then
+        LG(("ADDON: no tengo guardada la profesión pedida (%s / %s): respondo E"):format(sf(hint), sf(skillLine)))
+        reply("E^nodata", target, ctx)
+        return
+    end
+    sendData(p, { level = me.level, class = me.class, ownerSid = mySid(), dataTime = p.time, cached = false,
+        ownerName = UnitName("player") }, target, ctx)
 end
 
 --------------------------------------------------------------------------
 -- Recepción
 --------------------------------------------------------------------------
-local pending = {}   -- [nombre] = { t = tiempo, got = false }
-local sessions = {}  -- [nombre] = { sid, n, parts, count, hdr }
+local pending = {}   -- [nombre corto] = petición en curso
+local byNonce = {}   -- [nonce] = petición en curso (para respuestas por el canal)
+local sessions = {}  -- [remitente|vía] = { sid, n, parts, count, hdr }
+local answered = {}  -- [nonce] = ya atendida por mí (evita responder dos veces: susurro + canal)
+local seenReply = {} -- [nonce] = alguien ya respondió por el canal (los de caché se callan)
 
 local function shortName(full) return (full or ""):match("^[^-]+") or full end
 
+local function prune(t)
+    local n = 0
+    for _ in pairs(t) do n = n + 1 end
+    if n > 100 then for k in pairs(t) do t[k] = nil end end
+end
+
+-- caché de otro jugador (por GUID) que yo recibí antes, para la profesión pedida
+local function findCached(sid, hint, sl)
+    if not (db and db.cache and sid) then return end
+    local best
+    for _, d in pairs(db.cache) do
+        if type(d) == "table" and d.guid and sidOf(d.guid) == sid and d.recipes and #d.recipes > 0 then
+            local match = (sl and (d.skillLine == sl or d.id == sl))
+                or (hint and hint ~= "" and (d.name or ""):lower() == hint:lower())
+            if match and (not best or (d.dataTime or d.time or 0) > (best.dataTime or best.time or 0)) then best = d end
+        end
+    end
+    return best
+end
+
+-- Petición Q^profesión^skillLine^nonce. via = "WHISPER" (a mí) o "CHANNEL" (destSid = a quién va dirigida).
+local function handleQuery(text, sender, via, destSid, srcSid)
+    local f = split(text, "^")
+    local hint, sl, nonce = f[2] or "", tonumber(f[3]), f[4]
+    local now = GetTime()
+    prune(answered); prune(seenReply)
+    if nonce and nonce ~= "" and answered[nonce] then
+        LG(("ADDON: petición %s de %s ya atendida por la otra vía: se ignora"):format(sf(nonce), sf(sender)))
+        return
+    end
+    local ctx = (via == "CHANNEL") and { dest = srcSid, nonce = nonce or "0" } or nil
+    if via ~= "CHANNEL" or destSid == mySid() then
+        if nonce and nonce ~= "" then answered[nonce] = now end
+        LG(("ADDON: soy el dueño; respondo a %s por %s (destino exacto de la respuesta: %s)"):format(
+            sf(sender), via, ctx and (CHANNEL .. " → GUID " .. sf(srcSid)) or sf(sender)))
+        sendProfession(sender, hint, sl, ctx)
+        -- si la petición llegó por susurro, avisa por el canal para que las cachés no respondan también
+        if via ~= "CHANNEL" and nonce and nonce ~= "" and refreshChannel() > 0 then
+            enqueue(envelope("-", nonce, "A"), nil, true)
+        end
+        return
+    end
+    -- petición por el canal para otro jugador: si tengo su caché, respondo en su nombre (tras esperar al dueño)
+    local d = findCached(destSid, hint, sl)
+    if not d then return end
+    local delay = CACHE_DELAY + math.random() * 2
+    LG(("CACHÉ: tengo datos de GUID %s (%s); responderé en %.1fs si el dueño no lo hace"):format(sf(destSid), sf(d.name), delay))
+    C_Timer.After(delay, function()
+        if nonce and nonce ~= "" and (seenReply[nonce] or answered[nonce]) then
+            LG("CACHÉ: alguien ya respondió, me callo")
+            return
+        end
+        if nonce and nonce ~= "" then answered[nonce] = GetTime() end
+        LG(("CACHÉ: respondo por %s con datos guardados el %s"):format(sf(d.owner), fmtDate(d.dataTime or d.time)))
+        sendData(d, { level = d.level, class = d.class, ownerSid = destSid, dataTime = d.dataTime or d.time, cached = true,
+            ownerName = d.owner }, nil, ctx)
+    end)
+end
+
 -- fallback: función que abre el comportamiento normal del juego si no hay datos
-function ns.Request(target, hint, fallback)
+-- guid/skillLine (del enlace) permiten pedirlo también por el canal oculto.
+function ns.Request(target, hint, fallback, guid, skillLine)
     if not target or target == "" then return end
     if shortName(target) == UnitName("player") then
         ns.ShowOwn(hint); return
     end
     local key = shortName(target)
     local cached = hint and hint ~= "" and db.cache[key .. "|" .. hint:lower()] or nil
-    if cached then ns.ShowData(target, cached) end
+    if cached then
+        -- datos viejos: siempre con aviso en la ventana
+        local shown = {}
+        for k, v in pairs(cached) do shown[k] = v end
+        shown.notice = cached.notice or L.NOTICE_OLD:format(fmtDate(cached.dataTime or cached.time))
+        ns.ShowData(target, shown)
+    end
     reqSeq = reqSeq + 1
-    local entry = { t = GetTime(), got = false, fallback = (not cached) and fallback or nil, seq = reqSeq }
+    local nonce = tostring(math.random(10000, 99999))
+    local destSid = sidOf(guid)
+    local useChan = destSid ~= nil and refreshChannel() > 0
+    local wait = useChan and CHAN_TIMEOUT or REPLY_TIMEOUT
+    local entry = { t = GetTime(), got = false, fallback = (not cached) and fallback or nil, seq = reqSeq,
+        nonce = nonce, destSid = destSid, target = target, key = key, guid = guid, skillLine = skillLine }
     pending[key] = entry
-    LG(("RESPALDO POR ADDON: petición Q a %s (hint=%s, caché previa=%s, espera %ds)"):format(sf(target), sf(hint), sf(cached ~= nil), REPLY_TIMEOUT))
-    local ok, serr = pcall(send, "Q^" .. (hint or ""), target)
-    LG(("RESPALDO POR ADDON: SendAddonMessage pcall ok=%s %s"):format(sf(ok), ok and "" or sf(serr)))
-    C_Timer.After(REPLY_TIMEOUT, function()
-        LG(("TIMEOUT %ds respaldo por addon: respondió=%s, petición vigente=%s"):format(REPLY_TIMEOUT, sf(entry.got), sf(pending[key] == entry)))
+    byNonce[nonce] = entry
+    LG(("RESPALDO POR ADDON: petición Q a %s (hint=%s, GUID=%s, caché previa=%s, canal=%s, espera %ds)"):format(
+        sf(target), sf(hint), sf(guid), sf(cached ~= nil), useChan and (CHANNEL .. " nº " .. chanId) or "no disponible", wait))
+    local q = "Q^" .. clean(hint or "") .. "^" .. tostring(skillLine or "") .. "^" .. nonce
+    local ok, serr = pcall(send, q, target)
+    LG(("RESPALDO POR ADDON: susurro a %s pcall ok=%s %s"):format(sf(target), sf(ok), ok and "" or sf(serr)))
+    if useChan then enqueue(envelope(destSid, nonce, q), nil, true) end
+    C_Timer.After(wait, function()
+        LG(("TIMEOUT %ds respaldo por addon: respondió=%s, petición vigente=%s"):format(wait, sf(entry.got), sf(pending[key] == entry)))
+        if byNonce[nonce] == entry then byNonce[nonce] = nil end
         if pending[key] == entry and not entry.got and entry.seq == reqSeq then
-            LGEND(cached and "ÉXITO" or "FALLO", cached and "se mostró la caché antigua; el servidor y el addon del otro no respondieron"
-                or "la API no devolvió datos y el otro jugador no respondió por addon (sin Recetario, desconectado o fuera de alcance)")
+            LGEND(cached and "ÉXITO" or "FALLO", cached and "se mostró la caché antigua (con aviso); el servidor, el addon del otro y el canal no respondieron"
+                or "la API no devolvió datos y nadie respondió por addon (ni el dueño por susurro/canal ni una caché): sin Recetario, desconectado, o el susurro no cruza de reino")
         end
         if pending[key] == entry and not entry.got then
             pending[key] = nil
@@ -426,62 +623,107 @@ function ns.Request(target, hint, fallback)
     return ok
 end
 
-local function finish(sender, s)
-    local key = shortName(sender)
+local function finish(sender, s, via, p)
+    local hdr = s.hdr
+    local body = table.concat(s.parts)
+    local catStr, recStr = body:match("^([^\t]*)\t(.*)$")
+    if not catStr then catStr, recStr = "", body end
+    local ownerShort = (hdr.ownerName and hdr.ownerName ~= "") and hdr.ownerName or shortName(sender)
+    local key = p and p.key or ownerShort
+    sessions[sender .. "|" .. via] = nil
+    -- seguridad: las recetas deben ser del jugador pedido (nunca mostrar las de otra persona)
+    if p and p.destSid and hdr.ownerSid ~= "" and hdr.ownerSid ~= p.destSid then
+        LG(("ADDON: respuesta DESCARTADA: son datos del GUID %s y se pidieron los de %s"):format(sf(hdr.ownerSid), sf(p.destSid)))
+        return
+    end
     local data = {
-        id = s.hdr.id, name = s.hdr.name, cur = s.hdr.cur, max = s.hdr.max, level = s.hdr.level,
-        class = s.hdr.class, cats = s.hdr.cats, recipes = decodeRecipes(table.concat(s.parts)),
-        time = time(), owner = shortName(sender),
+        id = hdr.id, name = hdr.name, cur = hdr.cur, max = hdr.max, level = hdr.level,
+        class = hdr.class, cats = split(catStr, "~"), recipes = decodeRecipes(recStr),
+        time = time(), owner = key, providedBy = shortName(sender), via = via,
+        guid = (hdr.ownerSid ~= "" and ("Player-" .. hdr.ownerSid)) or (p and p.guid) or nil,
+        skillLine = p and p.skillLine or hdr.id,
+        dataTime = hdr.dataTime > 0 and hdr.dataTime or time(),
     }
-    db.cache[key .. "|" .. tostring(data.name or ""):lower()] = data
-    sessions[sender] = nil
-    local p = pending[key]
-    pending[key] = nil
-    LG(("ADDON: recibido todo de %s: %d trozos, %d recetas, profesión=%s nivel=%s/%s"):format(sf(sender), s.n, #data.recipes, sf(data.name), sf(data.cur), sf(data.max)))
+    if catStr == "" then data.cats = {} end
+    if hdr.cached then
+        data.fromCache = true
+        data.notice = L.NOTICE_CACHE:format(shortName(sender), fmtDate(data.dataTime))
+    end
+    local ckey = key .. "|" .. tostring(data.name or ""):lower()
+    local old = db.cache[ckey]
+    if not hdr.cached or not old or (old.dataTime or old.time or 0) <= data.dataTime then db.cache[ckey] = data end
+    local entry = p
+    if entry then
+        if pending[entry.key] == entry then pending[entry.key] = nil end
+        if entry.nonce and byNonce[entry.nonce] == entry then byNonce[entry.nonce] = nil end
+    end
+    LG(("ADDON: recibido todo de %s por %s: %d trozos, %d recetas, profesión=%s nivel=%s/%s caché=%s datos del %s"):format(
+        sf(sender), via, s.n, #data.recipes, sf(data.name), sf(data.cur), sf(data.max), sf(hdr.cached), fmtDate(data.dataTime)))
     -- respuesta de una petición ya sustituida por otro enlace: se guarda en caché pero no se muestra
-    if not p or p.seq ~= reqSeq then
+    if not entry or entry.seq ~= reqSeq then
         LG("ADDON: respuesta descartada (no corresponde a la petición actual)")
         return
     end
-    say(L.LOADED:format(#data.recipes, shortName(sender)))
-    ns.ShowData(sender, data)
-    LGEND("ÉXITO", ("recetas recibidas por mensajes de addon: %d (el otro jugador SÍ tiene Recetario)"):format(#data.recipes))
+    if hdr.cached then
+        say(L.LOADED_CACHE:format(#data.recipes, key, shortName(sender), fmtDate(data.dataTime)))
+    else
+        say(L.LOADED:format(#data.recipes, shortName(sender)))
+    end
+    ns.ShowData(entry.target or sender, data)
+    LGEND("ÉXITO", ("recetas recibidas por %s: %d (%s)"):format(via == "CHANNEL" and ("el canal " .. CHANNEL) or "susurro de addon",
+        #data.recipes, hdr.cached and ("DE CACHÉ enviada por " .. shortName(sender)) or "el otro jugador SÍ tiene Recetario"))
 end
 
-local function onMessage(text, sender)
+-- via: "WHISPER" o "CHANNEL" (en el canal, nonce identifica mi petición)
+local function onMessage(text, sender, via, nonce)
+    via = via or "WHISPER"
     local kind = text:sub(1, 1)
+    local function pendingFor()
+        if via == "CHANNEL" then return nonce and byNonce[nonce] end
+        return pending[shortName(sender)]
+    end
     if kind == "Q" then
-        sendProfession(sender, text:sub(3))
+        handleQuery(text, sender, via)
     elseif kind == "E" then
-        local p = pending[shortName(sender)]
+        local p = pendingFor()
+        if via == "CHANNEL" and not p then return end
         if p then p.got = true end
         if p and p.seq == reqSeq then
             LGEND("FALLO", "el otro jugador tiene Recetario pero respondió «sin datos» (no ha guardado esa profesión) y la API tampoco devolvió nada")
         end
-        pending[shortName(sender)] = nil
+        if p then
+            if pending[p.key] == p then pending[p.key] = nil end
+            if p.nonce then byNonce[p.nonce] = nil end
+        end
         say(L.NO_DATA:format(shortName(sender)))
         if p and p.fallback then p.fallback() end
     elseif kind == "H" then
         local f = split(text, "^")
         local n = tonumber(f[3])
         if not n or n < 1 or n > 2000 then return end
-        local p = pending[shortName(sender)]
+        local p = pendingFor()
+        if via == "CHANNEL" and not p then
+            LG("ADDON CANAL: cabecera sin petición vigente (nonce " .. sf(nonce) .. "): ignorada")
+            return
+        end
         if p then p.got = true end
-        LG(("ADDON: cabecera H de %s: %d trozos, profesión=%s, recetas=%s"):format(sf(sender), n, sf(f[5]), sf(f[10])))
-        sessions[sender] = {
-            sid = f[2], n = n, parts = {}, count = 0, t = GetTime(),
-            hdr = { id = tonumber(f[4]), name = f[5] or "?", cur = tonumber(f[6]) or 0, max = tonumber(f[7]) or 0,
-                level = tonumber(f[8]) or 0, class = f[9], total = tonumber(f[10]) or 0, cats = split(f[11] or "", "~") },
+        LG(("ADDON: cabecera H de %s por %s: %d trozos, profesión=%s, recetas=%s, caché=%s"):format(sf(sender), via, n, sf(f[5]), sf(f[10]), sf(f[13])))
+        local skey = sender .. "|" .. via
+        sessions[skey] = {
+            sid = f[2], n = n, parts = {}, count = 0, t = GetTime(), p = p,
+            hdr = { id = tonumber(f[4]), name = f[5] or "?", cur = tonumber(f[6]), max = tonumber(f[7]),
+                level = tonumber(f[8]) or 0, class = f[9], total = tonumber(f[10]) or 0,
+                ownerSid = f[11] or "", dataTime = tonumber(f[12]) or 0, cached = f[13] == "1", ownerName = f[14] or "" },
         }
         say(L.LOADING:format(shortName(sender), 0, n))
         local sid = f[2]
         C_Timer.After(STALL_TIMEOUT, function()
-            local s = sessions[sender]
-            if s and s.sid == sid and s.count < s.n and GetTime() - s.t >= STALL_TIMEOUT then sessions[sender] = nil end
+            local s = sessions[skey]
+            if s and s.sid == sid and s.count < s.n and GetTime() - s.t >= STALL_TIMEOUT then sessions[skey] = nil end
         end)
     elseif kind == "D" then
         local sid, i, payload = text:match("^D%^([^%^]*)%^(%d+)%^(.*)$")
-        local s = sessions[sender]
+        local s = sessions[sender .. "|" .. via]
         if not (s and s.sid == sid) then return end
         i = tonumber(i)
         if i < 1 or i > s.n or s.parts[i] then return end
@@ -489,9 +731,27 @@ local function onMessage(text, sender)
         s.count = s.count + 1
         s.t = GetTime()
         if s.count == s.n then
-            finish(sender, s)
+            finish(sender, s, via, s.p)
         elseif s.count % 20 == 0 then
             say(L.LOADING:format(shortName(sender), s.count, s.n))
+        end
+    end
+end
+
+-- mensaje recibido por el canal oculto: N^destinatario^remitente^nonce^mensaje
+local function onChannel(text, sender)
+    local dest, src, nonce, inner = text:match("^N%^([^%^]*)%^([^%^]*)%^([^%^]*)%^(.*)$")
+    if not dest then return end
+    if src == mySid() then return end   -- eco de lo que envié yo
+    local kind = inner:sub(1, 1)
+    if kind == "Q" then
+        LG(("CANAL RECIBIDO: petición de %s (GUID %s) para GUID %s nonce=%s"):format(sf(sender), sf(src), sf(dest), sf(nonce)))
+        handleQuery(inner, sender, "CHANNEL", dest, src)
+    else
+        seenReply[nonce] = GetTime()
+        if dest == mySid() and kind ~= "A" then
+            LG(("CANAL RECIBIDO: %s de %s para mí (nonce=%s)"):format(kind, sf(sender), sf(nonce)))
+            onMessage(inner, sender, "CHANNEL", nonce)
         end
     end
 end
@@ -511,7 +771,14 @@ local function parseTradeLink(link, text)
     if not guid then return end
     local _, _, _, _, _, name, realm = GetPlayerInfoByGUID(guid)
     if not name or name == "" then return end
-    local target = (realm and realm ~= "") and (name .. "-" .. realm) or name
+    -- SendAddonMessage espera «Nombre-Reino» con el reino normalizado (sin espacios ni guiones)
+    local nrealm = (tostring(realm or ""):gsub("[%s%-]", ""))
+    local own = ""
+    if GetNormalizedRealmName then local okr, r = pcall(GetNormalizedRealmName); if okr and r then own = r end end
+    if nrealm == own then nrealm = "" end
+    local target = (nrealm ~= "") and (name .. "-" .. nrealm) or name
+    LG(("DESTINO ADDON: GUID=%s nombre=%s reino(API)=%s reino normalizado=%s reino propio=%s → destino exacto=%s"):format(
+        sf(guid), sf(name), sf(realm), sf(nrealm), sf(own), sf(target)))
     local hint = type(text) == "string" and text:match("%[(.-)%]") or nil
     local fields = {}
     for part in link:gmatch("[^:]+") do fields[#fields + 1] = part end
@@ -687,7 +954,7 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
             return
         end
         -- sin aviso aquí: ns.Request prueba el respaldo por addon y, solo si tampoco responde, dice un único mensaje
-        ns.Request(target, hint, nil)
+        ns.Request(target, hint, nil, guid, skillLine)
     end)
 end
 
@@ -867,6 +1134,8 @@ f:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
 f:RegisterEvent("SKILL_LINES_CHANGED")
 pcall(f.RegisterEvent, f, "TRADE_SKILL_DATA_SOURCE_CHANGED")
 f:RegisterEvent("CHAT_MSG_ADDON")
+pcall(f.RegisterEvent, f, "CHAT_MSG_SYSTEM")
+pcall(f.RegisterEvent, f, "CHAT_MSG_CHANNEL_NOTICE")
 f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
     if event == "ADDON_LOADED" then
         if a1 == ADDON then
@@ -898,6 +1167,25 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
             hooksecurefunc("FCF_OpenTemporaryWindow", function() C_Timer.After(0, wrapAllChatFrames) end)
         end
         C_Timer.After(3, wrapAllChatFrames)
+        -- canal oculto de respaldo (se une tras cargar el chat y se quita de las ventanas)
+        if ChatFrame_AddMessageEventFilter then
+            for _, e in ipairs({ "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER", "CHAT_MSG_CHANNEL" }) do
+                pcall(ChatFrame_AddMessageEventFilter, e, ns.ChanFilter)
+            end
+        end
+        C_Timer.After(8, ns.JoinChannel)
+    elseif event == "CHAT_MSG_CHANNEL_NOTICE" then
+        C_Timer.After(0.5, ns.HideChannel)
+    elseif event == "CHAT_MSG_SYSTEM" then
+        -- errores de susurro («no está conectado», «no se encuentra»…) justo después de un mensaje de addon
+        local okm, hit = pcall(function()
+            local t = tostring(a1):lower()
+            return (t:find("no está conectado", 1, true) or t:find("no se encuentra", 1, true) or t:find("no player named", 1, true)
+                or t:find("currently playing", 1, true) or t:find("not online", 1, true)) and true or false
+        end)
+        if okm and hit and ns.LastWhisper and GetTime() - ns.LastWhisper().t < 10 then
+            LG(("ERROR DE SISTEMA tras el susurro de addon a %s: %s"):format(sf(ns.LastWhisper().target), sf(a1)))
+        end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" or event == "SKILL_LINES_CHANGED"
         or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
         if apiTry and not apiTry.done then
@@ -907,12 +1195,14 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
             ns.QueueScrape()
         end
     elseif event == "CHAT_MSG_ADDON" then
-        if a1 == ns.PREFIX then
+        if a1 == ns.PREFIX and a3 ~= "CHANNEL" then
             LG(("ADDON RECIBIDO prefijo=%s canal=%s remitente=%s largo=%d inicio=%s"):format(
                 sf(a1), sf(a3), sf(a4), type(a2) == "string" and #a2 or 0, sf(type(a2) == "string" and a2:sub(1, 60) or a2)))
         end
         if a1 == ns.PREFIX and a3 == "WHISPER" and a2 then
-            xpcall(function() onMessage(a2, a4) end, geterrorhandler())
+            xpcall(function() onMessage(a2, a4, "WHISPER") end, geterrorhandler())
+        elseif a1 == ns.PREFIX and a3 == "CHANNEL" and a2 then
+            xpcall(function() onChannel(a2, a4) end, geterrorhandler())
         end
     end
 end)
@@ -934,6 +1224,11 @@ SlashCmdList.RECETARIO = function(msg)
         end
     elseif cmd == "log" or cmd == "registro" then
         if ns.Log then ns.Log.Command(rest) end
+    elseif cmd == "canal" or cmd == "channel" then
+        ns.JoinChannel()
+        C_Timer.After(3, function()
+            say(("Recetario: canal oculto %s → número %s (0 = no unido)"):format("RecetarioNet", tostring(ns.ChannelId())))
+        end)
     elseif (cmd == "ver" or cmd == "view") and rest ~= "" then
         ns.Request(rest)
     else
