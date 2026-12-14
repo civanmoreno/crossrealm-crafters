@@ -39,6 +39,7 @@ ns.Say = say
 
 local db
 local function myKey() return UnitName("player") end
+local reqSeq, lastLink = 0, nil   -- nº de petición actual; último enlace mostrado {guid, skillLine, sig}
 local apiTry          -- intento de enlace en curso: { target, hint, guid, skillLine, link, t, done }
 
 --------------------------------------------------------------------------
@@ -92,6 +93,20 @@ function ns.ReadProfession(linked, opts)
     if not sl then return nil, isLinked, name end
 
     local ids = T.GetAllRecipeIDs() or {}
+    -- enlace: las recetas deben pertenecer a la profesión pedida (si el juego aún tiene la del enlace anterior, se rechazan)
+    if linked and opts.skillLine and #ids > 0 and T.GetTradeSkillLineForRecipe then
+        local rsl = pc(T.GetTradeSkillLineForRecipe, ids[1])
+        if rsl and rsl > 0 and rsl ~= opts.skillLine then
+            local a, b = pc(T.GetProfessionInfoBySkillLineID, rsl), pc(T.GetProfessionInfoBySkillLineID, opts.skillLine)
+            local same = a and b and (a.parentProfessionID == opts.skillLine or a.professionID == b.professionID
+                or (a.professionName and a.professionName == b.professionName)
+                or (a.parentProfessionName and a.parentProfessionName == b.professionName))
+            if a and b and not same then
+                return nil, isLinked, "recetas de otra profesión (" .. tostring(a.professionName) .. ", linea " .. rsl .. ")"
+            end
+        end
+    end
+    ns.lastSig = (#ids) .. ":" .. tostring(ids[1]) .. ":" .. tostring(ids[#ids])
     local cats, catIndex, recipes = {}, {}, {}
     for _, rid in ipairs(ids) do
         local info = T.GetRecipeInfo(rid)
@@ -292,7 +307,8 @@ function ns.Request(target, hint, fallback)
     local key = shortName(target)
     local cached = hint and hint ~= "" and db.cache[key .. "|" .. hint:lower()] or nil
     if cached then ns.ShowData(target, cached) end
-    local entry = { t = GetTime(), got = false, fallback = (not cached) and fallback or nil }
+    reqSeq = reqSeq + 1
+    local entry = { t = GetTime(), got = false, fallback = (not cached) and fallback or nil, seq = reqSeq }
     pending[key] = entry
     local ok = pcall(send, "Q^" .. (hint or ""), target)
     C_Timer.After(REPLY_TIMEOUT, function()
@@ -316,7 +332,10 @@ local function finish(sender, s)
     }
     db.cache[key .. "|" .. tostring(data.name or ""):lower()] = data
     sessions[sender] = nil
+    local p = pending[key]
     pending[key] = nil
+    -- respuesta de una petición ya sustituida por otro enlace: se guarda en caché pero no se muestra
+    if not p or p.seq ~= reqSeq then return end
     say(L.LOADED:format(#data.recipes, shortName(sender)))
     ns.ShowData(sender, data)
 end
@@ -451,8 +470,13 @@ local function finishApi(try, reason)
     ns.dlog(("lectura de enlace (%s): jugador=%s GUID=%s skillLine=%s linked=%s recetas=%s prof=%s%s"):format(
         tostring(reason), tostring(try.target), tostring(try.guid), tostring(try.skillLine), tostring(isLinked),
         prof and tostring(#prof.recipes) or "nil", prof and esc(prof.name) or "nil", why and (" motivo=" .. tostring(why)) or ""))
+    if prof and try.stale and ns.lastSig == try.stale then
+        ns.dlog("lectura rechazada: son las recetas del enlace anterior (firma " .. tostring(ns.lastSig) .. ")")
+        return false
+    end
     if prof and isLinked and #prof.recipes > 0 then
         try.done = true
+        lastLink = { guid = try.guid, skillLine = try.skillLine, sig = ns.lastSig }
         if apiTry == try then apiTry = nil end
         closeNative()
         local key = shortName(try.target)
@@ -477,6 +501,12 @@ end
 -- Devuelve true si el clic queda atendido por Recetario.
 local function startApi(link, text, target, hint, guid, skillLine, orig, self)
     local try = { target = target, hint = hint, guid = guid, skillLine = skillLine, link = link, t = GetTime() }
+    -- un clic nuevo anula el intento anterior (sus temporizadores ya no pueden mostrar nada)
+    if apiTry and not apiTry.done then apiTry.done = true end
+    reqSeq = reqSeq + 1
+    try.seq = reqSeq
+    -- si el juego aún guarda las recetas de OTRO enlace, esa lista no vale para este
+    if lastLink and (lastLink.guid ~= guid or lastLink.skillLine ~= skillLine) then try.stale = lastLink.sig end
     apiTry = try
     ns.dlog(("clic en enlace: jugador=%s GUID=%s skillLine=%s profesión=%s"):format(tostring(target), tostring(guid), tostring(skillLine), tostring(hint)))
     say(L.API_ASK:format(shortName(target)))
@@ -490,6 +520,7 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
         if apiTry == try then apiTry = nil end
         closeNative()
         ns.dlog("sin datos del enlace de " .. tostring(target) .. ": no se muestra nada propio")
+        if try.seq ~= reqSeq then return end
         say(L.API_FAIL:format(shortName(target)))
         ns.Request(target, hint, nil)   -- respaldo: mensajes de addon
     end)

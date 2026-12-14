@@ -103,6 +103,7 @@ print("mensajes enviados:", #msgs)
 CURRENT = "Bob"
 RecetarioDB = {chars = {}, cache = {}}
 ev(nil, "ADDON_LOADED", "Recetario")
+ns.Request("Alice-Realm", "Alquimia")   -- sin petición vigente la respuesta se descarta
 for i = #msgs, 2, -1 do msgs[i], msgs[i-1] = msgs[i-1], msgs[i] end -- cabecera al final no sirve: la ponemos primero
 table.sort(msgs, function(a, b) return (a:sub(1,1) == "H") and (b:sub(1,1) ~= "H") end)
 for _, m in ipairs(msgs) do ev(nil, "CHAT_MSG_ADDON", "Recetario", m, "WHISPER", "Alice-Realm") end
@@ -168,15 +169,48 @@ assert(sawNoOwn, "se registra que no llegaron datos")
 C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = id == 333 and "Peletería" or "Encantamiento", skillLevel = 300, maxSkillLevel = 375} end
 C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 0, professionName = "", skillLevel = 0, maxSkillLevel = 0} end
 ORIG_SET = function() LINKED = true end
+recs[1] = 1001  -- lista distinta de la del enlace anterior (el mock devolvía siempre la misma)
 click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Peletería]", "LeftButton")
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 LINKED = false -- el juego vuelve a la propia justo después
 drain()
+recs[1] = 1
 local pel = RecetarioDB.cache["Alice|peletería"]
 assert(pel and pel.id == 333 and pel.name == "Peletería" and pel.cur == 300 and #pel.recipes == 40, "profesión del enlace por skillLine")
 local sawShow = false
 for _, m in ipairs(RecetarioDB.diag) do if m:find("MUESTRA: jugador=Alice") and m:find("Peletería") then sawShow = true end end
 assert(sawShow, "el registro dice qué se muestra y de qué GUID")
+-- (v0.5.4) secuencia peletería -> encantamiento de otro jugador (el juego aún tiene la lista vieja) -> propia
+local realRecs, gameRecs = C_TradeSkillUI.GetAllRecipeIDs, nil
+local rec2 = {}
+for i = 41, 60 do rec2[#rec2 + 1] = i end
+C_TradeSkillUI.GetAllRecipeIDs = function() return gameRecs or realRecs() end
+local shownN, shownName = nil, nil
+local oldShow = ns.ShowData
+ns.ShowData = function(t, d) shownN, shownName = #d.recipes, d.name; return oldShow(t, d) end
+LINKED = true; ORIG_SET = function() LINKED = true end
+gameRecs = nil
+click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Peletería]", "LeftButton")
+ev(nil, "TRADE_SKILL_LIST_UPDATE"); drain()
+assert(shownName == "Peletería" and shownN == 40, "1: peletería")
+shownN, shownName = nil, nil
+click(ChatFrame1, "trade:Player-1-CCC:171:334", "[Encantamiento]", "LeftButton")
+ev(nil, "TRADE_SKILL_LIST_UPDATE")            -- el juego aún tiene la lista de peletería
+assert(shownN == nil, "2: no se muestran recetas del enlace anterior")
+gameRecs = rec2
+ev(nil, "TRADE_SKILL_DATA_SOURCE_CHANGED"); drain()
+assert(shownName == "Encantamiento" and shownN == 20, "2: encantamiento con SUS recetas: " .. tostring(shownN))
+-- clic nuevo mientras el anterior esperaba: el temporizador viejo no muestra nada
+shownN, shownName = nil, nil
+gameRecs = nil
+click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Peletería]", "LeftButton")
+click(ChatFrame1, "trade:Player-1-CCC:171:334", "[Encantamiento]", "LeftButton")
+gameRecs = rec2
+ev(nil, "TRADE_SKILL_LIST_UPDATE"); drain()
+assert(shownName == "Encantamiento" and shownN == 20, "3: gana el último clic")
+ns.ShowData = oldShow
+C_TradeSkillUI.GetAllRecipeIDs = realRecs
+LINKED = false; ORIG_SET = nil
 -- guardado propio con id 0 / sin nombre: se descarta; con skillLine real se guarda por separado
 ORIG_SET = nil; LINKED = false
 RecetarioDB.chars[CURRENT] = nil
