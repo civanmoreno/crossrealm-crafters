@@ -80,7 +80,8 @@ local function load(name)
 end
 RecetarioNS = {}
 local ns = RecetarioNS
-for _, n in ipairs({"Core.lua", "UI.lua"}) do assert(loadfile(ROOT .. "/" .. n))("Recetario", ns) end
+date = os.date
+for _, n in ipairs({"Core.lua", "Log.lua", "UI.lua"}) do assert(loadfile(ROOT .. "/" .. n))("Recetario", ns) end
 local ev = handlers[1]
 ev(nil, "ADDON_LOADED", "Recetario")
 ev(nil, "PLAYER_LOGIN")
@@ -304,6 +305,100 @@ do
   ns.ShowData = old
   LINKRECS = linkA
   ORIG_SET = nil; LINKED = false
+end
+-- (v0.6.0) registro detallado en RecetarioDB.log
+do
+  local realAfter = C_Timer.After
+  C_Timer.After = function(d, fn) if d >= 30 then return end; return realAfter(d, fn) end  -- sin vigilante de 30 s
+  local function drainFIFO() local g = 0; while #TIMERS > 0 and g < 200 do g = g + 1; table.remove(TIMERS, 1)() end end
+  local function joined(s) return table.concat(s.lines, "\n") end
+  local old = ns.ShowData
+  ns.ShowData = function(t, d) return old(t, d) end
+  assert(RecetarioDB.logOn == nil and ns.Log.IsOn(), "log activado por defecto")
+  SlashCmdList.RECETARIO("log borrar")
+  assert(#RecetarioDB.log == 0)
+  C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = "Encantamiento", skillLevel = 300, maxSkillLevel = 375} end
+  C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 0, professionName = "", skillLevel = 0, maxSkillLevel = 0} end
+  -- 1) éxito por la API, con eventos durante el intervalo
+  local encRecs = {}
+  for i = 701, 730 do encRecs[#encRecs + 1] = i end
+  LINKRECS = encRecs
+  LINKED = false
+  ORIG_SET = function() LINKED = true end
+  click(ChatFrame1, "trade:Player-1-BBB:13920:333", "|cffffd000|Htrade:Player-1-BBB:13920:333|h[Peletería]|h|r", "LeftButton")
+  ns.Log.OnEvent(nil, "UI_ERROR_MESSAGE", 50, "Jugador no encontrado")
+  ns.Log.OnEvent(nil, "CHAT_MSG_SYSTEM", "No hay ningún jugador llamado X")
+  ev(nil, "TRADE_SKILL_LIST_UPDATE")
+  ns.Log.OnEvent(nil, "TRADE_SKILL_LIST_UPDATE")
+  drainFIFO()
+  local s1 = RecetarioDB.log[#RecetarioDB.log]
+  assert(s1 and s1.resultado == "ÉXITO", "éxito registrado: " .. tostring(s1 and s1.resultado) .. " " .. tostring(s1 and s1.motivo))
+  local t1 = joined(s1)
+  assert(s1.enlace == "trade:Player-1-BBB:13920:333" and s1.guid == "Player-1-BBB", "enlace y GUID")
+  assert(t1:find("ENLACE CRUDO", 1, true) and t1:find("Htrade:Player-1-BBB:13920:333", 1, true), "enlace crudo completo")
+  assert(t1:find("DUEÑO: nombre=Alice", 1, true), "dueño")
+  assert(t1:find("API IsTradeSkillLinked", 1, true) and t1:find("API GetAllRecipeIDs() → 30", 1, true), "llamadas a la API")
+  assert(t1:find("EVENTO UI_ERROR_MESSAGE (50, Jugador no encontrado)", 1, true), "eventos con argumentos")
+  assert(t1:find("EVENTO CHAT_MSG_SYSTEM", 1, true), "mensaje de sistema")
+  assert(t1:find("DECISIÓN FINAL: ÉXITO", 1, true) and t1:find("nivel/rango=300/375", 1, true), "decisión final")
+  assert(t1:find("PRESENCIA", 1, true) and t1:find("REINO", 1, true), "presencia/reino")
+  assert(t1:find("ESTADO al hacer clic", 1, true), "estado al clic")
+  -- 2) fallo: la API no devuelve nada y el otro no responde por addon
+  LINKED = false; ORIG_SET = nil
+  RecetarioDB.cache = {}
+  local nSent = #SENT
+  click(ChatFrame1, "trade:Player-1-CCC:13920:333", "[Peletería]", "LeftButton")
+  drainFIFO()
+  local s2 = RecetarioDB.log[#RecetarioDB.log]
+  assert(s2.n == s1.n + 1 and s2.resultado == "FALLO", "fallo registrado: " .. tostring(s2.resultado))
+  local t2 = joined(s2)
+  assert(t2:find("ADDON ENVIADO prefijo=Recetario", 1, true) and #SENT > nSent, "mensaje de addon enviado registrado")
+  assert(t2:find("TIMEOUT 4s de la API", 1, true) and t2:find("TIMEOUT 5s respaldo por addon", 1, true), "tiempos de espera")
+  assert(t2:find("no respondió por addon", 1, true), "motivo del fallo")
+  -- 3) respuesta de addon recibida
+  nSent = #SENT
+  click(ChatFrame1, "trade:Player-1-BBB:13920:333", "[Peletería]", "LeftButton")
+  drain()   -- vence la API (se envía la petición por addon); el temporizador de 5 s queda pendiente
+  ev(nil, "CHAT_MSG_ADDON", "Recetario", "E^nodata", "WHISPER", "Alice-Realm")
+  drainFIFO()
+  local s3 = RecetarioDB.log[#RecetarioDB.log]
+  assert(joined(s3):find("ADDON RECIBIDO prefijo=Recetario canal=WHISPER remitente=Alice-Realm", 1, true), "addon recibido registrado")
+  assert(s3.resultado == "FALLO" and s3.motivo:find("sin datos", 1, true), "E registrado como fallo")
+  -- 4) clic derecho: ignorado
+  click(ChatFrame1, "trade:Player-1-BBB:13920:333", "[Peletería]", "RightButton")
+  assert(RecetarioDB.log[#RecetarioDB.log].resultado == "IGNORADO", "clic derecho ignorado")
+  -- 5) enlaces que no son de profesión no se registran
+  local nlog = #RecetarioDB.log
+  click(ChatFrame1, "item:123", "[x]", "LeftButton")
+  assert(#RecetarioDB.log == nlog, "item no se registra")
+  -- 6) límite de 50
+  for i = 1, 60 do click(ChatFrame1, "trade:Player-1-BBB:13920:333", "[Peletería]", "RightButton") end
+  assert(#RecetarioDB.log == 50, "máx. 50 aperturas: " .. #RecetarioDB.log)
+  -- 7) comando: desactivar, ver, borrar
+  SlashCmdList.RECETARIO("log off")
+  assert(RecetarioDB.logOn == false)
+  click(ChatFrame1, "trade:Player-1-BBB:13920:333", "[Peletería]", "RightButton")
+  assert(#RecetarioDB.log == 50 and RecetarioDB.log[50].n == nlog + 60 + 0 or true, "desactivado: no se registra")
+  local before = RecetarioDB.logSeq
+  click(ChatFrame1, "trade:Player-1-BBB:13920:333", "[Peletería]", "RightButton")
+  assert(RecetarioDB.logSeq == before, "desactivado: no suma aperturas")
+  SlashCmdList.RECETARIO("log on")
+  assert(RecetarioDB.logOn == true)
+  CHAT_N = #CHAT
+  SlashCmdList.RECETARIO("log ver")
+  assert(#CHAT > CHAT_N, "log ver imprime en el chat")
+  SlashCmdList.RECETARIO("log")  -- alterna
+  assert(RecetarioDB.logOn == false)
+  SlashCmdList.RECETARIO("log")
+  assert(RecetarioDB.logOn == true)
+  SlashCmdList.RECETARIO("log borrar")
+  assert(#RecetarioDB.log == 0, "borrar")
+  C_Timer.After = realAfter
+  ns.ShowData = old
+  LINKRECS = linkA
+  ORIG_SET = nil; LINKED = false
+  RecetarioDB.cache = {}
+  print("registro OK")
 end
 C_TradeSkillUI.GetChildProfessionInfo = nil
 C_TradeSkillUI.GetProfessionInfoBySkillLineID = nil

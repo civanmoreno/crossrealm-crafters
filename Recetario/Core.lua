@@ -19,7 +19,7 @@ local L = es and {
     NO_DATA = "Recetario: %s aún no ha abierto su profesión con el addon. No hay más vías para ver sus recetas.",
     NO_OWN = "Recetario: abre una de tus profesiones para guardar tus recetas.",
     SAVED = "Recetario: guardadas %d recetas de %s.",
-    HELP = "Recetario: /rec (mis recetas) · /rec ver Nombre · /rec diag (diagnóstico)",
+    HELP = "Recetario: /rec (mis recetas) · /rec ver Nombre · /rec log (registro de enlaces) · /rec diag (diagnóstico)",
 } or {
     LOADING = "Recetario: receiving recipes from %s… (%d/%d)",
     LOADED = "Recetario: received %d recipes from %s.",
@@ -34,7 +34,15 @@ local L = es and {
 }
 ns.L = L
 
-local function say(msg) DEFAULT_CHAT_FRAME:AddMessage("|cffffff00" .. msg .. "|r") end
+-- registro detallado (Log.lua, se carga después: se busca en tiempo de ejecución)
+local function LG(text) local l = ns.Log; if l then l.Add(text) end end
+local function LGEND(result, why) local l = ns.Log; if l then l.End(result, why) end end
+local function sf(v) local l = ns.Log; return l and l.safe(v) or tostring(v) end
+
+local function say(msg)
+    LG("AVISO EN CHAT: " .. msg)
+    DEFAULT_CHAT_FRAME:AddMessage("|cffffff00" .. msg .. "|r")
+end
 ns.Say = say
 
 local db
@@ -61,6 +69,8 @@ local function resolveProfession(expectSkillLine, hint)
     local T = C_TradeSkillUI
     local base = pc(T.GetBaseProfessionInfo) or {}
     local child = pc(T.GetChildProfessionInfo) or {}
+    LG(("API GetBaseProfessionInfo() → id=%s nombre=%s nivel=%s/%s"):format(sf(base.professionID), sf(base.professionName), sf(base.skillLevel), sf(base.maxSkillLevel)))
+    LG(("API GetChildProfessionInfo() → id=%s nombre=%s nivel=%s/%s"):format(sf(child.professionID), sf(child.professionName), sf(child.skillLevel), sf(child.maxSkillLevel)))
     local sl = tonumber(expectSkillLine)
     if not sl or sl <= 0 then
         sl = (child.professionID and child.professionID > 0 and child.professionID)
@@ -69,6 +79,7 @@ local function resolveProfession(expectSkillLine, hint)
         if not sl or sl <= 0 then sl = nil end
     end
     local info = sl and pc(T.GetProfessionInfoBySkillLineID, sl) or {}
+    LG(("API GetProfessionInfoBySkillLineID(%s) → nombre=%s nivel=%s/%s padre=%s"):format(sf(sl), sf(info.professionName), sf(info.skillLevel), sf(info.maxSkillLevel), sf(info.parentProfessionName)))
     local function nonempty(s) return type(s) == "string" and s ~= "" and s or nil end
     local name = (sl and nonempty(info.professionName)) or nonempty(child.professionName) or nonempty(base.professionName)
         or (sl and nonempty(pc(T.GetTradeSkillDisplayName, sl))) or nonempty(hint)
@@ -95,6 +106,7 @@ function ns.ReadProfession(linked, opts)
     local T = C_TradeSkillUI
     if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo) then return nil, false, "sin API" end
     local isLinked = T.IsTradeSkillLinked and T.IsTradeSkillLinked() and true or false
+    LG(("API IsTradeSkillLinked() → %s (se esperaba enlace=%s)"):format(sf(isLinked), sf(linked)))
     if linked and not isLinked then return nil, isLinked, "no es un enlace (datos propios: se ignoran)" end
     if isLinked and not linked then return nil, isLinked, "es un enlace" end
     if not linked and T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return nil, isLinked, "gremio" end
@@ -102,9 +114,11 @@ function ns.ReadProfession(linked, opts)
     if not sl then return nil, isLinked, name end
 
     local ids = T.GetAllRecipeIDs() or {}
+    LG(("API GetAllRecipeIDs() → %d IDs (primero=%s último=%s)"):format(#ids, sf(ids[1]), sf(ids[#ids])))
     -- enlace: las recetas deben pertenecer a la profesión pedida (si el juego aún tiene la del enlace anterior, se rechazan)
     if linked and opts.skillLine and #ids > 0 and T.GetTradeSkillLineForRecipe then
         local rsl = pc(T.GetTradeSkillLineForRecipe, ids[1])
+        LG(("API GetTradeSkillLineForRecipe(%s) → %s (esperado %s)"):format(sf(ids[1]), sf(rsl), sf(opts.skillLine)))
         if rsl and rsl > 0 and rsl ~= opts.skillLine then
             local a, b = pc(T.GetProfessionInfoBySkillLineID, rsl), pc(T.GetProfessionInfoBySkillLineID, opts.skillLine)
             local same = a and b and (a.parentProfessionID == opts.skillLine or a.professionID == b.professionID
@@ -147,6 +161,8 @@ function ns.ReadProfession(linked, opts)
             }
         end
     end
+    LG(("API GetRecipeInfo/GetRecipeSchematic: %d de %d recetas aprendidas, %d categorías, profesión=%s (%s) nivel/rango=%s/%s firma=%s"):format(
+        #recipes, #ids, #cats, sf(name), sf(sl), sf(cur), sf(max), sf(ns.lastSig)))
     if #recipes == 0 then return nil, isLinked, "0 recetas aprendidas (de " .. #ids .. ")" end
     table.sort(recipes, function(a, b)
         if a.cat ~= b.cat then return a.cat < b.cat end
@@ -247,7 +263,10 @@ end
 local queue, ticker = {}, nil
 local function send(text, target)
     local fn = C_ChatInfo and C_ChatInfo.SendAddonMessage or SendAddonMessage
-    return fn(ns.PREFIX, text, "WHISPER", target)
+    local r = fn(ns.PREFIX, text, "WHISPER", target)
+    LG(("ADDON ENVIADO prefijo=%s canal=WHISPER destino=%s largo=%d inicio=%s → resultado=%s"):format(
+        ns.PREFIX, sf(target), #text, sf(text:sub(1, 60)), sf(r)))
+    return r
 end
 
 local function pump()
@@ -321,8 +340,15 @@ function ns.Request(target, hint, fallback)
     reqSeq = reqSeq + 1
     local entry = { t = GetTime(), got = false, fallback = (not cached) and fallback or nil, seq = reqSeq }
     pending[key] = entry
-    local ok = pcall(send, "Q^" .. (hint or ""), target)
+    LG(("RESPALDO POR ADDON: petición Q a %s (hint=%s, caché previa=%s, espera %ds)"):format(sf(target), sf(hint), sf(cached ~= nil), REPLY_TIMEOUT))
+    local ok, serr = pcall(send, "Q^" .. (hint or ""), target)
+    LG(("RESPALDO POR ADDON: SendAddonMessage pcall ok=%s %s"):format(sf(ok), ok and "" or sf(serr)))
     C_Timer.After(REPLY_TIMEOUT, function()
+        LG(("TIMEOUT %ds respaldo por addon: respondió=%s, petición vigente=%s"):format(REPLY_TIMEOUT, sf(entry.got), sf(pending[key] == entry)))
+        if pending[key] == entry and not entry.got and entry.seq == reqSeq then
+            LGEND(cached and "ÉXITO" or "FALLO", cached and "se mostró la caché antigua; el servidor y el addon del otro no respondieron"
+                or "la API no devolvió datos y el otro jugador no respondió por addon (sin Recetario, desconectado o fuera de alcance)")
+        end
         if pending[key] == entry and not entry.got then
             pending[key] = nil
             if not cached then
@@ -345,10 +371,15 @@ local function finish(sender, s)
     sessions[sender] = nil
     local p = pending[key]
     pending[key] = nil
+    LG(("ADDON: recibido todo de %s: %d trozos, %d recetas, profesión=%s nivel=%s/%s"):format(sf(sender), s.n, #data.recipes, sf(data.name), sf(data.cur), sf(data.max)))
     -- respuesta de una petición ya sustituida por otro enlace: se guarda en caché pero no se muestra
-    if not p or p.seq ~= reqSeq then return end
+    if not p or p.seq ~= reqSeq then
+        LG("ADDON: respuesta descartada (no corresponde a la petición actual)")
+        return
+    end
     say(L.LOADED:format(#data.recipes, shortName(sender)))
     ns.ShowData(sender, data)
+    LGEND("ÉXITO", ("recetas recibidas por mensajes de addon: %d (el otro jugador SÍ tiene Recetario)"):format(#data.recipes))
 end
 
 local function onMessage(text, sender)
@@ -358,6 +389,9 @@ local function onMessage(text, sender)
     elseif kind == "E" then
         local p = pending[shortName(sender)]
         if p then p.got = true end
+        if p and p.seq == reqSeq then
+            LGEND("FALLO", "el otro jugador tiene Recetario pero respondió «sin datos» (no ha guardado esa profesión) y la API tampoco devolvió nada")
+        end
         pending[shortName(sender)] = nil
         say(L.NO_DATA:format(shortName(sender)))
         if p and p.fallback then p.fallback() end
@@ -367,6 +401,7 @@ local function onMessage(text, sender)
         if not n or n < 1 or n > 2000 then return end
         local p = pending[shortName(sender)]
         if p then p.got = true end
+        LG(("ADDON: cabecera H de %s: %d trozos, profesión=%s, recetas=%s"):format(sf(sender), n, sf(f[5]), sf(f[10])))
         sessions[sender] = {
             sid = f[2], n = n, parts = {}, count = 0, t = GetTime(),
             hdr = { id = tonumber(f[4]), name = f[5] or "?", cur = tonumber(f[6]) or 0, max = tonumber(f[7]) or 0,
@@ -437,7 +472,10 @@ local function dlog(msg, quiet)
 end
 local function dsay(msg) dlog(msg, false) end
 -- registro silencioso (solo SavedVariables), siempre activo: qué se captura y qué se muestra
-ns.dlog = function(msg) dlog("[reg] " .. tostring(msg), true) end
+ns.dlog = function(msg)
+    dlog("[reg] " .. tostring(msg), true)
+    LG("reg: " .. tostring(msg))
+end
 
 --------------------------------------------------------------------------
 -- Vía 1 (sin addon en el otro jugador): pedir los datos al juego por C_TradeSkillUI
@@ -476,8 +514,10 @@ end
 -- aún tiene la profesión propia (o nada), no se muestra nada y se sigue esperando.
 local function finishApi(try, reason)
     if try.done then return end
+    LG(("LECTURA DE LA API (motivo: %s) para %s skillLine=%s"):format(sf(reason), sf(try.target), sf(try.skillLine)))
     local ok, prof, isLinked, why = pcall(ns.ReadProfession, true, { skillLine = try.skillLine, hint = try.hint })
     if not ok then why = prof; prof = nil end
+    LG(("LECTURA DE LA API → ok=%s linked=%s recetas=%s rechazo=%s"):format(sf(ok), sf(isLinked), prof and #prof.recipes or "nil", sf(why)))
     ns.dlog(("lectura de enlace (%s): jugador=%s GUID=%s skillLine=%s linked=%s recetas=%s prof=%s%s"):format(
         tostring(reason), tostring(try.target), tostring(try.guid), tostring(try.skillLine), tostring(isLinked),
         prof and tostring(#prof.recipes) or "nil", prof and esc(prof.name) or "nil", why and (" motivo=" .. tostring(why)) or ""))
@@ -511,6 +551,8 @@ local function finishApi(try, reason)
         db.cache[key .. "|" .. prof.name:lower()] = data
         say(L.API_OK:format(#data.recipes, key))
         ns.ShowData(try.target, data)
+        LGEND("ÉXITO", ("la API del juego devolvió %d recetas de %s (%s) nivel/rango=%s/%s, lectura por «%s», %.2fs tras el clic"):format(
+            #data.recipes, sf(prof.name), sf(try.target), sf(prof.cur), sf(prof.max), sf(reason), GetTime() - try.t))
         return true
     end
     return false
@@ -543,18 +585,32 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
     end
     apiTry = try
     ns.dlog(("clic en enlace: jugador=%s GUID=%s skillLine=%s profesión=%s"):format(tostring(target), tostring(guid), tostring(skillLine), tostring(hint)))
+    local nstale = 0
+    for sig, why in pairs(try.stale) do nstale = nstale + 1; LG(("firma de lista que NO vale: %s = %s"):format(sf(sig), sf(why))) end
+    LG(("VÍA 1 (API del juego): se pide el enlace al juego con la ventana nativa oculta; espera máx. %ds; %d firmas excluidas"):format(API_TIMEOUT, nstale))
     say(L.API_ASK:format(shortName(target)))
     hideNative()
     -- se deja que el juego procese el enlace (así pide los datos al servidor) con la ventana oculta
-    if orig then pcall(orig, self, link, text, "LeftButton") end
+    if orig then
+        local okc, errc = pcall(orig, self, link, text, "LeftButton")
+        LG(("manejador original OnHyperlinkClick llamado → ok=%s %s"):format(sf(okc), okc and "" or ("error=" .. sf(errc))))
+    end
     C_Timer.After(API_TIMEOUT, function()
-        if try.done then return end
+        if try.done then
+            LG("TIMEOUT " .. API_TIMEOUT .. "s de la API: el intento ya estaba terminado")
+            return
+        end
+        LG("TIMEOUT " .. API_TIMEOUT .. "s de la API: no se decidió antes; última lectura")
         if finishApi(try, "timeout") then return end
         try.done = true
         if apiTry == try then apiTry = nil end
         closeNative()
         ns.dlog("sin datos del enlace de " .. tostring(target) .. ": no se muestra nada propio")
-        if try.seq ~= reqSeq then return end
+        LG("VÍA 1 FALLÓ: el servidor/juego no devolvió una lista válida del enlace; se prueba la vía 2 (mensajes de addon)")
+        if try.seq ~= reqSeq then
+            LGEND("FALLO", "la API no devolvió datos y había un clic más reciente")
+            return
+        end
         -- sin aviso aquí: ns.Request prueba el respaldo por addon y, solo si tampoco responde, dice un único mensaje
         ns.Request(target, hint, nil)
     end)
@@ -564,6 +620,7 @@ end
 function ns.OnApiEvent(event)
     local try = apiTry
     if not try or try.done then return end
+    LG("Recetario atiende el evento " .. event .. " del intento en curso")
     if event == "TRADE_SKILL_LIST_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
         local got = finishApi(try, "evento " .. event)
         if event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then try.changed = true end
@@ -677,13 +734,26 @@ end
 -- true si el clic queda atendido por Recetario (no se llama al original)
 local function handleTradeLink(link, text, button, orig, self)
     if type(link) ~= "string" or not link:find("^trade:") then return false end
-    local target, hint, guid, skillLine = parseTradeLink(link, text)
+    if ns.Log then ns.Log.Begin(link, text, button) end
+    local target, hint, guid, skillLine, spellID = parseTradeLink(link, text)
+    if ns.Log then ns.Log.Player(guid, target, hint, skillLine, spellID) end
     if diag.on then ns.DiagLink(link, text, button, skillLine) end -- solo registra; sigue el flujo normal
-    if button ~= "LeftButton" or (IsModifiedClick and IsModifiedClick()) then return false end
-    if not target then return false end
+    if button ~= "LeftButton" or (IsModifiedClick and IsModifiedClick()) then
+        LGEND("IGNORADO", "clic con botón " .. sf(button) .. " o con tecla modificadora: se deja al juego")
+        return false
+    end
+    if not target then
+        LGEND("FALLO", "el cliente no conoce el GUID del enlace (GetPlayerInfoByGUID sin nombre): se deja pasar al juego")
+        return false
+    end
     if shortName(target) == UnitName("player") then
         local me = db and db.chars[myKey()]
-        if pickProfession(me, hint, skillLine, true) then ns.ShowOwn(hint, skillLine); return true end
+        if pickProfession(me, hint, skillLine, true) then
+            ns.ShowOwn(hint, skillLine)
+            LGEND("ÉXITO", "enlace propio: mostrado desde las recetas guardadas")
+            return true
+        end
+        LGEND("IGNORADO", "enlace propio sin datos guardados de esa profesión: comportamiento normal del juego")
         return false -- sin datos propios de esa profesión: comportamiento normal del juego
     end
     startApi(link, text, target, hint, guid, skillLine, orig, self)
@@ -696,7 +766,11 @@ local function wrapChatFrame(cf)
     cf.recetarioWrapped = true
     cf:SetScript("OnHyperlinkClick", function(self, link, text, button, ...)
         local ok, handled = pcall(handleTradeLink, link, text, button, orig, self)
-        if not ok then geterrorhandler()(handled) end
+        if not ok then
+            LG("ERROR LUA en el manejador del clic: " .. sf(handled))
+            LGEND("FALLO", "error Lua en Recetario: " .. sf(handled))
+            geterrorhandler()(handled)
+        end
         if ok and handled then return end
         return orig(self, link, text, button, ...)
     end)
@@ -758,6 +832,10 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
             ns.QueueScrape()
         end
     elseif event == "CHAT_MSG_ADDON" then
+        if a1 == ns.PREFIX then
+            LG(("ADDON RECIBIDO prefijo=%s canal=%s remitente=%s largo=%d inicio=%s"):format(
+                sf(a1), sf(a3), sf(a4), type(a2) == "string" and #a2 or 0, sf(type(a2) == "string" and a2:sub(1, 60) or a2)))
+        end
         if a1 == ns.PREFIX and a3 == "WHISPER" and a2 then
             xpcall(function() onMessage(a2, a4) end, geterrorhandler())
         end
@@ -779,6 +857,8 @@ SlashCmdList.RECETARIO = function(msg)
         else
             diagToggle()
         end
+    elseif cmd == "log" or cmd == "registro" then
+        if ns.Log then ns.Log.Command(rest) end
     elseif (cmd == "ver" or cmd == "view") and rest ~= "" then
         ns.Request(rest)
     else
