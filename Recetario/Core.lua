@@ -109,6 +109,72 @@ function ns.RankFromSpell(spellID)
     if r then return RANKS[r][1], RANKS[r][2] end
 end
 
+-- Nivel PROPIO en la profesión skillLine/nombre (GetProfessionInfo y lo guardado), para detectar si la API
+-- devuelve en realidad nuestros datos. Devuelve lista de "cur/max".
+local function ownLevels(sl, name)
+    local out = {}
+    if GetProfessions and GetProfessionInfo then
+        local ok, list = pcall(function() return { GetProfessions() } end)
+        if ok then
+            for _, idx in pairs(list) do
+                local ok2, n, _, rank, maxr, _, _, line = pcall(GetProfessionInfo, idx)
+                if ok2 and n and (line == sl or (name and n == name)) then out[(rank or 0) .. "/" .. (maxr or 0)] = "GetProfessionInfo" end
+            end
+        end
+    end
+    local me = db and db.chars and db.chars[myKey()]
+    if me and me.profs then
+        for _, p in pairs(me.profs) do
+            if p.id == sl or (name and p.name == name) then out[(p.cur or 0) .. "/" .. (p.max or 0)] = "guardada" end
+        end
+    end
+    return out
+end
+
+-- Nivel real de la profesión del enlace según el servidor. Se prueban todas las APIs (y se registran con su
+-- valor); se acepta la primera con cur>0 y max>0 cuyo valor NO coincida con el propio en esa profesión.
+-- Devuelve cur, max, fuente (o nil, motivo). Sin dato fiable: nil (no se muestra nivel).
+function ns.LinkedLevel(sl, name)
+    local T = C_TradeSkillUI or {}
+    local cands = {}
+    local function add(src, cur, max)
+        LG(("NIVEL API %s → %s/%s"):format(src, sf(cur), sf(max)))
+        ns.dlog(("nivel API %s → %s/%s"):format(src, tostring(cur), tostring(max)))
+        cands[#cands + 1] = { src = src, cur = tonumber(cur), max = tonumber(max) }
+    end
+    local function tbl(src, fn, ...)
+        if type(fn) ~= "function" then LG("NIVEL API " .. src .. " → no existe"); return end
+        local ok, r = pcall(fn, ...)
+        if not ok then LG("NIVEL API " .. src .. " → error " .. sf(r)); return end
+        if type(r) == "table" then add(src, r.skillLevel, r.maxSkillLevel) else LG("NIVEL API " .. src .. " → " .. sf(r)) end
+    end
+    if sl then tbl("GetProfessionInfoBySkillLineID(" .. sl .. ")", T.GetProfessionInfoBySkillLineID, sl) end
+    tbl("GetChildProfessionInfo()", T.GetChildProfessionInfo)
+    tbl("GetBaseProfessionInfo()", T.GetBaseProfessionInfo)
+    for _, nm in ipairs({ "GetTradeSkillLine", "GetTradeSkillLineInfo" }) do
+        local fn = T[nm] or _G[nm]
+        if type(fn) == "function" then
+            local ok, a, b, c = pcall(fn)
+            LG(("NIVEL API %s() → %s, %s, %s"):format(nm, sf(a), sf(b), sf(c)))
+            if ok and type(b) == "number" and type(c) == "number" then add(nm .. "()", b, c) end
+        else
+            LG("NIVEL API " .. nm .. " → no existe")
+        end
+    end
+    local own = ownLevels(sl, name)
+    for k, v in pairs(own) do LG(("NIVEL propio (%s) = %s"):format(v, k)) end
+    for _, c in ipairs(cands) do
+        if c.cur and c.max and c.cur > 0 and c.max > 0 then
+            if own[c.cur .. "/" .. c.max] then
+                LG(("NIVEL descartado %s: %d/%d coincide con el nivel PROPIO"):format(c.src, c.cur, c.max))
+            else
+                return c.cur, c.max, c.src
+            end
+        end
+    end
+    return nil, "ninguna API dio un nivel distinto del propio"
+end
+
 -- Firma de una lista de recetas (cantidad + hash de todos los IDs): sirve para saber si el juego
 -- sigue devolviendo la lista de antes (propia o de otro enlace) en vez de la del enlace nuevo.
 function ns.ListSig(ids)
@@ -557,6 +623,8 @@ local function finishApi(try, reason)
         try.done = true
         lastLink = { guid = try.guid, skillLine = try.skillLine, sig = prof.sig, t = GetTime() }
         if apiTry == try then apiTry = nil end
+        -- el nivel se lee ANTES de cerrar la ventana nativa (con el enlace aún activo)
+        local curv, maxv, lsrc = ns.LinkedLevel(try.skillLine, prof.name)
         closeNative()
         local key = shortName(try.target)
         local class
@@ -564,11 +632,10 @@ local function finishApi(try, reason)
             local _, _, eng = GetPlayerInfoByGUID(try.guid)
             class = eng
         end
-        -- GetBaseProfessionInfo & co. devuelven el nivel de la profesión PROPIA, no el del otro jugador:
-        -- el rango se deduce del spellID del enlace y el nivel actual es desconocido.
-        local rankName, rankMax = ns.RankFromSpell(try.spellID)
-        local curv, maxv = prof.cur, prof.max
-        if rankName then curv, maxv = nil, rankMax else curv, maxv = nil, nil end
+        -- Nivel: solo lo que devuelve el servidor para este enlace (se descarta si coincide con el propio).
+        -- Nada de deducirlo del spellID: si no hay dato fiable, no se muestra nivel.
+        if not curv then maxv = nil end
+        local rankName
         local data = {
             id = prof.id, name = prof.name, cur = curv, max = maxv, rankName = rankName, level = 0, class = class or "",
             cats = prof.cats, recipes = prof.recipes, time = time(), owner = key,
@@ -577,8 +644,8 @@ local function finishApi(try, reason)
         db.cache[key .. "|" .. prof.name:lower()] = data
         say(L.API_OK:format(#data.recipes, key))
         ns.ShowData(try.target, data)
-        LGEND("ÉXITO", ("la API del juego devolvió %d recetas de %s (%s) nivel/rango=%s/%s, lectura por «%s», %.2fs tras el clic"):format(
-            #data.recipes, sf(prof.name), sf(try.target), sf(rankName or "?"), sf(maxv), sf(reason), GetTime() - try.t))
+        LGEND("ÉXITO", ("la API del juego devolvió %d recetas de %s (%s) nivel=%s/%s (fuente %s), lectura por «%s», %.2fs tras el clic"):format(
+            #data.recipes, sf(prof.name), sf(try.target), sf(curv or "sin dato"), sf(maxv or "-"), sf(lsrc or "ninguna"), sf(reason), GetTime() - try.t))
         return true
     end
     return false

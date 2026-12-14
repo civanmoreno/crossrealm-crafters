@@ -187,10 +187,14 @@ LINKED = false -- el juego vuelve a la propia justo después
 drain()
 LINKRECS = linkA
 local pel = RecetarioDB.cache["Alice|peletería"]
-assert(pel and pel.id == 333 and pel.name == "Peletería" and pel.cur == nil and pel.max == nil and #pel.recipes == 40, "profesión del enlace por skillLine; sin inventar nivel propio")
-assert(ns.RankFromSpell(3538) == "Expert" and select(2, ns.RankFromSpell(3538)) == 225, "rango Expert")
-assert(select(2, ns.RankFromSpell(9785)) == 300 and select(2, ns.RankFromSpell(3811)) == 225 and select(2, ns.RankFromSpell(12180)) == 300, "rangos por spellID")
-assert(ns.RankFromSpell(171) == nil, "spellID desconocido: sin rango")
+assert(pel and pel.id == 333 and pel.name == "Peletería" and pel.cur == 300 and pel.max == 375 and #pel.recipes == 40, "nivel de la API del enlace (no propio)")
+-- si el valor coincide con el propio en esa profesión, no se muestra
+GetProfessions = function() return 1 end
+GetProfessionInfo = function() return "Peletería", nil, 300, 375, nil, nil, 333 end
+local lc = ns.LinkedLevel(333, "Peletería")
+assert(lc == nil, "nivel igual al propio: sin dato")
+GetProfessions, GetProfessionInfo = nil, nil
+assert(ns.LinkedLevel(333, "Peletería") == 300, "sin profesión propia: se acepta")
 local sawShow = false
 for _, m in ipairs(RecetarioDB.diag) do if m:find("MUESTRA: jugador=Alice") and m:find("Peletería") then sawShow = true end end
 assert(sawShow, "el registro dice qué se muestra y de qué GUID")
@@ -346,7 +350,7 @@ do
   assert(t1:find("API IsTradeSkillLinked", 1, true) and t1:find("API GetAllRecipeIDs() → 30", 1, true), "llamadas a la API")
   assert(t1:find("EVENTO UI_ERROR_MESSAGE (50, Jugador no encontrado)", 1, true), "eventos con argumentos")
   assert(t1:find("EVENTO CHAT_MSG_SYSTEM", 1, true), "mensaje de sistema")
-  assert(t1:find("DECISIÓN FINAL: ÉXITO", 1, true) and t1:find("nivel/rango=300/375", 1, true), "decisión final")
+  assert(t1:find("DECISIÓN FINAL: ÉXITO", 1, true) and t1:find("nivel=300/375", 1, true) and t1:find("NIVEL API GetChildProfessionInfo", 1, true), "decisión final")
   assert(t1:find("PRESENCIA", 1, true) and t1:find("REINO", 1, true), "presencia/reino")
   assert(t1:find("ESTADO al hacer clic", 1, true), "estado al clic")
   -- 2) fallo: la API no devuelve nada y el otro no responde por addon
