@@ -6,7 +6,14 @@ Addon de World of Warcraft (Interface 16001) para ver las recetas de profesión 
 No hay nada que configurar ni pulsar:
 1. Tus recetas se guardan solas (al iniciar sesión y al abrir cada profesión).
 2. Enlaza tu profesión como siempre (botón/enlace nativo de la ventana de profesión o Mayús+clic).
-3. Quien tenga el addon y haga clic en ese enlace normal ve tus recetas automáticamente en una ventana. Quien no lo tenga ve el enlace tal cual lo muestra el juego.
+3. Quien tenga el addon y haga clic en un enlace de profesión (propio o de otro jugador) ve solo la ventana de Recetario; la ventana de profesión del juego no se abre.
+4. Si el otro jugador no tiene el addon (o aún no tiene datos), el chat avisa y entonces se abre la ventana normal del juego como respaldo.
+
+Los clics con Mayús/Ctrl/Alt o con el botón derecho conservan el comportamiento normal del juego (p. ej. Mayús+clic para pegar el enlace).
+
+La ventana se mueve arrastrándola, se cierra con Escape o con «Cerrar», tiene buscador (recetas, categorías y reactivos), iconos reales, colores de dificultad y barra de habilidad.
+
+Técnica: el addon envuelve el script OnHyperlinkClick de las ventanas de chat; no toca ni oculta ningún marco de Blizzard, para evitar «acción bloqueada»/taint.
 
 Opcional (depuración): `/rec` abre tus recetas guardadas y `/rec ver Nombre` pide las de un jugador.
 

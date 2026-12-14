@@ -114,6 +114,29 @@ assert(DP and #DP > 40, "lista de la ventana: " .. tostring(DP and #DP))
 print("recetas:", #got.recipes, "filas visibles:", #DP)
 for _, m in ipairs(CHAT) do print(m) end
 
+-- interceptación de enlaces de profesión en el chat
+local scripts, origCalls = {}, {}
+ChatFrame1 = {GetScript = function(_, n) return scripts[n] end, SetScript = function(_, n, fn) scripts[n] = fn end}
+scripts.OnHyperlinkClick = function(_, link) origCalls[#origCalls+1] = link end
+function GetPlayerInfoByGUID(g) return nil, nil, nil, nil, nil, (g == "Player-1-AAA") and "Bob" or "Alice", "" end
+ev(nil, "PLAYER_LOGIN")
+local click = scripts.OnHyperlinkClick
+assert(click ~= nil and ChatFrame1.recetarioWrapped, "no se envolvió el chat")
+-- enlace de otro jugador con datos en caché: lo atiende Recetario, no el original
+click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
+assert(#origCalls == 0, "el original no debe abrirse con datos")
+-- enlace que no es de profesión: pasa al original
+click(ChatFrame1, "item:123", "[x]", "LeftButton")
+assert(origCalls[#origCalls] == "item:123", "enlaces normales intactos")
+-- jugador sin addon y sin caché: aviso y respaldo al original tras el tiempo de espera
+RecetarioDB.cache = {}
+local n0 = #origCalls
+click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
+assert(#origCalls == n0, "aún esperando respuesta")
+for i = #TIMERS, 1, -1 do local t = table.remove(TIMERS, i); t() end
+assert(#origCalls == n0 + 1 and origCalls[#origCalls]:find("^trade:"), "respaldo al juego")
+print("interceptación OK")
+
 -- mensaje de "sin datos" y comando
 ev(nil, "CHAT_MSG_ADDON", "Recetario", "E^nodata", "WHISPER", "Zed")
 SlashCmdList.RECETARIO("ayuda")

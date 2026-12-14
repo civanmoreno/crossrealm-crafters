@@ -12,16 +12,16 @@ local es = (GetLocale() or ""):sub(1, 2) == "es"
 local L = es and {
     LOADING = "Recetario: recibiendo recetas de %s… (%d/%d)",
     LOADED = "Recetario: recibidas %d recetas de %s.",
-    NO_ADDON = "Recetario: %s no responde (¿no tiene el addon?). Se muestra el enlace normal.",
-    NO_DATA = "Recetario: %s aún no ha abierto su profesión con el addon.",
+    NO_ADDON = "Recetario: %s no responde (¿no tiene el addon?). Se abre la ventana normal del juego.",
+    NO_DATA = "Recetario: %s aún no ha abierto su profesión con el addon. Se abre la ventana normal del juego.",
     NO_OWN = "Recetario: abre una de tus profesiones para guardar tus recetas.",
     SAVED = "Recetario: guardadas %d recetas de %s.",
     HELP = "Recetario: /rec (mis recetas) · /rec ver Nombre",
 } or {
     LOADING = "Recetario: receiving recipes from %s… (%d/%d)",
     LOADED = "Recetario: received %d recipes from %s.",
-    NO_ADDON = "Recetario: %s did not answer (no addon?). The normal link is shown.",
-    NO_DATA = "Recetario: %s has not opened their profession with the addon yet.",
+    NO_ADDON = "Recetario: %s did not answer (no addon?). Opening the default game window.",
+    NO_DATA = "Recetario: %s has not opened their profession with the addon yet. Opening the default game window.",
     NO_OWN = "Recetario: open one of your professions to save your recipes.",
     SAVED = "Recetario: saved %d recipes of %s.",
     HELP = "Recetario: /rec (my recipes) · /rec view Name",
@@ -223,7 +223,8 @@ local sessions = {}  -- [nombre] = { sid, n, parts, count, hdr }
 
 local function shortName(full) return (full or ""):match("^[^-]+") or full end
 
-function ns.Request(target, hint)
+-- fallback: función que abre el comportamiento normal del juego si no hay datos
+function ns.Request(target, hint, fallback)
     if not target or target == "" then return end
     if shortName(target) == UnitName("player") then
         ns.ShowOwn(hint); return
@@ -231,12 +232,17 @@ function ns.Request(target, hint)
     local key = shortName(target)
     local cached = db.cache[key]
     if cached then ns.ShowData(target, cached) end
-    pending[key] = { t = GetTime(), got = false }
+    local entry = { t = GetTime(), got = false, fallback = (not cached) and fallback or nil }
+    pending[key] = entry
     local ok = pcall(send, "Q^" .. (hint or ""), target)
     C_Timer.After(REPLY_TIMEOUT, function()
-        local p = pending[key]
-        if p and not p.got and not cached then say(L.NO_ADDON:format(key)) end
-        if p and not p.got then pending[key] = nil end
+        if pending[key] == entry and not entry.got then
+            pending[key] = nil
+            if not cached then
+                say(L.NO_ADDON:format(key))
+                if entry.fallback then entry.fallback() end
+            end
+        end
     end)
     return ok
 end
@@ -264,6 +270,7 @@ local function onMessage(text, sender)
         if p then p.got = true end
         pending[shortName(sender)] = nil
         say(L.NO_DATA:format(shortName(sender)))
+        if p and p.fallback then p.fallback() end
     elseif kind == "H" then
         local f = split(text, "^")
         local n = tonumber(f[3])
@@ -301,8 +308,11 @@ end
 --------------------------------------------------------------------------
 -- Clic en un enlace de profesión de otro jugador
 --------------------------------------------------------------------------
-local function onItemRef(link, text)
-    if type(link) ~= "string" or not link:find("^trade:") then return end
+-- Interceptación segura: en lugar de hooksecurefunc (que no puede cancelar nada) se
+-- envuelve el script OnHyperlinkClick de cada ventana de chat. Los enlaces que no son
+-- de profesión (o con Mayús/Ctrl/Alt, o clic derecho) pasan intactos al manejador original.
+-- Nunca se toca ProfessionsFrame ni se oculta ningún marco de Blizzard.
+local function parseTradeLink(link, text)
     local guid
     for part in link:gmatch("[^:]+") do
         if part:find("^Player%-") then guid = part; break end
@@ -312,7 +322,42 @@ local function onItemRef(link, text)
     if not name or name == "" then return end
     local target = (realm and realm ~= "") and (name .. "-" .. realm) or name
     local hint = type(text) == "string" and text:match("%[(.-)%]") or nil
-    ns.Request(target, hint)
+    return target, hint
+end
+
+-- true si el clic queda atendido por Recetario (no se llama al original)
+local function handleTradeLink(link, text, button, fallback)
+    if type(link) ~= "string" or not link:find("^trade:") then return false end
+    if button ~= "LeftButton" or (IsModifiedClick and IsModifiedClick()) then return false end
+    local target, hint = parseTradeLink(link, text)
+    if not target then return false end
+    if shortName(target) == UnitName("player") then
+        local me = db and db.chars[myKey()]
+        if pickProfession(me, hint) then ns.ShowOwn(hint); return true end
+        return false -- aún sin datos propios: comportamiento normal del juego
+    end
+    ns.Request(target, hint, fallback)
+    return true
+end
+
+local function wrapChatFrame(cf)
+    if not cf or cf.recetarioWrapped or not cf.GetScript then return end
+    local orig = cf:GetScript("OnHyperlinkClick")
+    if not orig then return end
+    cf.recetarioWrapped = true
+    cf:SetScript("OnHyperlinkClick", function(self, link, text, button, ...)
+        local ok, handled = pcall(handleTradeLink, link, text, button, function()
+            pcall(orig, self, link, text, button)
+        end)
+        if ok and handled then return end
+        return orig(self, link, text, button, ...)
+    end)
+end
+
+local function wrapAllChatFrames()
+    for i = 1, (NUM_CHAT_FRAMES or 10) + 10 do
+        wrapChatFrame(_G["ChatFrame" .. i])
+    end
 end
 
 --------------------------------------------------------------------------
@@ -338,12 +383,16 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
         local reg = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or RegisterAddonMessagePrefix
         reg(ns.PREFIX)
         C_Timer.After(6, ns.QueueScrape)
-        hooksecurefunc("SetItemRef", onItemRef)
+        wrapAllChatFrames()
+        if hooksecurefunc and FCF_OpenTemporaryWindow then
+            hooksecurefunc("FCF_OpenTemporaryWindow", function() C_Timer.After(0, wrapAllChatFrames) end)
+        end
+        C_Timer.After(3, wrapAllChatFrames)
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" or event == "SKILL_LINES_CHANGED" then
         ns.QueueScrape()
     elseif event == "CHAT_MSG_ADDON" then
         if a1 == ns.PREFIX and a3 == "WHISPER" and a2 then
-            xpcall(onMessage, geterrorhandler(), a2, a4)
+            xpcall(function() onMessage(a2, a4) end, geterrorhandler())
         end
     end
 end)

@@ -4,10 +4,13 @@ local es = (GetLocale() or ""):sub(1, 2) == "es"
 local T = es and {
     SEARCH = "Buscar", RECIPES = "%d recetas", REAGENTS = "Reactivos:", WHISPER = "Susurrar", CLOSE = "Cerrar",
     TITLE = "%s de %s", LEVEL = "Nivel %d", EMPTY = "Sin resultados",
+    DIFF = { [0] = "Óptima", "Media", "Fácil", "Trivial" },
 } or {
     SEARCH = "Search", RECIPES = "%d recipes", REAGENTS = "Reagents:", WHISPER = "Whisper", CLOSE = "Close",
     TITLE = "%s (%s)", LEVEL = "Level %d", EMPTY = "No results",
+    DIFF = { [0] = "Optimal", "Medium", "Easy", "Trivial" },
 }
+local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 
 -- colores de dificultad (naranja, amarillo, verde, gris)
 local DIFF = {
@@ -31,11 +34,15 @@ end
 --------------------------------------------------------------------------
 local function rebuildList()
     if not frame or not state.data then return end
-    local q = state.query:lower()
+    local q = strtrim(state.query):lower()
     local searching = q ~= ""
     local groups = {}
     for _, r in ipairs(state.data.recipes) do
         local match = not searching or r.name:lower():find(q, 1, true)
+        if not match then
+            local cn = state.data.cats[r.cat]
+            if cn and cn:lower():find(q, 1, true) then match = true end
+        end
         if not match then
             for _, x in ipairs(r.reag) do
                 local n = itemName(x[1])
@@ -68,18 +75,21 @@ local function updateDetail()
     local r = state.selected
     d:SetShown(r ~= nil)
     if not r then return end
-    d.icon:SetTexture(r.icon)
+    d.icon:SetTexture((r.icon and r.icon ~= 0) and r.icon or QUESTION)
     d.name:SetText(r.name)
     local c = DIFF[r.diff] or DIFF[0]
     d.name:SetTextColor(1, 1, 1)
+    d.diff:SetText(T.DIFF[r.diff] or "")
+    d.diff:SetTextColor(c[1], c[2], c[3])
     d.header:SetText(#r.reag > 0 and T.REAGENTS or "")
     for i = 1, 8 do
         local line = d.reagents[i]
         local x = r.reag[i]
         if x then
             line.itemID = x[1]
-            line.icon:SetTexture(itemIcon(x[1]))
-            line.text:SetText(x[2] .. "×  " .. (itemName(x[1]) or ("item:" .. x[1])))
+            line.icon:SetTexture(itemIcon(x[1]) or QUESTION)
+            line.count:SetText(x[2] > 1 and x[2] or "")
+            line.text:SetText(itemName(x[1]) or ("item:" .. x[1]))
             line:Show()
         else
             line:Hide()
@@ -107,8 +117,8 @@ end
 local function initRow(row, d)
     if not row.text then
         row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(16, 16)
-        row.icon:SetPoint("LEFT", 14, 0)
+        row.icon:SetSize(18, 18)
+        row.icon:SetPoint("LEFT", 18, 0)
         row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightLeft")
         row.text:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
         row.text:SetPoint("RIGHT", -4, 0)
@@ -123,7 +133,7 @@ local function initRow(row, d)
     end
     local r = d.recipe
     row.recipe = r
-    row.icon:SetTexture(r.icon)
+    row.icon:SetTexture((r.icon and r.icon ~= 0) and r.icon or QUESTION)
     row.text:SetText(r.name)
     local c = DIFF[r.diff] or DIFF[0]
     row.text:SetTextColor(c[1], c[2], c[3])
@@ -155,12 +165,12 @@ local function createFrame()
 
     -- cabecera: jugador y barra de habilidad
     frame.player = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    frame.player:SetPoint("TOPLEFT", 14, -30)
+    frame.player:SetPoint("TOPLEFT", 16, -30)
     frame.meta = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    frame.meta:SetPoint("TOPLEFT", frame.player, "BOTTOMLEFT", 0, -2)
+    frame.meta:SetPoint("TOPLEFT", frame.player, "BOTTOMLEFT", 0, -3)
     local bar = CreateFrame("StatusBar", nil, frame)
-    bar:SetSize(220, 14)
-    bar:SetPoint("TOPRIGHT", -16, -34)
+    bar:SetSize(240, 14)
+    bar:SetPoint("TOPRIGHT", -18, -36)
     bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
     bar:SetStatusBarColor(0.1, 0.55, 0.15)
     local bg = bar:CreateTexture(nil, "BACKGROUND")
@@ -170,7 +180,7 @@ local function createFrame()
     bar.text:SetPoint("CENTER")
     frame.bar = bar
     frame.rankName = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    frame.rankName:SetPoint("RIGHT", bar, "LEFT", -6, 0)
+    frame.rankName:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 3)
 
     -- panel izquierdo: buscador + lista
     local left = CreateFrame("Frame", nil, inset)
@@ -195,7 +205,7 @@ local function createFrame()
     scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 6, 0)
     scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 6, 0)
     local lv = CreateScrollBoxListLinearView()
-    lv:SetElementExtentCalculator(function(_, d) return d.header and 24 or 20 end)
+    lv:SetElementExtentCalculator(function(_, d) return d.header and 24 or 22 end)
     lv:SetElementFactory(function(factory, d)
         if d.header then
             factory("ProfessionsRecipeListCategoryTemplate", initHeader)
@@ -225,8 +235,13 @@ local function createFrame()
     d.name:SetPoint("LEFT", d.icon, "RIGHT", 10, 0)
     d.name:SetPoint("RIGHT", -10, 0)
     d.name:SetJustifyH("LEFT")
+    d.name:ClearAllPoints()
+    d.name:SetPoint("TOPLEFT", d.icon, "TOPRIGHT", 10, -2)
+    d.name:SetPoint("RIGHT", -10, 0)
+    d.diff = d:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    d.diff:SetPoint("BOTTOMLEFT", d.icon, "BOTTOMRIGHT", 10, 2)
     d.header = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    d.header:SetPoint("TOPLEFT", d.icon, "BOTTOMLEFT", 0, -16)
+    d.header:SetPoint("TOPLEFT", d.icon, "BOTTOMLEFT", 0, -18)
     d.reagents = {}
     for i = 1, 8 do
         local line = CreateFrame("Frame", nil, d)
@@ -236,6 +251,8 @@ local function createFrame()
         line.icon:SetSize(24, 24)
         line.icon:SetPoint("LEFT")
         line.text = line:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        line.count = line:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+        line.count:SetPoint("BOTTOMRIGHT", line.icon, "BOTTOMRIGHT", -1, 1)
         line.text:SetPoint("LEFT", line.icon, "RIGHT", 8, 0)
         line:EnableMouse(true)
         line:SetScript("OnEnter", function(self)
@@ -286,6 +303,7 @@ function ns.ShowData(sender, data)
         meta = meta .. " · " .. LOCALIZED_CLASS_NAMES_MALE[data.class]
     end
     frame.meta:SetText(meta)
+    frame:SetClampedToScreen(true)
     frame.rankName:SetText(data.name or "")
     frame.bar:SetMinMaxValues(0, math.max(1, data.max or 1))
     frame.bar:SetValue(data.cur or 0)
