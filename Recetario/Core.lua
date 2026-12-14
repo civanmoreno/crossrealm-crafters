@@ -1234,7 +1234,17 @@ local function finishApi(try, reason)
         lastLink = { guid = try.guid, skillLine = try.skillLine, sig = prof.sig, t = GetTime() }
         if apiTry == try then apiTry = nil end
         -- el nivel se lee ANTES de cerrar la ventana nativa (con el enlace aún activo)
-        local curv, maxv, lsrc = ns.LinkedLevel(try.skillLine, prof.name)
+        local curv, maxv, lsrc
+        -- enlace propio (mi mismo GUID): el nivel es el mío, no se descarta por coincidir con el propio
+        local myGuid = UnitGUID and UnitGUID("player")
+        local isMine = try.guid and myGuid and not (issecretvalue and (issecretvalue(myGuid) or issecretvalue(try.guid)))
+            and try.guid == myGuid
+        if isMine then
+            local okk, c, m, s = pcall(ns.OwnSkill, try.skillLine, prof.name)
+            if okk and c then curv, maxv, lsrc = c, m, "propio (" .. tostring(s) .. ")" end
+            LG(("NIVEL enlace PROPIO → %s/%s"):format(sf(curv), sf(maxv)))
+        end
+        if not curv then curv, maxv, lsrc = ns.LinkedLevel(try.skillLine, prof.name) end
         closeNative()
         local key = shortName(try.target)
         local class
