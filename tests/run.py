@@ -58,8 +58,12 @@ SlashCmdList = SLASH
 -- profesión simulada con 40 recetas
 local recs = {}
 for i = 1, 40 do recs[i] = i end
+local linkA = {}
+for i = 101, 140 do linkA[#linkA + 1] = i end
+LINKRECS = linkA
 C_TradeSkillUI = {
-  GetAllRecipeIDs = function() return recs end,
+  -- ventana propia: recs; ventana de un enlace: LINKRECS (lista distinta de la propia, como en el juego)
+  GetAllRecipeIDs = function() if LINKED then return LINKRECS end return recs end,
   GetBaseProfessionInfo = function() return {professionID = 171, professionName = "Alquimia", skillLevel = 412, maxSkillLevel = 450} end,
   GetRecipeInfo = function(id) return {learned = true, name = "Receta " .. id .. " ñ", categoryID = id % 3, icon = 100 + id, relativeDifficulty = id % 4} end,
   GetCategoryInfo = function(c) return {name = "Cat" .. c} end,
@@ -169,12 +173,14 @@ assert(sawNoOwn, "se registra que no llegaron datos")
 C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = id == 333 and "Peletería" or "Encantamiento", skillLevel = 300, maxSkillLevel = 375} end
 C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 0, professionName = "", skillLevel = 0, maxSkillLevel = 0} end
 ORIG_SET = function() LINKED = true end
-recs[1] = 1001  -- lista distinta de la del enlace anterior (el mock devolvía siempre la misma)
+local linkB = {}
+for i = 401, 440 do linkB[#linkB + 1] = i end
+LINKRECS = linkB  -- lista distinta de la del enlace anterior
 click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Peletería]", "LeftButton")
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 LINKED = false -- el juego vuelve a la propia justo después
 drain()
-recs[1] = 1
+LINKRECS = linkA
 local pel = RecetarioDB.cache["Alice|peletería"]
 assert(pel and pel.id == 333 and pel.name == "Peletería" and pel.cur == 300 and #pel.recipes == 40, "profesión del enlace por skillLine")
 local sawShow = false
@@ -188,7 +194,7 @@ C_TradeSkillUI.GetAllRecipeIDs = function() return gameRecs or realRecs() end
 local shownN, shownName = nil, nil
 local oldShow = ns.ShowData
 ns.ShowData = function(t, d) shownN, shownName = #d.recipes, d.name; return oldShow(t, d) end
-LINKED = true; ORIG_SET = function() LINKED = true end
+LINKED = false; ORIG_SET = function() LINKED = true end
 gameRecs = nil
 click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Peletería]", "LeftButton")
 ev(nil, "TRADE_SKILL_LIST_UPDATE"); drain()
@@ -222,6 +228,52 @@ C_TradeSkillUI.GetChildProfessionInfo = function() return {professionID = 333 + 
 ns.Scrape()
 local pr = RecetarioDB.chars[CURRENT].profs
 assert(pr[333] and pr[333].name == "Peletería" and pr[334] and pr[334].name == "Encantamiento" and not pr[0], "varias profesiones por separado")
+-- (v0.5.5) secuencia: propia -> peletería ajena -> encantamiento ajeno -> propia; cada vez la lista correcta
+do
+  local peleRecs, encRecs = {}, {}
+  for i = 201, 230 do peleRecs[#peleRecs + 1] = i end
+  for i = 301, 327 do encRecs[#encRecs + 1] = i end
+  local shown = {}
+  local old = ns.ShowData
+  ns.ShowData = function(t, d) shown = { t = t, n = #d.recipes, name = d.name, first = d.recipes[1].id, owner = d.owner }; return old(t, d) end
+  C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = id == 333 and "Peletería" or "Encantamiento", skillLevel = 300, maxSkillLevel = 375} end
+  C_TradeSkillUI.GetChildProfessionInfo = nil
+  local ownFirst = RecetarioDB.chars[CURRENT].profs[333].recipes[1].id
+  -- 1) propia
+  LINKED = false
+  click(ChatFrame1, "trade:Player-1-AAA:171:333", "[Peletería]", "LeftButton")
+  assert(shown.name == "Peletería" and shown.n == 40 and shown.owner == "Bob", "seq 1: propia")
+  -- 2) peletería ajena: el juego primero emite eventos con la lista propia aún cargada (enlazada), luego la buena
+  shown = {}
+  LINKED = false
+  ORIG_SET = function() LINKED = true; LINKRECS = recs end
+  click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Peletería]", "LeftButton")
+  ev(nil, "TRADE_SKILL_LIST_UPDATE")
+  assert(shown.n == nil, "seq 2: no se muestra la lista propia para un enlace ajeno")
+  LINKRECS = peleRecs
+  ev(nil, "TRADE_SKILL_DATA_SOURCE_CHANGED"); drain()
+  assert(shown.name == "Peletería" and shown.n == 30 and shown.first == 201 and shown.owner == "Alice", "seq 2: peletería ajena " .. tostring(shown.n))
+  -- 3) encantamiento ajeno (el juego aún tiene la peletería)
+  shown = {}
+  ORIG_SET = function() end
+  click(ChatFrame1, "trade:Player-1-CCC:171:334", "[Encantamiento]", "LeftButton")
+  ev(nil, "TRADE_SKILL_LIST_UPDATE")
+  assert(shown.n == nil, "seq 3: no se muestra la peletería vieja")
+  LINKRECS = encRecs
+  ev(nil, "TRADE_SKILL_DATA_SOURCE_CHANGED"); drain()
+  assert(shown.name == "Encantamiento" and shown.n == 27 and shown.first == 301, "seq 3: encantamiento ajeno " .. tostring(shown.n))
+  -- el juego vuelve a la propia; el guardado tardío no debe guardar la lista ajena como propia
+  LINKED = false
+  ev(nil, "TRADE_SKILL_LIST_UPDATE"); drain()
+  assert(RecetarioDB.chars[CURRENT].profs[333].recipes[1].id == ownFirst and #RecetarioDB.chars[CURRENT].profs[333].recipes == 40, "propias intactas")
+  -- 4) propia otra vez
+  shown = {}
+  click(ChatFrame1, "trade:Player-1-AAA:171:333", "[Peletería]", "LeftButton")
+  assert(shown.name == "Peletería" and shown.n == 40 and shown.first == ownFirst and shown.owner == "Bob", "seq 4: propia")
+  ns.ShowData = old
+  LINKRECS = linkA
+  ORIG_SET = nil
+end
 C_TradeSkillUI.GetChildProfessionInfo = nil
 C_TradeSkillUI.GetProfessionInfoBySkillLineID = nil
 C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 171, professionName = "Alquimia", skillLevel = 412, maxSkillLevel = 450} end
@@ -240,7 +292,8 @@ for _, m in ipairs(RecetarioDB.diag) do if m:find("ENLACE CRUDO") then savedRaw 
 assert(savedRaw, "diag: enlace crudo en RecetarioDB.diag")
 -- con diag activo la ventana de Recetario se abre igual (vía API)
 RecetarioDB.cache = {}
-LINKED = true; ORIG_SET = function() LINKED = true end
+LINKED = false; ORIG_SET = function() LINKED = true end
+LINKRECS = linkB
 click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 drain()

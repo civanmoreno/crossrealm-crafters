@@ -79,6 +79,15 @@ local function resolveProfession(expectSkillLine, hint)
     return sl, name, cur, max
 end
 
+-- Firma de una lista de recetas (cantidad + hash de todos los IDs): sirve para saber si el juego
+-- sigue devolviendo la lista de antes (propia o de otro enlace) en vez de la del enlace nuevo.
+function ns.ListSig(ids)
+    ids = ids or {}
+    local h = 7
+    for _, id in ipairs(ids) do h = (h * 31 + (tonumber(id) or 0)) % 2147483647 end
+    return #ids .. ":" .. h
+end
+
 -- Lee la profesión abierta en el juego. linked=true: debe ser la de un enlace (IsTradeSkillLinked);
 -- opts.skillLine / opts.hint identifican la profesión del enlace. Devuelve prof, isLinked, motivo.
 function ns.ReadProfession(linked, opts)
@@ -106,7 +115,7 @@ function ns.ReadProfession(linked, opts)
             end
         end
     end
-    ns.lastSig = (#ids) .. ":" .. tostring(ids[1]) .. ":" .. tostring(ids[#ids])
+    ns.lastSig = ns.ListSig(ids)
     local cats, catIndex, recipes = {}, {}, {}
     for _, rid in ipairs(ids) do
         local info = T.GetRecipeInfo(rid)
@@ -145,7 +154,7 @@ function ns.ReadProfession(linked, opts)
     end)
     return {
         id = sl, name = clean(name), cur = cur, max = max,
-        cats = cats, recipes = recipes, time = time(),
+        cats = cats, recipes = recipes, time = time(), sig = ns.lastSig,
     }, isLinked
 end
 function ns.Scrape()
@@ -177,6 +186,8 @@ function ns.QueueScrape()
     scrapeQueued = true
     C_Timer.After(1.5, function()
         scrapeQueued = false
+        -- justo después de mostrar un enlace ajeno el juego aún puede tener su lista cargada: no guardarla como propia
+        if lastLink and lastLink.t and GetTime() - lastLink.t < 6 then return end
         local n, name = ns.Scrape()
         if n and not ns.announced then
             ns.announced = true
@@ -470,13 +481,16 @@ local function finishApi(try, reason)
     ns.dlog(("lectura de enlace (%s): jugador=%s GUID=%s skillLine=%s linked=%s recetas=%s prof=%s%s"):format(
         tostring(reason), tostring(try.target), tostring(try.guid), tostring(try.skillLine), tostring(isLinked),
         prof and tostring(#prof.recipes) or "nil", prof and esc(prof.name) or "nil", why and (" motivo=" .. tostring(why)) or ""))
-    if prof and try.stale and ns.lastSig == try.stale then
-        ns.dlog("lectura rechazada: son las recetas del enlace anterior (firma " .. tostring(ns.lastSig) .. ")")
+    -- la lista no puede ser la que el juego tenía antes del clic, ni una de las recetas guardadas del propio
+    -- personaje, ni la del enlace anterior. Única excepción: tras DATA_SOURCE_CHANGED del propio enlace
+    -- (dos jugadores con exactamente las mismas recetas).
+    if prof and try.stale[prof.sig] and not (try.changed and reason ~= "evento TRADE_SKILL_DATA_SOURCE_CHANGED") then
+        ns.dlog("lectura rechazada: son recetas de antes del clic (" .. tostring(try.stale[prof.sig]) .. ", firma " .. tostring(prof.sig) .. ")")
         return false
     end
     if prof and isLinked and #prof.recipes > 0 then
         try.done = true
-        lastLink = { guid = try.guid, skillLine = try.skillLine, sig = ns.lastSig }
+        lastLink = { guid = try.guid, skillLine = try.skillLine, sig = prof.sig, t = GetTime() }
         if apiTry == try then apiTry = nil end
         closeNative()
         local key = shortName(try.target)
@@ -505,8 +519,24 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
     if apiTry and not apiTry.done then apiTry.done = true end
     reqSeq = reqSeq + 1
     try.seq = reqSeq
-    -- si el juego aún guarda las recetas de OTRO enlace, esa lista no vale para este
-    if lastLink and (lastLink.guid ~= guid or lastLink.skillLine ~= skillLine) then try.stale = lastLink.sig end
+    -- listas que NO valen para este enlace: la que el juego tiene cargada ahora (propia u otro enlace),
+    -- las propias guardadas y la del último enlace mostrado (si era otro jugador/profesión)
+    try.stale = {}
+    local T = C_TradeSkillUI
+    local okp, cur = pcall(T.GetAllRecipeIDs)
+    if okp and type(cur) == "table" and #cur > 0 then
+        local same = lastLink and lastLink.guid == guid and lastLink.skillLine == skillLine
+        local s = ns.ListSig(cur)
+        -- reabrir el mismo enlace: la lista cargada es legítima
+        if not (same and lastLink.sig == s) then try.stale[s] = "lista cargada al hacer clic" end
+    end
+    local me = db and db.chars[myKey()]
+    if me then
+        for _, p in pairs(me.profs) do if p.sig then try.stale[p.sig] = "recetas propias guardadas" end end
+    end
+    if lastLink and (lastLink.guid ~= guid or lastLink.skillLine ~= skillLine) and lastLink.sig then
+        try.stale[lastLink.sig] = "enlace anterior"
+    end
     apiTry = try
     ns.dlog(("clic en enlace: jugador=%s GUID=%s skillLine=%s profesión=%s"):format(tostring(target), tostring(guid), tostring(skillLine), tostring(hint)))
     say(L.API_ASK:format(shortName(target)))
@@ -531,7 +561,9 @@ function ns.OnApiEvent(event)
     local try = apiTry
     if not try or try.done then return end
     if event == "TRADE_SKILL_LIST_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
-        if not finishApi(try, "evento " .. event) then
+        local got = finishApi(try, "evento " .. event)
+        if event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then try.changed = true end
+        if not got then
             C_Timer.After(0.3, function() finishApi(try, "reintento") end)
         end
     end
