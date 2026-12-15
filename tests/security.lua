@@ -1309,6 +1309,61 @@ group("10h con /rec chat se avisa en el chat; si no, nada (solo registro); el bo
     noErrors("chat y botón")
 end)
 
+-- 12) (v0.12.0) panel gráfico: filtro por profesión, Intro, Limpiar, «Ver recetas», barra de scroll
+group("12a Intro busca; el filtro de profesión, Limpiar, «Ver recetas» y la barra de scroll funcionan", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    SlashCmdList.RECETARIO("buscar")
+    check(RecetarioFinder:IsShown() and ns.SearchState().status == "idle", "/rec buscar sin texto: panel abierto sin buscar")
+    check(RecetarioFinder.clear and RecetarioFinder.go and #RecetarioFinder.chips >= 2, "hay botones Buscar, Limpiar y chips de profesión")
+    -- Intro en el cuadro de texto lanza la búsqueda
+    RecetarioFinder.edit:SetText("capa")
+    RecetarioFinder.edit.scripts.OnEnterPressed(RecetarioFinder.edit)
+    advance(3)
+    check(ns.SearchState().status == "searching" and ns.SearchState().text == "capa", "Intro inicia la búsqueda")
+    local nonce = searchNonce()
+    deliver(envelope(nonce, resultMsg("Encantamiento"), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
+    deliver(envelope(nonce, resultMsg("Alquimia", { id = 171 }), "2-BOB", "3-CAR"), "CHANNEL", "Carol-Realm")
+    deliver(envelope(nonce, resultMsg("Encantamiento"), "2-BOB", "4-DAN"), "CHANNEL", "Dan-Realm")
+    check(visibleRows() == 3, "la lista se llena en vivo (3 filas)")
+    check(RecetarioFinder.chips[1]:IsShown() and RecetarioFinder.chips[2]:IsShown() and RecetarioFinder.chips[3]:IsShown()
+        and not RecetarioFinder.chips[4]:IsShown(), "chips: Todas + 2 profesiones")
+    -- filtro por profesión
+    local alq
+    for _, ch in ipairs(RecetarioFinder.chips) do if ch:IsShown() and ch.def and ch.def.name == "Alquimia" then alq = ch end end
+    check(alq ~= nil, "chip «Alquimia»")
+    alq.scripts.OnClick(alq)
+    check(visibleRows() == 1 and RecetarioFinder.rows[1].res.prof == "Alquimia", "el filtro deja solo Alquimia")
+    RecetarioFinder.chips[1].scripts.OnClick(RecetarioFinder.chips[1])
+    check(visibleRows() == 3, "«Todas» quita el filtro")
+    -- Ver recetas = abre la profesión (misma carga que el clic en la fila)
+    ChatFrame_OpenChat = function(t) OPENED = t end
+    local row = RecetarioFinder.rows[1]
+    row.whisper.scripts.OnClick()
+    check(OPENED == "/w " .. row.res.who .. " ", "Susurrar")
+    row.view.scripts.OnClick()
+    advance(1)
+    check(ns.LoadState().status == "loading" and ns.LoadState().prof == row.res.prof, "«Ver recetas» abre la profesión")
+    ChatFrame_OpenChat = nil
+    -- volver al panel y limpiar
+    SlashCmdList.RECETARIO("buscar")
+    check(visibleRows() == 3, "el panel conserva los resultados al reabrirlo")
+    RecetarioFinder.clear.scripts.OnClick()
+    check(ns.SearchState().status == "idle" and ns.SearchState().n == 0 and visibleRows() == 0, "Limpiar vacía los resultados")
+    check((RecetarioFinder.edit:GetText() or "") == "", "Limpiar vacía el texto")
+    deliver(envelope(nonce, resultMsg("Encantamiento"), "2-BOB", "5-EVE"), "CHANNEL", "Eve-Realm")
+    check(ns.SearchState().n == 0, "tras Limpiar las respuestas tardías se ignoran")
+    -- scroll: con 20 resultados la barra aparece
+    advance(4)
+    ns.Search("capa"); advance(1)
+    local n2 = searchNonce()
+    for i = 1, 20 do deliver(envelope(n2, resultMsg(), "2-BOB", "7-G" .. i), "CHANNEL", "Gen" .. i .. "-Realm") end
+    check(RecetarioFinder.track:IsShown(), "barra de scroll visible con más resultados que filas")
+    RecetarioFinder.track.scripts.OnClick(RecetarioFinder.track)
+    check(RecetarioFinder.rows[1].res ~= ns.SearchState().results[1], "clic en la barra desplaza la lista")
+    check(#CHAT == 0, "nada en el chat")
+    noErrors("panel gráfico")
+end)
+
 -- 11) (v0.11.1) fallback: el otro no tiene Recetario / no responde → se abre la ventana NATIVA de Blizzard
 local function origTradeCalls()
     local n = 0
