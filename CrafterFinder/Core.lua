@@ -338,6 +338,11 @@ local function resolveProfession(expectSkillLine, hint, ids)
     if (not sl or not name) and not expectSkillLine then
         -- profesión propia que la API estándar no identifica (secundarias): respaldo por receta / título
         local gsl, gname, how = guessOpenProfession(ids)
+        if not (gsl or gname) and ns.AutoExpect then
+            -- carga automática: la profesión se abrió pidiéndola por su skillLine, así que se sabe cuál es
+            local el, en = ns.AutoExpect()
+            if el then gsl, gname, how = el, en, "carga automática (skillLine pedido " .. el .. ")" end
+        end
         if gsl or gname then
             sl, name = sl or gsl, name or gname
             ns.lastHow = how
@@ -690,7 +695,7 @@ function ns.HookWindows()
         if type(fr) == "table" and not hookedWindows[name] and type(fr.HookScript) == "function" then
             local ok = pcall(fr.HookScript, fr, "OnShow", function()
                 dlog("ventana " .. name .. " mostrada")
-                if not (apiTry and not apiTry.done) then ns.QueueScrape() end
+                if not (apiTry and not apiTry.done) and not (ns.AutoBusy and ns.AutoBusy()) then ns.QueueScrape() end
             end)
             if ok then hookedWindows[name] = true end
         end
@@ -2037,6 +2042,8 @@ f:RegisterEvent("PLAYER_LOGIN")
 f:RegisterEvent("TRADE_SKILL_SHOW")
 f:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
 f:RegisterEvent("SKILL_LINES_CHANGED")
+pcall(f.RegisterEvent, f, "PLAYER_REGEN_DISABLED")
+pcall(f.RegisterEvent, f, "ADDON_ACTION_BLOCKED")
 pcall(f.RegisterEvent, f, "TRADE_SKILL_DATA_SOURCE_CHANGED")
 pcall(f.RegisterEvent, f, "TRADE_SKILL_CLOSE")
 -- profesiones con la ventana «clásica» (Craft): por si alguna secundaria no usa TRADE_SKILL_*
@@ -2088,6 +2095,7 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         ns.version = (getMeta and getMeta(ADDON, "Version")) or "?"
         note("Crafter Finder v" .. ns.version .. " cargado")
         C_Timer.After(6, ns.QueueScrape)
+        C_Timer.After(14, function() if ns.AutoLoadMissing then ns.AutoLoadMissing() end end)
         wrapAllChatFrames()
         if hooksecurefunc and FCF_OpenTemporaryWindow then
             hooksecurefunc("FCF_OpenTemporaryWindow", function() C_Timer.After(0, wrapAllChatFrames) end)
@@ -2111,9 +2119,13 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         if apiTry and not apiTry.done then
             if event:find("^TRADE_SKILL") then hideNative() end
             if event:find("^TRADE_SKILL") or event == "SKILL_LINES_CHANGED" then ns.OnApiEvent(event) end
-        else
+        elseif not (ns.AutoBusy and ns.AutoBusy()) then
             ns.QueueScrape()
         end
+    elseif event == "ADDON_ACTION_BLOCKED" then
+        if ns.AutoBusy and ns.AutoBusy() and ns.AutoBlocked then ns.AutoBlocked(a1, a2) end
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        if ns.AutoAbort then ns.AutoAbort("combate") end
     elseif event == "CHAT_MSG_ADDON" then
         -- todo lo recibido es no confiable: tipos y tamaño comprobados antes de tocarlo (y sin valores secretos)
         if issecretvalue and (issecretvalue(a1) or issecretvalue(a2) or issecretvalue(a3) or issecretvalue(a4)) then return end
@@ -2234,10 +2246,13 @@ function ns.OwnTabs()
     return out
 end
 
-function ns.ShowOwn(hint, skillLine)
+function ns.ShowOwn(hint, skillLine, silent)
     -- abrir lo propio (/cf o clic en el enlace propio) es una acción del usuario: sustituye a cualquier petición
-    if ns.CancelRequest then ns.CancelRequest("se abre tu propia profesión") end
-    if ns.UserOpen then ns.UserOpen() end
+    -- (silent = refresco automático al terminar una carga: no cancela nada ni pide permiso de apertura)
+    if not silent then
+        if ns.CancelRequest then ns.CancelRequest("se abre tu propia profesión") end
+        if ns.UserOpen then ns.UserOpen() end
+    end
     local me = db.chars[myKey()]
     local tabs = ns.OwnTabs()
     local function lower(s) return tostring(s or ""):lower() end
@@ -2266,6 +2281,10 @@ function ns.ShowOwn(hint, skillLine)
     if p then name, id = p.name, p.id elseif tab then name, id = tab.name, tab.id end
     if not name then say(L.NO_OWN); return end
     db.lastTab = { id = id, name = name }
+    -- carga automática: profesión propia sin datos (o desactualizada) → se abre en silencio y se rellena sola
+    local cur
+    for _, t in ipairs(tabs) do if lower(t.name) == lower(name) then cur = t; break end end
+    if cur and not silent and ns.AutoEnsure then ns.AutoEnsure(cur, "clic en la pestaña") end
     local _, class = UnitClass("player")
     local data = {
         id = id, name = name, level = (me and me.level) or UnitLevel("player"), class = (me and me.class) or class,
@@ -2276,8 +2295,224 @@ function ns.ShowOwn(hint, skillLine)
     else
         -- profesión que aún no se ha abierto: sin recetas guardadas (la ventana avisa de que hay que abrirla una vez)
         data.cur, data.max, data.cats, data.recipes, data.unscanned = tab.cur, tab.max, {}, {}, true
+        data.loading = ns.IsAutoLoading and ns.IsAutoLoading(name) or nil
+        if not data.loading and ns.AutoFailure then data.failNote = ns.AutoFailure(name) end
     end
     ns.ShowData(data.owner, data)
+end
+
+--------------------------------------------------------------------------
+-- Carga automática de profesiones propias (1.0.5)
+-- Las profesiones que el juego dice que tienes pero nunca se abrieron (cocina, primeros auxilios…) se leen
+-- solas: al hacer clic en su pestaña (o si están desactualizadas) y en segundo plano poco después de entrar.
+-- Se abre la profesión con C_TradeSkillUI.OpenTradeSkill(skillLine), la ventana nativa queda invisible
+-- (alpha 0) mientras dura, se lee con el mismo escaneo de siempre (ns.Scrape), se cierra y se restaura.
+-- Una profesión cada vez, con pausa; nunca en combate ni si el usuario ya tiene una profesión abierta.
+--------------------------------------------------------------------------
+local AUTO = { queue = {}, loading = {}, failed = {}, failReason = {}, busy = nil, pumping = false }
+local AUTO_STALE = 7 * 86400   -- una lectura de más de 7 días se refresca al hacer clic en la pestaña
+local AUTO_PAUSE = 1.5         -- pausa entre una profesión y la siguiente
+local AUTO_RETRY_FAIL = 60     -- tras un fallo no se reintenta antes de 60 s
+local AUTO_MAX_WAIT = 40       -- esperas (3 s) por combate / ventana del usuario antes de abandonar
+local function akey(s) return tostring(s or ""):lower() end
+
+function ns.IsAutoLoading(name) return AUTO.loading[akey(name)] ~= nil end
+function ns.AutoBusy() return AUTO.busy ~= nil end
+function ns.AutoFailure(name) return AUTO.failReason[akey(name)] end
+function ns.AutoExpect()
+    local j = AUTO.busy
+    if j and j.tab then return tonumber(j.tab.id), j.tab.name end
+end
+
+-- ¿tiene el usuario una ventana de profesión abierta (que no es la nuestra)?
+local function userProfessionWindow()
+    for _, n in ipairs({ "ProfessionsFrame", "TradeSkillFrame", "CraftFrame" }) do
+        local fr = rawget(_G, n)
+        if type(fr) == "table" and type(fr.IsShown) == "function" then
+            local ok, shown = pcall(fr.IsShown, fr)
+            if ok and shown then return n end
+        end
+    end
+end
+
+local function inCombat() return InCombatLockdown and InCombatLockdown() and true or false end
+
+-- ¿hace falta (re)leer esta pestaña? devuelve el motivo o nil
+local function autoNeeds(tab)
+    if type(tab) ~= "table" or not tab.name then return nil end
+    if not tab.scanned then return "sin datos guardados" end
+    local p = tab.prof
+    if type(p) ~= "table" then return nil end
+    if tonumber(p.time) and time() - p.time > AUTO_STALE then return "datos antiguos" end
+    if tab.cur and p.cur and tab.cur > p.cur then return "el nivel subió (" .. p.cur .. " → " .. tab.cur .. ")" end
+end
+
+local autoStep
+local function autoPump(delay)
+    if AUTO.pumping then return end
+    AUTO.pumping = true
+    C_Timer.After(delay or 0, function() AUTO.pumping = false; autoStep() end)
+end
+
+local function autoRefreshUI(key)
+    local cv = ns.CurrentView and ns.CurrentView()
+    if cv and cv.own and akey(cv.name) == key then
+        ns.ShowOwn(cv.name, cv.id, true)      -- se rellena sola
+    elseif ns.RefreshTabs then
+        ns.RefreshTabs()
+    end
+end
+
+-- Termina el trabajo actual. ok = leída y guardada; soft = se aplaza (combate): vuelve a la cola sin marcar fallo.
+local function autoFinish(job, ok, info, soft)
+    local key = akey(job.tab.name)
+    local wasOpen = job.opened
+    AUTO.busy = nil
+    if wasOpen then
+        local T = C_TradeSkillUI
+        if T and T.CloseTradeSkill then pcall(T.CloseTradeSkill) end
+        -- la ventana nativa vuelve a ser visible/clicable un instante después, cuando ya está cerrada
+        C_Timer.After(0.3, function() if not AUTO.busy then showNative() end end)
+        if not userProfessionWindow() then showNative() end
+    end
+    if soft and (job.softs or 0) < 3 then
+        job.softs, job.opened, job.polls = (job.softs or 0) + 1, false, 0
+        table.insert(AUTO.queue, 1, key)
+        dlog(("CARGA AUTO %s: aplazada (%s)"):format(tostring(job.tab.name), tostring(info)))
+        autoPump(5)
+        return
+    end
+    AUTO.loading[key] = nil
+    if ok then
+        AUTO.failed[key], AUTO.failReason[key] = nil, nil
+        dlog(("CARGA AUTO %s: OK, %s recetas guardadas (%s)"):format(tostring(job.tab.name), tostring(info), tostring(job.reason)), false)
+    else
+        AUTO.failed[key] = GetTime()
+        AUTO.failReason[key] = tostring(info)
+        dlog(("CARGA AUTO %s: FALLO — %s"):format(tostring(job.tab.name), tostring(info)), false)
+    end
+    autoRefreshUI(key)
+    autoPump(AUTO_PAUSE)
+end
+
+local function autoPoll()
+    local job = AUTO.busy
+    if not job then return end
+    job.polls = job.polls + 1
+    hideNative()
+    if inCombat() then autoFinish(job, false, "combate", true); return end
+    local n, name, why = ns.Scrape()
+    dlog(("CARGA AUTO %s: lectura %d → %s"):format(tostring(job.tab.name), job.polls, n and (n .. " recetas (" .. tostring(name) .. ")") or tostring(why)))
+    if n then
+        local key = akey(job.tab.name)
+        for _, t in ipairs(ns.OwnTabs()) do
+            if akey(t.name) == key and t.scanned then autoFinish(job, true, n); return end
+        end
+    end
+    if job.polls >= 5 then
+        autoFinish(job, false, "se abrió la profesión pero no llegaron recetas (" .. tostring(why or "sin respuesta") .. "). El juego no permite leerla sin abrirla tú: ábrela una vez con la tecla K.")
+    else
+        C_Timer.After(1 + 0.5 * job.polls, autoPoll)
+    end
+end
+
+function ns.AutoBlocked(addon, func)
+    local job = AUTO.busy
+    if job then job.blocked = tostring(addon) .. ":" .. tostring(func); dlog("CARGA AUTO " .. tostring(job.tab.name) .. ": ADDON_ACTION_BLOCKED " .. job.blocked) end
+end
+
+function ns.AutoAbort(why)
+    local job = AUTO.busy
+    if job then autoFinish(job, false, why, true) end
+end
+
+autoStep = function()
+    if AUTO.busy then return end
+    local key = AUTO.queue[1]
+    if not key then return end
+    local job = AUTO.loading[key]
+    if not job then table.remove(AUTO.queue, 1); return autoStep() end
+    -- condiciones: ni en combate, ni con una profesión del usuario abierta, ni durante una lectura de enlace
+    local wait
+    if inCombat() then wait = "combate"
+    elseif apiTry and not apiTry.done then wait = "lectura de un enlace en curso"
+    else
+        local uw = userProfessionWindow()
+        if uw then wait = "el usuario tiene abierta " .. uw end
+    end
+    if wait then
+        job.waits = (job.waits or 0) + 1
+        if job.waits == 1 then dlog(("CARGA AUTO %s: en espera (%s)"):format(tostring(job.tab.name), wait)) end
+        if job.waits > AUTO_MAX_WAIT then
+            table.remove(AUTO.queue, 1)
+            AUTO.loading[key] = nil
+            dlog(("CARGA AUTO %s: abandonada tras esperar (%s)"):format(tostring(job.tab.name), wait))
+            autoRefreshUI(key)
+            return autoPump(AUTO_PAUSE)
+        end
+        return autoPump(3)
+    end
+    table.remove(AUTO.queue, 1)
+    local T = C_TradeSkillUI
+    local fn = (T and T.OpenTradeSkill) or rawget(_G, "OpenTradeSkill")
+    local id = tonumber(job.tab.id)
+    AUTO.busy = job
+    job.polls, job.waits = 0, 0
+    if type(fn) ~= "function" then
+        return autoFinish(job, false, "este cliente no tiene OpenTradeSkill: la profesión solo se puede cargar abriéndola tú con la tecla K")
+    end
+    if not id or id <= 0 then
+        return autoFinish(job, false, "el juego no dio el skillLine de la profesión: ábrela una vez con la tecla K")
+    end
+    local ok, err = pcall(fn, id)
+    job.opened = true
+    hideNative()    -- antes de que se dibuje un solo fotograma
+    dlog(("CARGA AUTO %s: OpenTradeSkill(%d) → %s"):format(tostring(job.tab.name), id, ok and "llamada hecha" or ("ERROR " .. tostring(err))))
+    if not ok then
+        return autoFinish(job, false, "el juego rechazó OpenTradeSkill sin interacción del usuario (" .. tostring(err) .. "): ábrela una vez con la tecla K")
+    end
+    C_Timer.After(1, autoPoll)
+end
+
+-- Encola la lectura automática de una pestaña. Devuelve true si queda cargándose.
+function ns.AutoLoad(tab, reason)
+    if type(tab) ~= "table" or not tab.name then return false end
+    local key = akey(tab.name)
+    if AUTO.loading[key] then return true end
+    local f = AUTO.failed[key]
+    if f and GetTime() - f < AUTO_RETRY_FAIL then
+        dlog(("CARGA AUTO %s: no se reintenta todavía (falló hace %d s)"):format(tostring(tab.name), GetTime() - f))
+        return false
+    end
+    local T = C_TradeSkillUI
+    if type((T and T.OpenTradeSkill) or rawget(_G, "OpenTradeSkill")) ~= "function" then
+        AUTO.failed[key] = GetTime()
+        AUTO.failReason[key] = "este cliente no tiene OpenTradeSkill: la profesión solo se puede cargar abriéndola tú con la tecla K"
+        dlog(("CARGA AUTO %s: FALLO — %s"):format(tostring(tab.name), AUTO.failReason[key]))
+        return false
+    end
+    AUTO.loading[key] = { tab = tab, reason = reason or "?", queued = GetTime() }
+    AUTO.queue[#AUTO.queue + 1] = key
+    dlog(("CARGA AUTO %s (skillLine %s): encolada — %s"):format(tostring(tab.name), tostring(tab.id), tostring(reason)))
+    autoPump(0.2)
+    return true
+end
+
+-- Clic en una pestaña: si no tiene datos (o están desactualizados) se carga sola
+function ns.AutoEnsure(tab, why)
+    local need = autoNeeds(tab)
+    if not need then return false end
+    return ns.AutoLoad(tab, (why or "?") .. ": " .. need)
+end
+
+-- Segundo plano tras entrar al juego: solo las que faltan
+function ns.AutoLoadMissing()
+    local any = false
+    for _, t in ipairs(ns.OwnTabs()) do
+        if not t.scanned then any = ns.AutoLoad(t, "segundo plano tras entrar: sin datos guardados") or any end
+    end
+    if not any then dlog("CARGA AUTO: nada que cargar en segundo plano") end
+    return any
 end
 --------------------------------------------------------------------------
 -- Tooltip del jugador: línea pequeña con su reino de origen (todo protegido con pcall)

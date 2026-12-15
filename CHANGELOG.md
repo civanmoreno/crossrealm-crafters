@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.5
+- New: your own professions load automatically. Clicking a profession tab with no saved data (or outdated data) opens that profession silently with C_TradeSkillUI.OpenTradeSkill, reads the recipes, closes it and fills the tab by itself (it shows loading… meanwhile). Missing professions are also loaded in the background shortly after login. The native window stays invisible (alpha 0) during the read, nothing is touched in combat or if you already have a profession open, one profession at a time with a short pause. If the game refuses, the tab says so clearly and keeps the old notice. Every attempt is written to the debug log.
+
 ## 1.0.4
 - Fix: secondary professions (Cooking, First Aid) were never saved because the client's profession API returns an empty skill line and name for them; they are now identified from their first recipe, the legacy API or the window title.
 - New: a diagnostic log (`CrafterFinderDB.debuglog`, max 200 lines, on by default) records every own-profession opening: events, skill line, name, recipe count and whether it was saved or why not. `/cf debug` toggles it, `/cf debug borrar` clears it.

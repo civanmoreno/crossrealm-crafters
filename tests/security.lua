@@ -587,8 +587,9 @@ group("5c límites de las respuestas desde caché (en nombre de otros)", functio
     local db = { chars = {}, cache = { ["Dave|alquimia"] = { name = "Alquimia", owner = "Dave", guid = "Player-4-DAV", time = 5, dataTime = 5,
         cats = { "C" }, recipes = { { id = 1, cat = 1, diff = 0, icon = 0, name = "R", reag = {} } } } } }
     boot("Carol", "Player-3-CAR", db)
+    local base = pendingTimers()   -- temporizadores propios del arranque (p. ej. la carga automática de las 14 s)
     for i = 1, 40 do deliver(envelope("9" .. i, "Q^Alquimia^171^9" .. i, "4-DAV", "6-ASK" .. i), "CHANNEL", "Ask" .. i .. "-Realm") end
-    check(pendingTimers() <= 3, "como mucho 3 respuestas de caché programadas a la vez (" .. pendingTimers() .. ")")
+    check(pendingTimers() - base <= 3, "como mucho 3 respuestas de caché programadas a la vez (" .. (pendingTimers() - base) .. ")")
     advance(10)
     check(countSent("H") <= 3, "enviadas ≤ 3 (" .. countSent("H") .. ")")
     for i = 1, 40 do deliver(envelope("8" .. i, "Q^Alquimia^171^8" .. i, "4-DAV", "6-ASK" .. i), "CHANNEL", "Ask" .. i .. "-Realm") end
@@ -1772,6 +1773,154 @@ group("14d cocina y primeros auxilios de cliente real: skillLine/nombre solo por
     st.restore()
 end)
 
+
+-- 1.0.5: carga automática de las profesiones propias sin datos (cocina y primeros auxilios del usuario)
+local function autoClient(opts)
+    opts = opts or {}
+    local T = C_TradeSkillUI
+    local st = secondaryClient("recipe")
+    st.lines = { [185] = { "Cooking", { 101, 102, 103 } }, [129] = { "First Aid", { 201, 202 } },
+        [333] = { "Enchanting", { 301, 302, 303, 304 } }, [197] = { "Tailoring", { 401, 402 } } }
+    st.opens, st.closes, st.overlap, st.order, st.alphaAtClose = 0, 0, false, {}, {}
+    st.alpha, st.frameShown, st.open = 1, false, nil
+    local origOpen, origClose = T.OpenTradeSkill, T.CloseTradeSkill
+    ProfessionsFrame = { GetAlpha = function() return st.alpha end, SetAlpha = function(_, a) st.alpha = a end,
+        EnableMouse = function() end, IsShown = function() return st.frameShown end, HookScript = function() end }
+    if not opts.noOpen then
+        T.OpenTradeSkill = function(id)
+            if opts.error then error("ADDON_ACTION_FORBIDDEN: OpenTradeSkill()") end
+            if st.open then st.overlap = true end
+            st.opens = st.opens + 1
+            st.order[#st.order + 1] = id
+            st.open, st.frameShown = id, true
+            if opts.empty then st.cur = { ids = {} }
+            else st.cur = { sl = id, name = st.lines[id][1], ids = st.lines[id][2] } end
+            ev(nil, "TRADE_SKILL_SHOW")
+        end
+    end
+    T.CloseTradeSkill = function()
+        if st.open then st.closes = st.closes + 1; st.alphaAtClose[#st.alphaAtClose + 1] = st.alpha end
+        st.open, st.cur, st.frameShown = nil, nil, false
+    end
+    local rest = st.restore
+    st.restore = function() rest(); T.OpenTradeSkill, T.CloseTradeSkill = origOpen, origClose; InCombatLockdown = nil end
+    return st
+end
+local function evilly(extra)
+    local db = { chars = { Jugador = { name = "Jugador", class = "MAGE", level = 60, guid = "Player-0000-00000000", last = 197,
+        profs = { [197] = { id = 197, name = "Tailoring", cur = 300, max = 300, cats = { "General" }, time = os.time(),
+            recipes = { { id = 401, cat = 1, diff = 1, icon = 5, name = "Receta 401", reag = {} } }, sig = "x:1" } } } },
+        cache = {}, minimap = {}, lastTab = { id = 185, name = "Cooking" } }
+    if extra then extra(db) end
+    return db
+end
+
+group("15a carga automática: en segundo plano se abren Cocina, Primeros auxilios y Encantamiento, de una en una, con la ventana nativa invisible", function()
+    boot("Jugador", "Player-0000-00000000", evilly())
+    local st = autoClient()
+    advance(10)   -- 14 s tras entrar: arranca la carga de las que faltan
+    advance(40)
+    local profs = CrafterFinderDB.chars.Jugador.profs
+    check(profs[185] and profs[185].name == "Cooking" and #profs[185].recipes == 3, "Cocina guardada sin abrirla el usuario (3 recetas)")
+    check(profs[129] and profs[129].name == "First Aid" and #profs[129].recipes == 2, "Primeros auxilios guardada (2 recetas)")
+    check(profs[333] and #profs[333].recipes == 4, "Encantamiento también (4 recetas)")
+    check(profs[197] and #profs[197].recipes == 1, "Sastrería (ya guardada) no se vuelve a abrir")
+    check(st.opens == 3 and st.closes == 3, "3 aperturas y 3 cierres (" .. st.opens .. "/" .. st.closes .. ")")
+    check(not st.overlap, "una profesión cada vez (nunca dos abiertas a la vez)")
+    for _, a in ipairs(st.alphaAtClose) do check(a == 0, "la ventana nativa estaba invisible (alpha 0) mientras duró la carga") end
+    check(st.alpha == 1 and not st.frameShown and not st.open, "al terminar la ventana nativa queda cerrada y restaurada (alpha " .. st.alpha .. ")")
+    local blob = table.concat(CrafterFinderDB.debuglog or {}, "\n")
+    check(blob:find("CARGA AUTO Cooking (skillLine 185): encolada", 1, true) and blob:find("OpenTradeSkill(185) → llamada hecha", 1, true)
+        and blob:find("CARGA AUTO Cooking: OK, 3 recetas guardadas", 1, true), "el registro anota cada intento (encolada, OpenTradeSkill, resultado)")
+    for _, id in ipairs(st.order) do check(id ~= 197, "nunca se pidió Sastrería") end
+    noErrors("carga en segundo plano")
+    st.restore()
+end)
+
+group("15b carga automática: no en combate ni si el usuario tiene una profesión abierta; se reanuda después", function()
+    boot("Jugador", "Player-0000-00000000", evilly())
+    local st = autoClient()
+    InCombatLockdown = function() return true end
+    advance(30)
+    check(st.opens == 0, "en combate no se abre nada")
+    InCombatLockdown = function() return false end
+    st.frameShown = true     -- el usuario tiene SU profesión abierta
+    advance(15)
+    check(st.opens == 0 and st.alpha == 1, "con una profesión del usuario abierta no se toca (alpha " .. st.alpha .. ")")
+    st.frameShown = false    -- la cierra
+    advance(40)
+    check(st.opens == 3 and CrafterFinderDB.chars.Jugador.profs[185] and CrafterFinderDB.chars.Jugador.profs[129], "al despejarse se cargan las tres")
+    -- empezar un combate a mitad de una carga: se cierra y se restaura al instante, y se reanuda luego
+    boot("Jugador", "Player-0000-00000000", evilly())
+    st.restore(); st = autoClient()
+    advance(10); advance(0.5)
+    check(st.open ~= nil, "primera profesión abierta (en curso)")
+    ev(nil, "PLAYER_REGEN_DISABLED")
+    InCombatLockdown = function() return true end
+    advance(0.4)
+    check(not st.open and st.alpha == 1, "al empezar el combate se cierra y se restaura la ventana nativa")
+    local n = st.opens
+    advance(20)
+    check(st.opens == n, "en combate no se abre otra")
+    InCombatLockdown = function() return false end
+    advance(60)
+    check(CrafterFinderDB.chars.Jugador.profs[185] and CrafterFinderDB.chars.Jugador.profs[129], "tras el combate se completan")
+    noErrors("combate / ventana del usuario")
+    st.restore()
+end)
+
+group("15c carga automática: clic en una pestaña sin datos muestra «cargando…» y se rellena sola; desactualizada se refresca", function()
+    boot("Jugador", "Player-0000-00000000", evilly())
+    local st = autoClient()
+    ns.ShowOwn("Cooking", 185)       -- clic en la pestaña de Cocina (sin datos guardados)
+    check(shown and shown.unscanned and shown.loading, "la pestaña muestra el estado «cargando» (data.loading)")
+    local lab = {}
+    for _, tb in ipairs(ns.TabsState()) do lab[#lab + 1] = tb.name end
+    check(table.concat(lab, "|"):find("cargando", 1, true) ~= nil, "la pestaña dice «cargando…» (" .. table.concat(lab, "|") .. ")")
+    advance(4)
+    check(shown and shown.name == "Cooking" and #shown.recipes == 3 and not shown.unscanned and not shown.loading,
+        "al terminar la ventana se rellena sola con las 3 recetas")
+    check(st.opens == 1 and st.order[1] == 185, "se abrió solo Cocina (clic)")
+    -- desactualizada: lectura de hace 10 días → al hacer clic se vuelve a leer
+    CrafterFinderDB.chars.Jugador.profs[197].time = os.time() - 10 * 86400
+    ns.ShowOwn("Tailoring", 197)
+    check(shown and #shown.recipes == 1 and not shown.unscanned, "mientras recarga se siguen viendo las recetas guardadas")
+    advance(5)
+    check(st.order[2] == 197 and #CrafterFinderDB.chars.Jugador.profs[197].recipes == 2, "Sastrería antigua releída (2 recetas)")
+    -- reciente: no se vuelve a abrir
+    local function opened197() local c = 0; for _, id in ipairs(st.order) do if id == 197 then c = c + 1 end end; return c end
+    ns.ShowOwn("Tailoring", 197); advance(5)
+    check(opened197() == 1, "con datos recientes el clic no vuelve a abrirla")
+    noErrors("clic en pestaña")
+    st.restore()
+end)
+
+group("15d carga automática: si el juego no la permite se dice claro, se deja el aviso de siempre y no se insiste", function()
+    boot("Jugador", "Player-0000-00000000", evilly())
+    local st = autoClient({ error = true })
+    ns.ShowOwn("Cooking", 185); advance(5)
+    check(shown and shown.unscanned and not shown.loading, "deja de cargar y muestra el aviso de siempre")
+    check(shown and shown.failNote and shown.failNote:find("OpenTradeSkill", 1, true) and shown.failNote:find("tecla K", 1, true), "el resultado dice claramente que OpenTradeSkill no se permite (" .. tostring(shown and shown.failNote) .. ")")
+    local blob = table.concat(CrafterFinderDB.debuglog or {}, "\n")
+    check(blob:find("ADDON_ACTION_FORBIDDEN", 1, true) and blob:find("CARGA AUTO Cooking: FALLO", 1, true), "el intento fallido queda en el registro")
+    ns.ShowOwn("Cooking", 185); advance(5)
+    check(st.opens == 0 and shown.unscanned and not shown.loading, "no se reintenta de inmediato")
+    st.restore()
+    -- se abre pero no llegan recetas
+    boot("Jugador", "Player-0000-00000000", evilly())
+    st = autoClient({ empty = true })
+    ns.ShowOwn("Cooking", 185); advance(11)
+    check(st.opens == 1 and st.closes == 1 and st.alpha == 1 and not st.frameShown, "sin recetas: se cierra y se restaura la ventana")
+    check(shown and shown.unscanned and shown.failNote, "sin recetas: queda el aviso y la causa")
+    st.restore()
+    -- este cliente no tiene OpenTradeSkill
+    boot("Jugador", "Player-0000-00000000", evilly())
+    st = autoClient({ noOpen = true })
+    ns.ShowOwn("Cooking", 185); advance(5)
+    check(shown and shown.failNote and shown.failNote:find("no tiene OpenTradeSkill", 1, true), "sin OpenTradeSkill se explica")
+    noErrors("API sin permiso")
+    st.restore()
+end)
 print(("\n%d comprobaciones, %d fallos"):format(total, fails))
 if fails > 0 then os.exit(1) end
 print("SEGURIDAD OK")
