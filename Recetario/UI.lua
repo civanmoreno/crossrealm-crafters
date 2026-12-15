@@ -970,7 +970,9 @@ local function createFrame()
     local whisper = makeButton(frame, 100, 28, T.WHISPER, true)
     whisper:SetPoint("BOTTOMRIGHT", -16, 9)
     whisper:SetScript("OnClick", function()
-        if state.owner then ChatFrame_OpenChat("/w " .. state.owner .. " ") end
+        -- solo un nombre de jugador (sin espacios, barras ni códigos): nunca se arma un comando con texto ajeno
+        local who = state.owner and tostring(state.owner):gsub("[%c%s|/]", "")
+        if who and who ~= "" then ChatFrame_OpenChat("/w " .. who .. " ") end
     end)
     frame.whisper = whisper
     local collapse = makeButton(frame, 112, 28, T.COLLAPSE, false)
@@ -995,7 +997,11 @@ end
 
 function ns.ShowData(sender, data)
     if not frame then createFrame() end
-    local owner = data.owner or sender
+    -- el nombre del jugador y los textos que se pintan nunca llevan «|» (colores, enlaces |H, texturas |T)
+    local plain = ns.Plain or function(s) return (tostring(s or ""):gsub("|", "")) end
+    local owner = plain(data.owner or sender, 64)
+    data.name = data.name and plain(data.name, 60) or data.name
+    data.notice = data.notice and plain(data.notice, 200) or data.notice
     if ns.dlog then ns.dlog(("MUESTRA: jugador=%s GUID=%s profesión=%s id=%s recetas=%d"):format(tostring(owner), tostring(data.guid), tostring(data.name), tostring(data.id), #data.recipes)) end
     state.data, state.owner, state.query = data, sender, ""
     state.collapsed = {}

@@ -24,7 +24,7 @@ local function safe(v)
     local ok, s = pcall(function() return tostring(v) end)
     if not ok then return "<valor protegido>" end
     s = s:gsub("[\r\n]", " ")
-    if #s > 600 then s = s:sub(1, 600) .. "…(+" .. (#s - 600) .. ")" end
+    if #s > 400 then s = s:sub(1, 400) .. "…(+" .. (#s - 400) .. ")" end
     return s
 end
 Log.safe = safe
@@ -251,7 +251,7 @@ function Log.Begin(link, text, button)
     db.logSeq = (db.logSeq or 0) + 1
     local s = {
         n = db.logSeq, fecha = nowDate("%Y-%m-%d %H:%M:%S"), version = ns.version or "?",
-        enlace = link, texto = text, boton = button, t0 = GetTime and GetTime() or 0,
+        enlace = safe(link), texto = safe(text), boton = safe(button), t0 = GetTime and GetTime() or 0,
         lines = {}, open = true,
     }
     local list = c

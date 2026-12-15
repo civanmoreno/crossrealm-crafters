@@ -607,7 +607,7 @@ do
   local replies = {}
   for _, m in ipairs(ans) do replies[#replies + 1] = {(m[1]:gsub("%^" .. nonce .. "%^", "^" .. nonce2 .. "^", 1)), m[2], m[3]} end
   shown = nil
-  deliver(replies, "CHANNEL", "Alice-Realm")
+  deliver(replies, "CHANNEL", "Alice-SanguinariadelSur")   -- el remitente real lleva el mismo reino que el destino
   assert(shown and #shown.recipes == 30 and not shown.fromCache and not shown.notice, "Bob ve las 30 recetas del dueño sin aviso de caché")
   assert(shown.cur == 300 and shown.max == 375 and #shown.cats == 2 and shown.recipes[1].reag[1][2] == 2, "contenido")
   assert(DBS.Bob.cache["Alice|alquimia"] and DBS.Bob.cache["Alice|alquimia"].guid == "Player-1-ALI", "guardado en caché con GUID")

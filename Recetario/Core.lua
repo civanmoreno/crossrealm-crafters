@@ -4,9 +4,22 @@ _G.RecetarioNS = ns
 
 ns.PREFIX = "Recetario"
 local PAYLOAD = 225      -- bytes de datos por mensaje (límite 255 incluyendo el prefijo)
-local SEND_INTERVAL = 0.25
+local SEND_INTERVAL = 0.3   -- ~3,3 mensajes/s (≈750 B/s): por debajo del límite de ChatThrottleLib (800 B/s)
 local REPLY_TIMEOUT = 5
 local STALL_TIMEOUT = 15
+-- Límites de seguridad: todo lo que llega por la red es no confiable
+local MAX_CHUNKS = 600        -- trozos por respuesta (600×225 ≈ 135 KB; una profesión real usa ~40)
+local MAX_RECIPES = 600       -- recetas por respuesta
+local MAX_CATS = 60
+local MAX_REAG = 8
+local MAX_CACHE = 30          -- entradas de db.cache (se descartan las más antiguas)
+local MAX_QUEUE = 600         -- mensajes en la cola de envío
+local MAX_DIAG_LINE = 400
+local REPLY_WINDOW = 60       -- ventana (s) de los límites de respuesta
+local REPLY_PER_SENDER = 3    -- respuestas completas por remitente y ventana
+local REPLY_GLOBAL = 10       -- respuestas completas totales por ventana
+local REPLY_CACHE = 4         -- respuestas desde caché (en nombre de otros) por ventana
+local MAX_CACHE_TIMERS = 3    -- respuestas de caché programadas a la vez
 
 local es = (GetLocale() or ""):sub(1, 2) == "es"
 local L = es and {
@@ -70,7 +83,10 @@ local function LG(text) local l = ns.Log; if l then l.Add(text) end end
 local function LGEND(result, why) local l = ns.Log; if l then l.End(result, why) end end
 local function sf(v) local l = ns.Log; return l and l.safe(v) or tostring(v) end
 
+-- Los avisos pueden llevar nombres venidos de la red: se escapa «|» (así no hay colores ni enlaces |H ni texturas |T)
+-- y se quitan los caracteres de control. El color del aviso lo pone esta función.
 local function say(msg)
+    msg = tostring(msg):gsub("%c", " "):gsub("|", "||")
     LG("AVISO EN CHAT: " .. msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cffffff00" .. msg .. "|r")
 end
@@ -85,6 +101,37 @@ local apiTry          -- intento de enlace en curso: { target, hint, guid, skill
 -- Captura de recetas propias
 --------------------------------------------------------------------------
 local function clean(s) return (tostring(s or ""):gsub("[%^~|\n\r\t]", " ")) end
+
+-- Texto recibido de la red → texto inofensivo: sin «|» (colores, enlaces, texturas), sin caracteres de control,
+-- sin separadores del protocolo y con longitud máxima (sin cortar un carácter UTF-8 por la mitad).
+local function plain(s, max)
+    s = tostring(s or ""):gsub("[%c|%^~]", " ")
+    max = max or 60
+    if #s > max then
+        s = s:sub(1, max)
+        local i = #s
+        while i > 0 do   -- quitar un carácter multibyte cortado al final
+            local b = s:byte(i)
+            if b < 128 then break end
+            if b >= 192 then s = s:sub(1, i - 1); break end
+            i = i - 1
+        end
+    end
+    return (strtrim and strtrim(s) or s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+ns.Plain = plain
+
+-- Número recibido: solo dígitos (con signo opcional), ≤ 12 caracteres; se acota a [lo, hi]. Si es basura devuelve def.
+-- (tonumber acepta "inf", "nan", "0x10", "1e999"…, que no deben entrar nunca.)
+local function num(s, lo, hi, def)
+    if type(s) ~= "string" and type(s) ~= "number" then return def end
+    s = tostring(s)
+    if #s > 12 or not s:match("^%-?%d+$") then return def end
+    local n = tonumber(s)
+    if not n or n ~= n then return def end
+    return math.max(lo, math.min(hi, n))
+end
+ns.SafeNum = num
 
 ns.dlog = function() end   -- se sustituye por dsay más abajo
 
@@ -426,22 +473,33 @@ local function encodeRecipes(p)
     return table.concat(rec, "~")
 end
 
-local function decodeRecipes(str)
+-- Decodifica recetas recibidas (NO confiables): campos validados, textos saneados, cantidades acotadas.
+-- ncats = nº de categorías recibidas (una categoría fuera de rango pasa a la 1).
+local function decodeRecipes(str, ncats)
     local out = {}
     for _, rs in ipairs(split(str, "~")) do
+        if #out >= MAX_RECIPES then break end
         local f = split(rs, "^")
         if #f >= 5 then
-            local reag = {}
-            if f[6] and f[6] ~= "" then
-                for _, x in ipairs(split(f[6], ",")) do
-                    local item, n = x:match("^(%d+):(%d+)$")
-                    if item then reag[#reag + 1] = { tonumber(item), tonumber(n) } end
+            local id = num(f[1], 1, 99999999, nil)
+            local name = plain(f[5], 80)
+            if id and name ~= "" then
+                local reag = {}
+                if f[6] and f[6] ~= "" then
+                    for _, x in ipairs(split(f[6], ",")) do
+                        if #reag >= MAX_REAG then break end
+                        local item, n = x:match("^(%d+):(%d+)$")
+                        item, n = num(item, 1, 99999999, nil), num(n, 1, 9999, nil)
+                        if item and n then reag[#reag + 1] = { item, n } end
+                    end
                 end
+                local cat = num(f[2], 1, MAX_CATS, 1)
+                if (ncats or 0) > 0 and cat > ncats then cat = 1 end
+                out[#out + 1] = {
+                    id = id, cat = cat, diff = num(f[3], 0, 4, 0),
+                    icon = num(f[4], 0, 99999999, 0), name = name, reag = reag,
+                }
             end
-            out[#out + 1] = {
-                id = tonumber(f[1]), cat = tonumber(f[2]) or 1, diff = tonumber(f[3]) or 0,
-                icon = tonumber(f[4]) or 0, name = f[5], reag = reag,
-            }
         end
     end
     return out
@@ -572,7 +630,9 @@ local function pump()
     end
 end
 
+function ns.QueueLength() return #queue end
 local function enqueue(text, target, chan)
+    if #queue >= MAX_QUEUE then LG("ADDON: cola de envío llena, mensaje descartado"); return end
     queue[#queue + 1] = { text = text, target = target, chan = chan }
     if not ticker then ticker = C_Timer.NewTicker(SEND_INTERVAL, pump) end
 end
@@ -612,6 +672,10 @@ local function sendData(p, meta, target, ctx)
     local body = table.concat(p.cats or {}, "~") .. "\t" .. encodeRecipes(p)
     local size = ctx and CHAN_PAYLOAD or PAYLOAD
     local n = math.max(1, math.ceil(#body / size))
+    if n > MAX_CHUNKS or #queue + n + 1 > MAX_QUEUE then
+        LG(("ADDON: respuesta de %d trozos descartada (límite %d / cola %d)"):format(n, MAX_CHUNKS, #queue))
+        return
+    end
     local sid = tostring(math.random(1000, 9999))
     reply(table.concat({ "H", sid, n, p.id or 0, p.name or "?", p.cur or "", p.max or "", meta.level or 0, meta.class or "",
         #p.recipes, meta.ownerSid or "", meta.dataTime or 0, meta.cached and 1 or 0, meta.ownerName or "" }, "^"), target, ctx)
@@ -654,7 +718,10 @@ local function findCached(sid, hint, sl)
     if not (db and db.cache and sid) then return end
     local best
     for _, d in pairs(db.cache) do
-        if type(d) == "table" and d.guid and sidOf(d.guid) == sid and d.recipes and #d.recipes > 0 then
+        -- solo se comparten datos obtenidos del juego o del propio dueño: nunca los que yo recibí de caché de otro
+        -- (así un dato falso no se propaga de jugador en jugador)
+        if type(d) == "table" and not d.fromCache and d.guid and sidOf(d.guid) == sid
+            and type(d.recipes) == "table" and #d.recipes > 0 then
             local match = (sl and (d.skillLine == sl or d.id == sl))
                 or (hint and hint ~= "" and (d.name or ""):lower() == hint:lower())
             if match and (not best or (d.dataTime or d.time or 0) > (best.dataTime or best.time or 0)) then best = d end
@@ -664,10 +731,40 @@ local function findCached(sid, hint, sl)
 end
 
 -- Petición Q^profesión^skillLine^nonce. via = "WHISPER" (a mí) o "CHANNEL" (destSid = a quién va dirigida).
+-- Límite de respuestas (anti-abuso): ventana deslizante por remitente, total y de caché.
+local replyHits = { sender = {}, all = {}, cache = {} }
+local cacheTimers = 0
+local function hits(list, now)
+    while list[1] and now - list[1] >= REPLY_WINDOW do table.remove(list, 1) end
+    return list
+end
+-- true (y lo anota) si se puede responder ahora a este remitente
+local function allowReply(sender, now)
+    local per = replyHits.sender
+    local n = 0
+    for _ in pairs(per) do n = n + 1 end
+    if n > 200 then replyHits.sender = {}; per = replyHits.sender end
+    local ls = hits(per[sender] or {}, now)
+    local la = hits(replyHits.all, now)
+    if #ls >= REPLY_PER_SENDER or #la >= REPLY_GLOBAL then return false end
+    ls[#ls + 1] = now; la[#la + 1] = now
+    per[sender] = ls
+    return true
+end
+local function allowCacheReply(now)
+    local lc = hits(replyHits.cache, now)
+    if #lc >= REPLY_CACHE or cacheTimers >= MAX_CACHE_TIMERS then return false end
+    lc[#lc + 1] = now
+    return true
+end
+
+local function validNonce(s) return type(s) == "string" and #s >= 1 and #s <= 12 and s:match("^%w+$") and s or nil end
+
 local function handleQuery(text, sender, via, destSid, srcSid)
     local f = split(text, "^")
-    local hint, sl, nonce = f[2] or "", tonumber(f[3]), f[4]
+    local hint, sl, nonce = plain(f[2] or "", 40), num(f[3], 1, 99999999, nil), validNonce(f[4])
     local now = GetTime()
+    if via == "CHANNEL" and not srcSid then return end
     prune(answered); prune(seenReply)
     if nonce and nonce ~= "" and answered[nonce] then
         LG(("ADDON: petición %s de %s ya atendida por la otra vía: se ignora"):format(sf(nonce), sf(sender)))
@@ -675,6 +772,11 @@ local function handleQuery(text, sender, via, destSid, srcSid)
     end
     local ctx = (via == "CHANNEL") and { dest = srcSid, nonce = nonce or "0" } or nil
     if via ~= "CHANNEL" or destSid == mySid() then
+        if not allowReply(sender, now) then
+            LG(("ADDON: petición de %s ignorada (límite de %d respuestas por %ds o %d en total)"):format(
+                sf(sender), REPLY_PER_SENDER, REPLY_WINDOW, REPLY_GLOBAL))
+            return
+        end
         if nonce and nonce ~= "" then answered[nonce] = now end
         LG(("ADDON: soy el dueño; respondo a %s por %s (destino exacto de la respuesta: %s)"):format(
             sf(sender), via, ctx and (CHANNEL .. " → GUID " .. sf(srcSid)) or sf(sender)))
@@ -688,9 +790,15 @@ local function handleQuery(text, sender, via, destSid, srcSid)
     -- petición por el canal para otro jugador: si tengo su caché, respondo en su nombre (tras esperar al dueño)
     local d = findCached(destSid, hint, sl)
     if not d then return end
+    if not allowCacheReply(now) then
+        LG("CACHÉ: límite de respuestas de caché alcanzado, se ignora la petición de " .. sf(sender))
+        return
+    end
     local delay = CACHE_DELAY + math.random() * 2
     LG(("CACHÉ: tengo datos de GUID %s (%s); responderé en %.1fs si el dueño no lo hace"):format(sf(destSid), sf(d.name), delay))
+    cacheTimers = cacheTimers + 1
     C_Timer.After(delay, function()
+        cacheTimers = math.max(0, cacheTimers - 1)
         if nonce and nonce ~= "" and (seenReply[nonce] or answered[nonce]) then
             LG("CACHÉ: alguien ya respondió, me callo")
             return
@@ -758,35 +866,80 @@ function ns.Request(target, hint, fallback, guid, skillLine)
     return ok
 end
 
+-- ¿el remitente del mensaje es el dueño del enlace pedido? (nombre y, si ambos lo traen, reino)
+local function fromOwner(sender, p)
+    if not (p and p.target and type(sender) == "string") then return false end
+    local a, b = sender, tostring(p.target)
+    if shortName(a):lower() ~= shortName(b):lower() then return false end
+    local ra, rb = a:match("%-(.+)$"), b:match("%-(.+)$")
+    if ra and rb and ra:gsub("[%s%-']", ""):lower() ~= rb:gsub("[%s%-']", ""):lower() then return false end
+    return true
+end
+
+-- caché local: máximo MAX_CACHE entradas, se descartan las más antiguas y las que no tienen forma de receta
+local cacheOrder = 0
+local function stampCache(d) cacheOrder = cacheOrder + 1; d.o = cacheOrder end   -- orden de llegada (desempata la hora)
+local function trimCache()
+    if not (db and db.cache) then return end
+    local list = {}
+    for k, d in pairs(db.cache) do
+        if type(d) ~= "table" or type(d.recipes) ~= "table" then db.cache[k] = nil
+        else list[#list + 1] = { k = k, t = tonumber(d.time) or tonumber(d.dataTime) or 0, o = tonumber(d.o) or 0 } end
+    end
+    if #list > MAX_CACHE then
+        table.sort(list, function(a, b)
+            if a.t ~= b.t then return a.t < b.t end
+            if a.o ~= b.o then return a.o < b.o end
+            return a.k < b.k
+        end)
+        for i = 1, #list - MAX_CACHE do db.cache[list[i].k] = nil end
+    end
+end
+ns.TrimCache = trimCache
+
 local function finish(sender, s, via, p)
     local hdr = s.hdr
     local body = table.concat(s.parts)
     local catStr, recStr = body:match("^([^\t]*)\t(.*)$")
     if not catStr then catStr, recStr = "", body end
-    local ownerShort = (hdr.ownerName and hdr.ownerName ~= "") and hdr.ownerName or shortName(sender)
-    local key = p and p.key or ownerShort
     sessions[sender .. "|" .. via] = nil
-    -- seguridad: las recetas deben ser del jugador pedido (nunca mostrar las de otra persona)
-    if p and p.destSid and hdr.ownerSid ~= "" and hdr.ownerSid ~= p.destSid then
-        LG(("ADDON: respuesta DESCARTADA: son datos del GUID %s y se pidieron los de %s"):format(sf(hdr.ownerSid), sf(p.destSid)))
+    if not p then return end   -- sin petición propia no se acepta nada (respuestas no pedidas)
+    local key = p.key
+    -- seguridad: las recetas deben ser del jugador pedido (nunca mostrar las de otra persona). Si conocemos su GUID,
+    -- la cabecera tiene que traerlo y coincidir (una cabecera sin GUID no vale).
+    local want = p.destSid or sidOf(p.guid)
+    if want and hdr.ownerSid ~= want then
+        LG(("ADDON: respuesta DESCARTADA: son datos del GUID %s y se pidieron los de %s"):format(sf(hdr.ownerSid), sf(want)))
         return
     end
+    -- quien no es el dueño del enlace nunca se hace pasar por él: sus datos se marcan siempre como de caché
+    local cachedData = hdr.cached or not fromOwner(sender, p)
+    local cats = {}
+    if catStr ~= "" then
+        for _, c in ipairs(split(catStr, "~")) do
+            if #cats >= MAX_CATS then break end
+            cats[#cats + 1] = plain(c, 60)
+        end
+    end
+    local now = time()
     local data = {
         id = hdr.id, name = hdr.name, cur = hdr.cur, max = hdr.max, level = hdr.level,
-        class = hdr.class, cats = split(catStr, "~"), recipes = decodeRecipes(recStr),
-        time = time(), owner = key, providedBy = shortName(sender), via = via,
-        guid = (hdr.ownerSid ~= "" and ("Player-" .. hdr.ownerSid)) or (p and p.guid) or nil,
-        skillLine = p and p.skillLine or hdr.id,
-        dataTime = hdr.dataTime > 0 and hdr.dataTime or time(),
+        class = hdr.class, cats = cats, recipes = decodeRecipes(recStr, #cats),
+        time = now, owner = key, providedBy = plain(shortName(sender), 40), via = via,
+        -- el GUID solo es el que pedimos (verificado arriba); sin GUID propio no se comparte luego en nombre de nadie
+        guid = want and ("Player-" .. want) or nil,
+        skillLine = p.skillLine or hdr.id,
+        dataTime = (hdr.dataTime > 0 and hdr.dataTime <= now + 86400) and hdr.dataTime or now,
     }
-    if catStr == "" then data.cats = {} end
-    if hdr.cached then
+    if cachedData then
         data.fromCache = true
-        data.notice = L.NOTICE_CACHE:format(shortName(sender), fmtDate(data.dataTime))
+        data.notice = L.NOTICE_CACHE:format(plain(shortName(sender), 40), fmtDate(data.dataTime))
     end
     local ckey = key .. "|" .. tostring(data.name or ""):lower()
     local old = db.cache[ckey]
-    if not hdr.cached or not old or (old.dataTime or old.time or 0) <= data.dataTime then db.cache[ckey] = data end
+    -- unos datos de caché (o de alguien que no es el dueño) nunca pisan datos del propio dueño o del juego
+    local replace = not old or (not cachedData) or (old.fromCache and (old.dataTime or old.time or 0) <= data.dataTime)
+    if replace and #data.recipes > 0 then stampCache(data); db.cache[ckey] = data; trimCache() end
     local entry = p
     if entry then
         if pending[entry.key] == entry then pending[entry.key] = nil end
@@ -799,19 +952,24 @@ local function finish(sender, s, via, p)
         LG("ADDON: respuesta descartada (no corresponde a la petición actual)")
         return
     end
-    if hdr.cached then
+    if #data.recipes == 0 then
+        LG("ADDON: respuesta sin recetas válidas: no se muestra")
+        return
+    end
+    if cachedData then
         say(L.LOADED_CACHE:format(#data.recipes, key, shortName(sender), fmtDate(data.dataTime)))
     else
         say(L.LOADED:format(#data.recipes, shortName(sender)))
     end
     ns.ShowData(entry.target or sender, data)
     LGEND("ÉXITO", ("recetas recibidas por %s: %d (%s)"):format(via == "CHANNEL" and ("el canal " .. CHANNEL) or "susurro de addon",
-        #data.recipes, hdr.cached and ("DE CACHÉ enviada por " .. shortName(sender)) or "el otro jugador SÍ tiene Recetario"))
+        #data.recipes, cachedData and ("DE CACHÉ enviada por " .. shortName(sender)) or "el otro jugador SÍ tiene Recetario"))
 end
 
 -- via: "WHISPER" o "CHANNEL" (en el canal, nonce identifica mi petición)
 local function onMessage(text, sender, via, nonce)
     via = via or "WHISPER"
+    if type(text) ~= "string" or type(sender) ~= "string" or sender == "" then return end
     local kind = text:sub(1, 1)
     local function pendingFor()
         if via == "CHANNEL" then return nonce and byNonce[nonce] end
@@ -821,8 +979,9 @@ local function onMessage(text, sender, via, nonce)
         handleQuery(text, sender, via)
     elseif kind == "E" then
         local p = pendingFor()
-        if via == "CHANNEL" and not p then return end
-        if p then p.got = true end
+        -- sin petición propia no hay nada que contestar; por el canal solo vale el «sin datos» del dueño
+        if not p or (via == "CHANNEL" and not fromOwner(sender, p)) then return end
+        p.got = true
         if p and p.seq == reqSeq then
             LGEND("FALLO", "el otro jugador tiene Recetario pero respondió «sin datos» (no ha guardado esa profesión) y la API tampoco devolvió nada")
         end
@@ -834,24 +993,37 @@ local function onMessage(text, sender, via, nonce)
         if p and p.fallback then p.fallback() end
     elseif kind == "H" then
         local f = split(text, "^")
-        local n = tonumber(f[3])
-        if not n or n < 1 or n > 2000 then return end
-        local p = pendingFor()
-        if via == "CHANNEL" and not p then
-            LG("ADDON CANAL: cabecera sin petición vigente (nonce " .. sf(nonce) .. "): ignorada")
+        local n = num(f[3], 1, MAX_CHUNKS, nil)   -- «miles de trozos» → rechazado (memoria)
+        local raw = tonumber(f[3]) or 0
+        if not n or raw < 1 or raw > MAX_CHUNKS then
+            LG("ADDON: cabecera con nº de trozos no válido (" .. sf(f[3]) .. "): ignorada")
             return
         end
-        if p then p.got = true end
-        LG(("ADDON: cabecera H de %s por %s: %d trozos, profesión=%s, recetas=%s, caché=%s"):format(sf(sender), via, n, sf(f[5]), sf(f[10]), sf(f[13])))
-        local skey = sender .. "|" .. via
-        sessions[skey] = {
-            sid = f[2], n = n, parts = {}, count = 0, t = GetTime(), p = p,
-            hdr = { id = tonumber(f[4]), name = f[5] or "?", cur = tonumber(f[6]), max = tonumber(f[7]),
-                level = tonumber(f[8]) or 0, class = f[9], total = tonumber(f[10]) or 0,
-                ownerSid = f[11] or "", dataTime = tonumber(f[12]) or 0, cached = f[13] == "1", ownerName = f[14] or "" },
-        }
-        say(L.LOADING:format(shortName(sender), 0, n))
         local sid = f[2]
+        if type(sid) ~= "string" or #sid < 1 or #sid > 12 or not sid:match("^%w+$") then return end
+        local p = pendingFor()
+        if not p then   -- respuestas no pedidas (susurro o canal sin petición vigente): nunca se aceptan
+            LG("ADDON: cabecera sin petición vigente de " .. sf(sender) .. " (" .. via .. "): ignorada")
+            return
+        end
+        p.got = true
+        LG(("ADDON: cabecera H de %s por %s: %d trozos, profesión=%s, recetas=%s, caché=%s"):format(sf(sender), via, n, sf(f[5]), sf(f[10]), sf(f[13])))
+        prune(sessions)
+        local skey = sender .. "|" .. via
+        local ownerSid = f[11]
+        if type(ownerSid) ~= "string" or #ownerSid > 40 or not ownerSid:match("^%d+%-%w+$") then ownerSid = "" end
+        local class = plain(f[9], 20)
+        if not class:match("^%u+$") then class = "" end
+        local hadSession = sessions[skey] ~= nil
+        sessions[skey] = {
+            sid = sid, n = n, parts = {}, count = 0, t = GetTime(), p = p,
+            hdr = { id = num(f[4], 0, 99999999, 0), name = plain(f[5], 60), cur = num(f[6], 0, 100000, nil),
+                max = num(f[7], 0, 100000, nil), level = num(f[8], 0, 999, 0), class = class,
+                total = num(f[10], 0, MAX_RECIPES, 0), ownerSid = ownerSid, dataTime = num(f[12], 0, 4102444800, 0),
+                cached = f[13] == "1", ownerName = plain(f[14], 40) },
+        }
+        if sessions[skey].hdr.name == "" then sessions[skey].hdr.name = "?" end
+        if not hadSession then say(L.LOADING:format(plain(shortName(sender), 40), 0, n)) end
         C_Timer.After(STALL_TIMEOUT, function()
             local s = sessions[skey]
             if s and s.sid == sid and s.count < s.n and GetTime() - s.t >= STALL_TIMEOUT then sessions[skey] = nil end
@@ -860,8 +1032,8 @@ local function onMessage(text, sender, via, nonce)
         local sid, i, payload = text:match("^D%^([^%^]*)%^(%d+)%^(.*)$")
         local s = sessions[sender .. "|" .. via]
         if not (s and s.sid == sid) then return end
-        i = tonumber(i)
-        if i < 1 or i > s.n or s.parts[i] then return end
+        i = num(i, 0, 99999999, 0)
+        if i < 1 or i > s.n or s.parts[i] or #payload > 255 then return end
         s.parts[i] = payload
         s.count = s.count + 1
         s.t = GetTime()
@@ -875,8 +1047,11 @@ end
 
 -- mensaje recibido por el canal oculto: N^destinatario^remitente^nonce^mensaje
 local function onChannel(text, sender)
+    if type(text) ~= "string" or type(sender) ~= "string" or sender == "" then return end
     local dest, src, nonce, inner = text:match("^N%^([^%^]*)%^([^%^]*)%^([^%^]*)%^(.*)$")
     if not dest then return end
+    -- campos del sobre validados (se usan como claves de tablas y se reenvían en las respuestas)
+    if #dest > 40 or #src > 40 or not dest:match("^[%w%-]+$") or not src:match("^[%w%-]+$") or not validNonce(nonce) then return end
     if src == mySid() then return end   -- eco de lo que envié yo
     local kind = inner:sub(1, 1)
     if kind == "Q" then
@@ -903,6 +1078,7 @@ end
 -- (CHAT_MSG_*), 3) tabla realmID→nombre (LibRealmInfo / GetRealmInfoByID / C_RealmList si existen).
 -- Si el realmID del GUID ≠ el propio, el jugador es de otro reino aunque no se sepa el nombre del reino.
 local chatAuthor = {}      -- [GUID] = { author = "Nombre-Reino", how = "remitente"|"enlace" }
+local chatCount = 0
 local unknownRealm = {}    -- [GUID] = true: otro reino pero sin nombre de reino (solo canal oculto, sin susurro)
 local CHAT_EVENTS = { "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_EMOTE", "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER",
     "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING",
@@ -927,14 +1103,22 @@ function ns.NoteChat(text, author, senderGuid)
     local ok = pcall(function()
         if type(author) ~= "string" or author == "" then return end
         if type(senderGuid) ~= "string" or not senderGuid:find("^Player%-") then senderGuid = nil end
+        if #author > 80 then return end
+        local function set(g, rec)   -- memoria acotada: como mucho 500 jugadores recordados
+            if not chatAuthor[g] then
+                chatCount = chatCount + 1
+                if chatCount > 500 then chatAuthor = {}; chatCount = 1 end
+            end
+            chatAuthor[g] = rec
+        end
         if senderGuid then
-            chatAuthor[senderGuid] = { author = author, how = "remitente del mensaje" }
+            set(senderGuid, { author = author, how = "remitente del mensaje" })
         end
         if type(text) == "string" then
             for g in text:gmatch("|Htrade:(Player%-[%w%-]+):") do
                 -- el enlace es del remitente (lo normal); si no hay GUID de remitente, se supone igual
                 if not senderGuid or senderGuid == g then
-                    chatAuthor[g] = chatAuthor[g] or { author = author, how = "autor del mensaje con el enlace" }
+                    if not chatAuthor[g] then set(g, { author = author, how = "autor del mensaje con el enlace" }) end
                 end
             end
         end
@@ -1144,7 +1328,9 @@ local function parseTradeLink(link, text)
     LG(("DESTINO ADDON: GUID=%s nombre=%s reino normalizado=%s reino propio=%s otro reino=%s vía=%s → destino exacto=%s%s"):format(
         sf(guid), sf(name), sf(nrealm), sf(own), sf(foreign), sf(how), sf(target),
         unknown and " (reino desconocido: NO se susurra, solo canal por GUID)" or ""))
+    -- el texto del enlace lo escribe quien lo envía: se sanea (sin colores ni enlaces) y se acota
     local hint = type(text) == "string" and text:match("%[(.-)%]") or nil
+    if hint then hint = plain(hint, 40); if hint == "" then hint = nil end end
     local fields = {}
     for part in link:gmatch("[^:]+") do fields[#fields + 1] = part end
     -- trade:GUID:spellID:skillLineID
@@ -1164,7 +1350,9 @@ local function dlog(msg, quiet)
         db.diag = db.diag or {}
         local t = db.diag
         local stamp = date and date("%H:%M:%S") or "?"
-        t[#t + 1] = stamp .. " " .. (tostring(msg):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+        local line = stamp .. " " .. (tostring(msg):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+        if #line > MAX_DIAG_LINE then line = line:sub(1, MAX_DIAG_LINE) .. "…" end
+        t[#t + 1] = line
         while #t > DIAG_MAX_LINES do table.remove(t, 1) end
     end
 end
@@ -1179,6 +1367,15 @@ end
 -- Vía 1 (sin addon en el otro jugador): pedir los datos al juego por C_TradeSkillUI
 --------------------------------------------------------------------------
 local API_TIMEOUT = 4
+
+-- Llama al manejador original de Blizzard con securecall: como el script del ChatFrame ahora es código del addon
+-- (inseguro), llamar a orig directamente lo ejecutaría "manchado" (taint) y podría bloquear acciones protegidas
+-- de otros enlaces (menús de jugador, etc.). securecall limpia esa mancha para la llamada.
+function ns.SecureCall(fn, ...)
+    local sc = securecallfunction or securecall
+    if sc then return sc(fn, ...) end
+    return fn(...)
+end
 
 local hiddenFrames = {}
 
@@ -1264,7 +1461,9 @@ local function finishApi(try, reason)
             cats = prof.cats, recipes = prof.recipes, time = time(), owner = key,
             guid = try.guid, skillLine = try.skillLine,
         }
+        stampCache(data)
         db.cache[key .. "|" .. prof.name:lower()] = data
+        trimCache()
         say(L.API_OK:format(#data.recipes, key))
         ns.ShowData(try.target, data)
         LGEND("ÉXITO", ("la API del juego devolvió %d recetas de %s (%s) nivel=%s/%s (fuente %s), lectura por «%s», %.2fs tras el clic"):format(
@@ -1311,7 +1510,7 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
     hideNative()
     -- se deja que el juego procese el enlace (así pide los datos al servidor) con la ventana oculta
     if orig then
-        local okc, errc = pcall(orig, self, link, text, "LeftButton")
+        local okc, errc = pcall(ns.SecureCall, orig, self, link, text, "LeftButton")
         LG(("manejador original OnHyperlinkClick llamado → ok=%s %s"):format(sf(okc), okc and "" or ("error=" .. sf(errc))))
     end
     C_Timer.After(API_TIMEOUT, function()
@@ -1484,6 +1683,12 @@ local function wrapChatFrame(cf)
     if not orig then return end
     cf.recetarioWrapped = true
     cf:SetScript("OnHyperlinkClick", function(self, link, text, button, ...)
+        -- cualquier enlace que no sea un «trade:» en texto normal (también valores secretos de Midnight) pasa
+        -- directo al manejador de Blizzard, sin leerlo
+        if type(link) ~= "string" or (issecretvalue and (issecretvalue(link) or issecretvalue(text) or issecretvalue(button)))
+            or not link:find("^trade:") then
+            return ns.SecureCall(orig, self, link, text, button, ...)
+        end
         local ok, handled = pcall(handleTradeLink, link, text, button, orig, self)
         if not ok then
             LG("ERROR LUA en el manejador del clic: " .. sf(handled))
@@ -1491,7 +1696,7 @@ local function wrapChatFrame(cf)
             geterrorhandler()(handled)
         end
         if ok and handled then return end
-        return orig(self, link, text, button, ...)
+        return ns.SecureCall(orig, self, link, text, button, ...)
     end)
 end
 local function wrapAllChatFrames()
@@ -1537,6 +1742,14 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
                 end
             end
             for k in pairs(db.cache) do if not tostring(k):find("|", 1, true) then db.cache[k] = nil end end
+            -- límites de tamaño de lo guardado (SavedVariables): caché, diag y registro
+            ns.TrimCache()
+            if type(db.diag) == "table" then
+                while #db.diag > DIAG_MAX_LINES do table.remove(db.diag, 1) end
+            end
+            if type(db.log) == "table" then
+                while #db.log > 50 do table.remove(db.log, 1) end
+            end
         end
     elseif event == "PLAYER_LOGIN" then
         local reg = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or RegisterAddonMessagePrefix
@@ -1578,9 +1791,13 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
             ns.QueueScrape()
         end
     elseif event == "CHAT_MSG_ADDON" then
-        if a1 == ns.PREFIX and a3 ~= "CHANNEL" then
+        -- todo lo recibido es no confiable: tipos y tamaño comprobados antes de tocarlo (y sin valores secretos)
+        if issecretvalue and (issecretvalue(a1) or issecretvalue(a2) or issecretvalue(a3) or issecretvalue(a4)) then return end
+        if a1 ~= ns.PREFIX or type(a2) ~= "string" or type(a3) ~= "string" or type(a4) ~= "string"
+            or #a2 > 255 or a4 == "" then return end
+        if a3 ~= "CHANNEL" then
             LG(("ADDON RECIBIDO prefijo=%s canal=%s remitente=%s largo=%d inicio=%s"):format(
-                sf(a1), sf(a3), sf(a4), type(a2) == "string" and #a2 or 0, sf(type(a2) == "string" and a2:sub(1, 60) or a2)))
+                sf(a1), sf(a3), sf(a4), #a2, sf(a2:sub(1, 60))))
         end
         if a1 == ns.PREFIX and a3 == "WHISPER" and a2 then
             xpcall(function() onMessage(a2, a4, "WHISPER") end, geterrorhandler())

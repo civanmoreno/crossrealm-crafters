@@ -1,0 +1,751 @@
+-- Pruebas de seguridad de Recetario con la API de WoW simulada (lua5.1).
+-- Uso: lua5.1 tests/security.lua <carpeta Recetario>     (sale con código 1 si algo falla)
+-- Todo lo que llega por la red (susurro o canal RecetarioNet) se trata como no confiable.
+local ROOT = arg and arg[1] or "Recetario"
+local FILES = { "Core.lua", "Log.lua", "UI.lua" }
+
+--------------------------------------------------------------------------
+-- API simulada
+--------------------------------------------------------------------------
+local NOW = 1000
+local timers = {}
+CHAT, SENT, ERRS, TEXTS = {}, {}, {}, {}
+local SEND_RESULT = 0
+HANDLERS = {}
+SECRET = "SECRETO"          -- valor «secreto» de Midnight simulado
+TICKIV = nil
+
+local function proxy()
+    local p = {}
+    return setmetatable(p, { __index = function(t, k)
+        if k == "SetText" then return function(_, s) TEXTS[#TEXTS + 1] = s end end
+        return proxy()
+    end, __call = function() return proxy() end })
+end
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) CHAT[#CHAT + 1] = m end }
+function GetLocale() return "esES" end
+function CreateFrame(kind, name)
+    local f = proxy()
+    rawset(f, "Inset", proxy())
+    rawset(f, "GetFrameLevel", function() return 1 end)
+    local sc = {}
+    rawset(f, "scripts", sc)
+    rawset(f, "SetScript", function(self, ev, fn) sc[ev] = fn; if ev == "OnEvent" then HANDLERS[#HANDLERS + 1] = fn end end)
+    if kind == "EditBox" then
+        local txt = ""
+        rawset(f, "SetText", function(self, t) txt = t or "" end)
+        rawset(f, "GetText", function() return txt end)
+    end
+    if name then _G[name] = f end
+    return f
+end
+UIParent = proxy()
+UISpecialFrames = {}
+function tinsert(t, v) table.insert(t, v) end
+function strtrim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+C_Timer = {
+    After = function(t, fn) timers[#timers + 1] = { due = NOW + t, fn = fn } end,
+    NewTicker = function(t, fn)
+        local tk = { due = NOW + t, fn = fn, iv = t }
+        function tk:Cancel() self.dead = true end
+        TICKIV = t
+        timers[#timers + 1] = tk
+        return tk
+    end,
+}
+local function advance(dt)
+    local target = NOW + dt
+    while true do
+        local best, bi
+        for i, t in ipairs(timers) do
+            if not t.dead and t.due <= target and (not best or t.due < best.due) then best, bi = t, i end
+        end
+        if not best then break end
+        if best.due > NOW then NOW = best.due end
+        if best.iv then best.due = best.due + best.iv else table.remove(timers, bi) end
+        local ok, err = pcall(best.fn)
+        if not ok then ERRS[#ERRS + 1] = "temporizador: " .. tostring(err) end
+    end
+    NOW = target
+    for i = #timers, 1, -1 do if timers[i].dead then table.remove(timers, i) end end
+end
+local function pendingTimers()   -- temporizadores de un solo disparo (no el ticker de envío)
+    local n = 0
+    for _, t in ipairs(timers) do if not t.dead and not t.iv then n = n + 1 end end
+    return n
+end
+function GetTime() return NOW end
+date = os.date
+time = os.time
+function hooksecurefunc() end
+function CreateDataProvider(x) DP = x; return proxy() end
+function CreateScrollBoxListLinearView() return proxy() end
+ScrollUtil = { InitScrollBoxListWithScrollBar = function() end }
+function geterrorhandler() return function(e) ERRS[#ERRS + 1] = tostring(e) end end
+function issecretvalue(v) return v == SECRET end
+CURRENT, MYGUID = "Bob", "Player-2-BOB"
+function UnitName() return CURRENT end
+function UnitClass() return "Priest", "PRIEST" end
+function UnitLevel() return 80 end
+function UnitGUID() return MYGUID end
+NAMES = {}
+function GetPlayerInfoByGUID(g) if NAMES[g] then return nil, nil, "PRIEST", nil, nil, NAMES[g], "" end end
+function GetItemInfo(id) return "Objeto" .. id end
+function GetItemIcon() return 1 end
+LOCALIZED_CLASS_NAMES_MALE = { PRIEST = "Sacerdote" }
+SlashCmdList = {}
+LINKED = false
+C_TradeSkillUI = {
+    GetAllRecipeIDs = function() return {} end,
+    GetRecipeInfo = function() return nil end,
+    IsTradeSkillLinked = function() return LINKED end,
+    GetBaseProfessionInfo = function() return {} end,
+    CloseTradeSkill = function() end,
+}
+Enum = { CraftingReagentType = { Basic = 1 }, TooltipDataType = { Unit = 2 } }
+TooltipDataProcessor = { AddTooltipPostCall = function() end }
+GetChannelName = function(n) if n == "RecetarioNet" then return 5, n end return 0 end
+C_ChatInfo = {
+    RegisterAddonMessagePrefix = function() end,
+    SendAddonMessage = function(prefix, text, ch, target)
+        assert(#text + #prefix <= 255, "mensaje de addon demasiado largo: " .. #text)
+        if SEND_RESULT ~= 0 then return SEND_RESULT end
+        SENT[#SENT + 1] = { text = text, target = target, ch = ch }
+        return 0
+    end,
+}
+-- ventanas de chat y marcos nativos
+ORIG_CALLS = {}
+SC_CALLS = 0
+function securecallfunction(fn, ...) SC_CALLS = SC_CALLS + 1; return fn(...) end
+local function mkChat()
+    local cf = { scripts = {} }
+    function cf:GetScript(n) return self.scripts[n] end
+    function cf:SetScript(n, f) self.scripts[n] = f end
+    cf.scripts.OnHyperlinkClick = function(self, link, text, button, ...) ORIG_CALLS[#ORIG_CALLS + 1] = { link = link, text = text, button = button, extra = (...) } end
+    return cf
+end
+SetItemRef = function() end
+local SetItemRefBefore = SetItemRef
+
+local ns, ev, shown, shownN
+local function boot(name, guid, db)
+    timers = {}
+    CHAT, SENT, ERRS, TEXTS, ORIG_CALLS = {}, {}, {}, {}, {}
+    HANDLERS = {}
+    SEND_RESULT = 0
+    CURRENT, MYGUID = name, guid
+    NOW = NOW + 1000      -- cada grupo empieza lejos de los anteriores (ventanas de límites)
+    RecetarioDB = db or {}
+    ChatFrame1 = mkChat()
+    ns = {}
+    for _, f in ipairs(FILES) do assert(loadfile(ROOT .. "/" .. f))("Recetario", ns) end
+    ev = HANDLERS[1]
+    ev(nil, "ADDON_LOADED", "Recetario")
+    ev(nil, "PLAYER_LOGIN")
+    advance(9)
+    shown, shownN = nil, 0
+    local real = ns.ShowData
+    ns.ShowData = function(s, d) shown = d; shownN = shownN + 1; return real(s, d) end
+    CHAT, ERRS = {}, {}
+end
+local function deliver(text, ch, from) ev(nil, "CHAT_MSG_ADDON", "Recetario", text, ch or "WHISPER", from or "Alice-Realm") end
+
+--------------------------------------------------------------------------
+-- Utilidades de prueba
+--------------------------------------------------------------------------
+local fails, total = 0, 0
+local function check(cond, msg)
+    total = total + 1
+    if not cond then fails = fails + 1; print("  FALLO: " .. msg) end
+end
+local function noErrors(ctx) check(#ERRS == 0, (ctx or "") .. " sin errores Lua (" .. tostring(ERRS[1]) .. ")") end
+local function group(name, fn)
+    local before = fails
+    local ok, err = pcall(fn)
+    if not ok then fails = fails + 1; total = total + 1; print("  EXCEPCIÓN en «" .. name .. "»: " .. tostring(err)) end
+    print((fails == before and "OK    " or "FALLO ") .. name)
+end
+local function count(t) local n = 0; for _ in pairs(t) do n = n + 1 end; return n end
+
+-- ¿algún texto pintado en chat/ventana lleva un código de formato inyectado?
+local MARKS = { "|cff123456", "|Hevil", "|TEVIL", "|HEVIL", "|cffff0000" }
+local function hasInjection(s)
+    s = tostring(s)
+    for _, m in ipairs(MARKS) do if s:find(m, 1, true) then return true end end
+    return false
+end
+-- línea de aviso del addon (|cffffff00 … |r): lo de dentro no puede llevar «|» sin duplicar
+local function chatClean(line)
+    local inner = line:match("^|cffffff00(.*)|r$")
+    if not inner then return true end
+    return not inner:gsub("||", ""):find("|", 1, true)
+end
+local function allChatClean()
+    for _, l in ipairs(CHAT) do if not chatClean(l) then return false, l end end
+    return true
+end
+local function validUtf8(s) return not s:gsub("[\194-\244][\128-\191]*", ""):find("[\128-\255]") end
+
+local EVIL = "Evil|cff123456X|Hevil:1|h[x]|h|r|TEVIL.blp:64|t"
+local function chunks(body, size)
+    local out = {}
+    for i = 1, math.max(1, math.ceil(#body / size)) do out[i] = body:sub((i - 1) * size + 1, i * size) end
+    return out
+end
+-- respuesta completa de un dueño: lista de mensajes H + D (opts permite estropear campos)
+local function mkReply(o)
+    o = o or {}
+    local recs = o.recs or { "1^1^2^100^Receta uno^900:2", "2^1^1^101^Receta dos^901:1,902:3" }
+    local body = (o.catStr or "Cat1") .. "\t" .. table.concat(recs, "~")
+    local parts = chunks(body, o.size or 225)
+    local sid = o.sid or "4242"
+    local h = { "H", sid, o.n or #parts, o.id or 171, o.name or "Alquimia", o.cur or 300, o.max or 375, o.level or 70,
+        o.class or "PRIEST", o.total or #recs, o.ownerSid or "1-ALI", o.dataTime or os.time(), o.cached or 0, o.ownerName or "Alice" }
+    local msgs = { table.concat(h, "^") }
+    for i, p in ipairs(parts) do msgs[#msgs + 1] = "D^" .. sid .. "^" .. i .. "^" .. p end
+    return msgs
+end
+local function deliverAll(msgs, ch, from) for _, m in ipairs(msgs) do deliver(m, ch, from) end end
+local function request() ns.Request("Alice-Realm", "Alquimia", nil, "Player-1-ALI", 171); advance(3) end
+local function sentOf(kind, ch)
+    local out = {}
+    for _, m in ipairs(SENT) do
+        if (not ch or m.ch == ch) and (m.text:sub(1, 1) == kind or m.text:find("^N%^[^%^]*%^[^%^]*%^[^%^]*%^" .. kind)) then out[#out + 1] = m end
+    end
+    return out
+end
+local function chanNonce()
+    for i = #SENT, 1, -1 do
+        local n = SENT[i].text:match("^N%^[^%^]*%^[^%^]*%^(%w+)%^Q")
+        if n then return n end
+    end
+end
+local function envelope(nonce, inner, dest, src) return table.concat({ "N", dest or "2-BOB", src or "1-ALI", nonce, inner }, "^") end
+
+local function mkOwner(nrec)
+    local recs = {}
+    for i = 1, nrec or 40 do
+        recs[i] = { id = i, cat = 1, diff = i % 4, icon = 100 + i, name = "Receta número " .. i .. " de prueba", reag = { { 900 + i, 2 }, { 800 + i, 1 } } }
+    end
+    return { chars = { Alice = { name = "Alice", class = "PRIEST", level = 70, last = 171, guid = "Player-1-ALI",
+        profs = { [171] = { id = 171, name = "Alquimia", cur = 300, max = 375, cats = { "Cat1" }, recipes = recs, time = 1700000000 } } } },
+        cache = {} }
+end
+
+--------------------------------------------------------------------------
+-- 1) Mensajes malformados SIN petición propia: nada entra, nada falla
+--------------------------------------------------------------------------
+group("1a mensajes malformados sin petición (todos ignorados, sin errores)", function()
+    boot("Bob", "Player-2-BOB")
+    local junk = { "", "H", "H^", "H^^^", "D", "D^", "D^1^1^", "E", "E^x", "Q", "Q^", "Q^^^", "N^", "N^a^b^c^", "Z^zzz",
+        "H^1^5000^1^X", "H^1^-1^1^X", "H^1^nan^1^X", "H^1^inf^1^X", "H^1^0x10^1^X", "H^1^1e9^1^X", "H^1^" .. ("9"):rep(300),
+        "D^1^0^x", "D^1^-5^x", "D^1^99999999999999999999^x", "D^1^nan^x", "D^1^1^" .. ("x"):rep(250),
+        "Q^" .. ("A"):rep(240), "Q^x^nan^" .. ("9"):rep(200), "Q^" .. EVIL .. "^1e999^abc",
+        "\0\1\2\3", ("^"):rep(250), ("~"):rep(250), "H\t^\t^\t", "|cff123456|Hevil|h|T", }
+    for _, j in ipairs(junk) do deliver(j, "WHISPER", "Mallory-Realm"); deliver(j, "CHANNEL", "Mallory-Realm") end
+    -- tipos raros y valores secretos en los argumentos del evento
+    ev(nil, "CHAT_MSG_ADDON", "Recetario", nil, "WHISPER", "X-Y")
+    ev(nil, "CHAT_MSG_ADDON", "Recetario", 12345, "WHISPER", "X-Y")
+    ev(nil, "CHAT_MSG_ADDON", "Recetario", {}, "WHISPER", "X-Y")
+    ev(nil, "CHAT_MSG_ADDON", "Recetario", "H^1^1^1", nil, "X-Y")
+    ev(nil, "CHAT_MSG_ADDON", "Recetario", "H^1^1^1", "WHISPER", nil)
+    ev(nil, "CHAT_MSG_ADDON", "Recetario", "H^1^1^1", "WHISPER", "")
+    ev(nil, "CHAT_MSG_ADDON", "Recetario", SECRET, "WHISPER", "X-Y")
+    ev(nil, "CHAT_MSG_ADDON", "Recetario", "Q^a", "WHISPER", SECRET)
+    ev(nil, "CHAT_MSG_ADDON", SECRET, "Q^a", "WHISPER", "X-Y")
+    ev(nil, "CHAT_MSG_ADDON", "Recetario", ("x"):rep(256), "WHISPER", "X-Y")
+    ev(nil, "CHAT_MSG_ADDON", "OtroAddon", "H^1^1^1", "WHISPER", "X-Y")
+    noErrors("mensajes basura")
+    check(shownN == 0, "no se muestra nada")
+    check(count(RecetarioDB.cache) == 0, "la caché sigue vacía")
+    check(#CHAT == 0, "ningún aviso en el chat por mensajes no pedidos (" .. #CHAT .. ")")
+end)
+
+group("1b respuestas no pedidas (H/D/E sin petición) no crean sesiones ni avisos", function()
+    boot("Bob", "Player-2-BOB")
+    deliverAll(mkReply(), "WHISPER", "Alice-Realm")
+    deliver("E^nodata", "WHISPER", "Alice-Realm")
+    deliverAll(mkReply(), "CHANNEL", "Alice-Realm")
+    deliverAll({ envelope("12345", mkReply()[1]), envelope("12345", mkReply()[2]) }, "CHANNEL", "Alice-Realm")
+    noErrors("no pedidas")
+    check(shownN == 0 and count(RecetarioDB.cache) == 0, "nada mostrado ni guardado")
+    check(#CHAT == 0, "sin avisos (" .. #CHAT .. ")")
+end)
+
+--------------------------------------------------------------------------
+-- 2) Con petición propia: cabeceras enormes, trozos desordenados, duplicados, infinitos
+--------------------------------------------------------------------------
+group("2a cabeceras con miles de trozos o números raros se rechazan", function()
+    boot("Bob", "Player-2-BOB"); request()
+    local bad = { "5000", "601", "99999", "-3", "0", "nan", "inf", "-inf", "0x10", "1e3", "2.5", "", ("9"):rep(40) }
+    for _, n in ipairs(bad) do
+        deliver("H^7777^" .. n .. "^171^Alquimia^1^2^70^PRIEST^2^1-ALI^0^0^Alice", "WHISPER", "Alice-Realm")
+        deliver("D^7777^1^1^1^1^Receta^", "WHISPER", "Alice-Realm")
+    end
+    for _, sid in ipairs({ "", ("a"):rep(40), "a|b", "a^b", "ñ" }) do
+        deliver("H^" .. sid .. "^1^171^Alquimia^1^2^70^PRIEST^2^1-ALI^0^0^Alice", "WHISPER", "Alice-Realm")
+    end
+    noErrors("cabeceras malas")
+    check(shownN == 0 and count(RecetarioDB.cache) == 0, "ninguna respuesta aceptada")
+    -- 600 trozos exactos sí son el máximo admitido; 601 no: la memoria queda acotada
+    deliver("H^8888^600^171^Alquimia^1^2^70^PRIEST^2^1-ALI^0^0^Alice", "WHISPER", "Alice-Realm")
+    for i = 1, 600 do deliver("D^8888^" .. i .. "^" .. ("x"):rep(225), "WHISPER", "Alice-Realm") end
+    noErrors("600 trozos")
+    check(shownN == 0, "600 trozos de basura no producen recetas")
+end)
+
+group("2b trozos fuera de orden, duplicados, índices raros y D antes de H", function()
+    boot("Bob", "Player-2-BOB"); request()
+    local recs = {}
+    for i = 1, 30 do recs[i] = i .. "^1^1^1^Receta " .. i .. "^90" .. i .. ":1" end
+    local msgs = mkReply({ recs = recs, size = 120, sid = "5151" })
+    local n = #msgs - 1
+    check(n >= 4, "la respuesta de prueba tiene varios trozos (" .. n .. ")")
+    deliver(msgs[#msgs]); deliver(msgs[2])                   -- D antes de H: ignorados
+    deliver("D^5151^0^x"); deliver("D^5151^-1^x"); deliver("D^5151^" .. (n + 1) .. "^x"); deliver("D^5151^nan^x")
+    deliver(msgs[1])
+    for i = #msgs, 2, -1 do deliver(msgs[i]); deliver(msgs[i]); deliver(msgs[i]) end   -- inverso y repetidos
+    deliver("D^5151^1^" .. ("z"):rep(300))                  -- trozo enorme ignorado (y ya estaba recibido)
+    noErrors("desorden")
+    check(shownN == 1, "se muestra exactamente una vez (" .. shownN .. ")")
+    check(shown and #shown.recipes == 30, "30 recetas reensambladas")
+    deliverAll(msgs)                                         -- repetir toda la respuesta: ya no hay petición
+    check(shownN == 1, "repetir la respuesta no la vuelve a mostrar")
+end)
+
+group("2c cabecera sin trozos (sesión colgada) se descarta y no agota memoria", function()
+    boot("Bob", "Player-2-BOB"); request()
+    local msgs = mkReply({ size = 40, sid = "6161", recs = { "1^1^1^1^Receta con un nombre algo largo^900:1", "2^1^1^1^Otra receta con nombre largo^901:1" } })
+    deliver(msgs[1]); deliver(msgs[2])
+    advance(20)                                              -- STALL_TIMEOUT
+    for i = 3, #msgs do deliver(msgs[i]) end
+    check(shownN == 0, "una sesión caducada no se completa con trozos tardíos")
+    -- muchas cabeceras repetidas: no se imprime un aviso por cada una
+    boot("Bob", "Player-2-BOB"); request()
+    for i = 1, 200 do deliver("H^" .. i .. "^3^171^Alquimia^1^2^70^PRIEST^2^1-ALI^0^0^Alice") end
+    local loading = 0
+    for _, l in ipairs(CHAT) do if l:find("recibiendo", 1, true) then loading = loading + 1 end end
+    check(loading <= 1, "una sola línea «recibiendo» por sesión (" .. loading .. ")")
+    noErrors("cabeceras repetidas")
+end)
+
+--------------------------------------------------------------------------
+-- 3) Contenido hostil: tipos raros, números enormes/negativos, separadores, códigos de formato
+--------------------------------------------------------------------------
+group("3a recetas hostiles: campos saneados, acotados y sin códigos de formato", function()
+    boot("Bob", "Player-2-BOB"); request()
+    local recs = {
+        "1^1^2^3^Poción|cff123456EVIL|Hevil:1|h[x]|h|r|TEVIL.blp:64|t^" .. "5:2,6:99999999999,7:0,8:1,9:1,10:1,11:1,12:1,13:1,14:1",
+        "abc^1^1^1^IdMalo^", "1e999^1^1^1^IdInf^", "-5^1^1^1^IdNeg^", "nan^1^1^1^IdNan^", "0x10^1^1^1^IdHex^", "^1^1^1^IdVacio^",
+        "7^99^77^-1^Fuera de rango^1:1", "8^nan^inf^0x10^Numeros raros^1:1,x:y,2:nan,3:-1,4:1e9",
+        "9^1^1^1^^", "10^1^1^1^" .. ("n"):rep(500) .. "^", "11^1^1^1^" .. ("ñ"):rep(100) .. "^",
+        "12^1^1^1^Ctl\1\2\3Name\127^", "13^1^1^1^So\tLo^", "14^1^1^1", "15",
+    }
+    local msgs = mkReply({ recs = recs, catStr = "Cat|cff123456EVIL~Cat2|Hevil:1|h[x]|h~" .. ("C"):rep(300) .. "~~Cat\1\2",
+        name = "Alq|cff123456EVIL", class = "|cff123456", level = "99999999999", cur = "-5", max = "1e999",
+        dataTime = "99999999999", ownerName = EVIL, sid = "7171" })
+    deliverAll(msgs)
+    noErrors("hostiles")
+    check(shown ~= nil, "se acepta la respuesta (con lo válido)")
+    local d = shown
+    local function clean(s, what) check(not tostring(s):find("[|%c]"), what .. " sin «|» ni control: " .. tostring(s)) end
+    clean(d.name, "profesión"); clean(d.class, "clase"); clean(d.owner, "dueño")
+    for _, c in ipairs(d.cats) do clean(c, "categoría"); check(#c <= 60, "categoría ≤ 60") end
+    check(#d.cats <= 60, "≤ 60 categorías")
+    check(d.level >= 0 and d.level <= 999, "nivel acotado " .. tostring(d.level))
+    check(d.cur == nil or (d.cur >= 0 and d.cur <= 100000), "cur acotado " .. tostring(d.cur))
+    check(d.max == nil or (d.max >= 0 and d.max <= 100000), "max acotado " .. tostring(d.max))
+    check(d.dataTime <= os.time() + 86400, "fecha de los datos no está en el futuro")
+    check(d.notice == nil or not hasInjection(d.notice), "aviso sin formato")
+    local ids = {}
+    for _, r in ipairs(d.recipes) do
+        clean(r.name, "receta")
+        check(#r.name <= 80 and #r.name > 0, "nombre 1..80")
+        check(validUtf8(r.name), "UTF-8 válido tras recortar")
+        check(r.id >= 1 and r.id <= 99999999 and r.id == math.floor(r.id), "id entero acotado " .. tostring(r.id))
+        check(r.cat >= 1 and r.cat <= #d.cats, "categoría dentro de rango " .. tostring(r.cat))
+        check(r.diff >= 0 and r.diff <= 4, "dificultad acotada")
+        check(r.icon >= 0, "icono ≥ 0")
+        check(#r.reag <= 8, "≤ 8 reactivos")
+        for _, x in ipairs(r.reag) do
+            check(x[1] >= 1 and x[2] >= 1 and x[2] <= 9999 and x[1] == x[1] and x[2] == x[2], "reactivo acotado")
+        end
+        ids[r.id] = true
+    end
+    check(ids[1] and ids[7] and ids[8] and ids[9] == nil, "se conservan las válidas y se descartan las de nombre vacío")
+    check(not ids[0] and not ids[-5] and #d.recipes <= 600, "ids basura descartados")
+    local bad
+    for _, t in ipairs(TEXTS) do if hasInjection(t) then bad = t end end
+    check(not bad, "ningún texto de la ventana con formato inyectado: " .. tostring(bad))
+    local okc, line = allChatClean()
+    check(okc, "avisos del chat sin formato inyectado: " .. tostring(line))
+end)
+
+group("3b respuesta con miles de recetas: recortada a 600", function()
+    boot("Bob", "Player-2-BOB"); request()
+    local recs = {}
+    for i = 1, 9000 do recs[i] = i .. "^1^1^1^R" .. i .. "^" end
+    local body = #table.concat(recs, "~")
+    check(body > 600 * 225, "la prueba supera el máximo de trozos (" .. body .. " bytes)")
+    local msgs = mkReply({ recs = recs, n = 600, sid = "8181" })
+    -- cabecera con n=600 pero cuerpo mayor: solo se aceptan 600 trozos
+    local kept = { msgs[1] }
+    for i = 2, 601 do kept[#kept + 1] = msgs[i] end
+    deliverAll(kept)
+    noErrors("miles de recetas")
+    check(shown and #shown.recipes <= 600, "≤ 600 recetas (" .. tostring(shown and #shown.recipes) .. ")")
+    local m = 0
+    for _, c in pairs(RecetarioDB.cache) do m = m + #c.recipes end
+    check(m <= 600, "caché acotada")
+end)
+
+group("3c texto del enlace y nombres con códigos de formato (enlace trade: hostil)", function()
+    boot("Bob", "Player-2-BOB")
+    NAMES["Player-2-ALI"] = "Alice"      -- mismo reino de origen (2) que Bob: sí se susurra
+    local click = ChatFrame1.scripts.OnHyperlinkClick
+    click(ChatFrame1, "trade:Player-2-ALI:13920:171", "[Alq" .. EVIL .. "]", "LeftButton")
+    advance(6)
+    noErrors("clic hostil")
+    local q
+    for _, m in ipairs(SENT) do if m.ch == "WHISPER" and m.text:sub(1, 1) == "Q" then q = m.text end end
+    advance(20)
+    check(q ~= nil, "se pidió por susurro")
+    check(q and not q:find("[|]"), "la petición no lleva «|»: " .. tostring(q))
+    local okc, line = allChatClean()
+    check(okc, "avisos sin formato: " .. tostring(line))
+    for _, l in ipairs(CHAT) do check(not hasInjection((l:gsub("||", ""))), "aviso sin código inyectado: " .. l) end
+    -- nombre «raro» con /rec ver
+    SlashCmdList.RECETARIO("ver Mal|cff123456Name|Hevil|h")
+    advance(30)
+    for _, l in ipairs(CHAT) do check(not hasInjection((l:gsub("||", ""))), "aviso de /rec ver sin código inyectado: " .. l) end
+    check(chatClean(CHAT[#CHAT] or ""), "último aviso limpio")
+end)
+
+--------------------------------------------------------------------------
+-- 4) Suplantación y envenenamiento de la caché
+--------------------------------------------------------------------------
+group("4a GUID ajeno o ausente en la cabecera: respuesta descartada", function()
+    boot("Bob", "Player-2-BOB"); request()
+    deliverAll(mkReply({ ownerSid = "9-EVIL", sid = "1001" }))
+    check(shownN == 0 and count(RecetarioDB.cache) == 0, "datos de otro GUID descartados")
+    deliverAll(mkReply({ ownerSid = "", sid = "1002" }))
+    check(shownN == 0 and count(RecetarioDB.cache) == 0, "cabecera sin GUID descartada cuando se pidió uno concreto")
+    deliverAll(mkReply({ ownerSid = "1-ALI|cff123456", sid = "1003" }))
+    check(shownN == 0 and count(RecetarioDB.cache) == 0, "GUID con formato inválido descartado")
+    deliverAll(mkReply({ sid = "1004" }))
+    check(shownN == 1 and shown.guid == "Player-1-ALI", "la respuesta correcta sí se acepta")
+    noErrors("suplantación GUID")
+end)
+
+group("4b remitente que no es el dueño: marcado como caché, no pisa datos fiables", function()
+    local db = { chars = {}, cache = { ["Alice|alquimia"] = { name = "Alquimia", owner = "Alice", guid = "Player-1-ALI", time = 5,
+        dataTime = 5, recipes = { { id = 1, cat = 1, diff = 0, icon = 0, name = "Receta fiable", reag = {} } }, cats = { "Cat1" } } } }
+    local trusted = db.cache["Alice|alquimia"]
+    boot("Bob", "Player-2-BOB", db)
+    request()
+    local nonce = chanNonce()
+    check(nonce ~= nil, "la petición también va por el canal (nonce " .. tostring(nonce) .. ")")
+    -- por el canal: nonce correcto, GUID correcto, pero lo envía Mallory diciendo cached=0
+    local msgs = mkReply({ sid = "2001", cached = 0, ownerName = "Alice" })
+    local env = {}
+    for i, m in ipairs(msgs) do env[i] = envelope(nonce, m) end
+    deliverAll(env, "CHANNEL", "Mallory-Realm")
+    noErrors("canal impostor")
+    check(shownN == 2 and shown.fromCache == true, "se marca como caché aunque diga cached=0 (1.º la caché antigua, 2.º la respuesta)")
+    check(shown and shown.notice and shown.notice:find("Mallory", 1, true), "el aviso nombra a quien lo envió")
+    check(db.cache["Alice|alquimia"] == trusted, "los datos fiables guardados NO se sustituyen")
+    -- misma suplantación por susurro con el mismo nombre en otro reino
+    request()
+    deliverAll(mkReply({ sid = "2002" }), "WHISPER", "Alice-OtroReino")
+    check(shown.fromCache == true, "mismo nombre de otro reino: caché")
+    check(db.cache["Alice|alquimia"] == trusted, "tampoco pisa la caché fiable")
+end)
+
+group("4c nonce ajeno, respuesta duplicada, E y susurros de terceros", function()
+    boot("Bob", "Player-2-BOB"); request()
+    local nonce = chanNonce()
+    local msgs = mkReply({ sid = "3001" })
+    local bad = {}
+    for i, m in ipairs(msgs) do bad[i] = envelope("99999", m) end
+    deliverAll(bad, "CHANNEL", "Alice-Realm")
+    check(shownN == 0, "nonce ajeno ignorado")
+    local forDifferentDest = {}
+    for i, m in ipairs(msgs) do forDifferentDest[i] = envelope(nonce, m, "7-OTRO") end
+    deliverAll(forDifferentDest, "CHANNEL", "Alice-Realm")
+    check(shownN == 0, "respuesta dirigida a otro GUID ignorada")
+    -- un tercero no puede cerrar mi petición con un «sin datos»
+    deliver(envelope(nonce, "E^nodata"), "CHANNEL", "Mallory-Realm")
+    deliver("E^nodata", "WHISPER", "Mallory-Realm")
+    for _, l in ipairs(CHAT) do check(not l:find("no ha abierto", 1, true), "sin aviso de «sin datos» por un tercero") end
+    deliverAll(msgs, "WHISPER", "Mallory-Realm")
+    check(shownN == 0, "susurro de un tercero ignorado (la petición era a Alice)")
+    -- el dueño sí
+    deliverAll(msgs, "WHISPER", "Alice-Realm")
+    check(shownN == 1 and not shown.fromCache and not shown.notice, "el dueño sí es aceptado, sin aviso de caché")
+    deliverAll(msgs, "WHISPER", "Alice-Realm")
+    check(shownN == 1, "repetirlo no vuelve a mostrar nada")
+    noErrors("nonce")
+end)
+
+group("4d lo recibido de caché de otro nunca se reenvía; sin GUID propio no se comparte", function()
+    local entry = function(guid, fromCache)
+        return { name = "Alquimia", owner = "Alice", guid = guid, fromCache = fromCache, time = 5, dataTime = 5, cats = { "C" },
+            recipes = { { id = 1, cat = 1, diff = 0, icon = 0, name = "R", reag = {} } } }
+    end
+    local db = { chars = {}, cache = { ["Alice|alquimia"] = entry("Player-1-ALI", true), ["Dave|alquimia"] = entry("Player-4-DAV", nil) } }
+    boot("Carol", "Player-3-CAR", db)
+    local t0 = pendingTimers()
+    deliver(envelope("55555", "Q^Alquimia^171^55555", "1-ALI", "9-ASK"), "CHANNEL", "Dave-Realm")
+    check(pendingTimers() == t0, "no responde con una caché que a su vez era de caché")
+    deliver(envelope("55556", "Q^Alquimia^171^55556", "4-DAV", "9-ASK"), "CHANNEL", "Dave-Realm")
+    check(pendingTimers() == t0 + 1, "sí responde con datos obtenidos del juego o del dueño")
+    -- /rec ver: sin GUID conocido el dato guardado no lleva GUID aunque la cabecera diga otro
+    boot("Bob", "Player-2-BOB")
+    ns.Request("Alice-Realm", "Alquimia")
+    deliverAll(mkReply({ ownerSid = "9-EVIL", sid = "4001" }))
+    local c = RecetarioDB.cache["Alice|alquimia"]
+    check(c ~= nil and c.guid == nil, "caché de /rec ver sin GUID (no se reparte en nombre de nadie)")
+    check(shown == nil or shown.guid == nil, "ventana sin GUID")
+    noErrors("caché")
+end)
+
+--------------------------------------------------------------------------
+-- 5) Abuso: spam de peticiones Q
+--------------------------------------------------------------------------
+local function countSent(kind) local n = 0; for _, m in ipairs(SENT) do if m.text:find("^" .. kind .. "%^") or m.text:find("^N%^[^%^]*%^[^%^]*%^[^%^]*%^" .. kind .. "%^") then n = n + 1 end end return n end
+
+group("5a límite de respuestas por remitente y en total", function()
+    boot("Alice", "Player-1-ALI", mkOwner(40))
+    for i = 1, 30 do deliver("Q^Alquimia^171^" .. (1000 + i), "WHISPER", "Spammer-Realm") end
+    advance(300)
+    check(countSent("H") == 3, "un mismo remitente recibe como mucho 3 respuestas por minuto (" .. countSent("H") .. ")")
+    SENT = {}
+    for i = 1, 60 do deliver("Q^Alquimia^171^" .. (2000 + i), "WHISPER", "Bot" .. i .. "-Realm") end
+    advance(600)
+    local h = countSent("H")
+    check(h <= 10, "como mucho 10 respuestas completas por minuto en total (" .. h .. ")")
+    -- pasado el minuto vuelve a responder
+    SENT = {}
+    advance(61)
+    deliver("Q^Alquimia^171^3001", "WHISPER", "Spammer-Realm")
+    advance(300)
+    check(countSent("H") == 1, "tras la ventana vuelve a responder")
+    noErrors("spam Q")
+end)
+
+group("5b cola de envío acotada y respuestas siempre completas", function()
+    boot("Alice", "Player-1-ALI", mkOwner(400))
+    local maxq = 0
+    for i = 1, 40 do
+        deliver(envelope("7" .. i, "Q^Alquimia^171^7" .. i, "2-BOB", "6-ASK" .. i), "CHANNEL", "Ask" .. i .. "-Realm")
+        deliver("Q^Alquimia^171^8" .. i, "WHISPER", "W" .. i .. "-Realm")
+        maxq = math.max(maxq, ns.QueueLength())
+    end
+    check(maxq <= 600, "la cola nunca pasa de 600 mensajes (" .. maxq .. ")")
+    check(ns.QueueLength() > 0, "hay una cola que vaciar")
+    advance(1200)
+    check(ns.QueueLength() == 0, "la cola se vacía")
+    -- cada cabecera enviada tiene TODOS sus trozos (no se envían respuestas a medias)
+    local sids = {}
+    for _, m in ipairs(SENT) do
+        local t = m.text:match("^N%^[^%^]*%^[^%^]*%^[^%^]*%^(.*)$") or m.text
+        local sid, n = t:match("^H%^(%d+)%^(%d+)%^")
+        if sid then sids[#sids + 1] = { sid = sid, n = tonumber(n), got = 0, key = m.ch .. (m.target or "") } end
+    end
+    check(#sids >= 1, "se envió alguna respuesta")
+    for _, s in ipairs(sids) do
+        for _, m in ipairs(SENT) do
+            local t = m.text:match("^N%^[^%^]*%^[^%^]*%^[^%^]*%^(.*)$") or m.text
+            if t:find("^D%^" .. s.sid .. "%^") then s.got = s.got + 1 end
+        end
+    end
+    local complete = 0
+    for _, s in ipairs(sids) do if s.got >= s.n then complete = complete + 1 end end
+    check(complete == #sids, "todas las respuestas enviadas están completas (" .. complete .. "/" .. #sids .. ")")
+    noErrors("cola")
+end)
+
+group("5c límites de las respuestas desde caché (en nombre de otros)", function()
+    local db = { chars = {}, cache = { ["Dave|alquimia"] = { name = "Alquimia", owner = "Dave", guid = "Player-4-DAV", time = 5, dataTime = 5,
+        cats = { "C" }, recipes = { { id = 1, cat = 1, diff = 0, icon = 0, name = "R", reag = {} } } } } }
+    boot("Carol", "Player-3-CAR", db)
+    for i = 1, 40 do deliver(envelope("9" .. i, "Q^Alquimia^171^9" .. i, "4-DAV", "6-ASK" .. i), "CHANNEL", "Ask" .. i .. "-Realm") end
+    check(pendingTimers() <= 3, "como mucho 3 respuestas de caché programadas a la vez (" .. pendingTimers() .. ")")
+    advance(10)
+    check(countSent("H") <= 3, "enviadas ≤ 3 (" .. countSent("H") .. ")")
+    for i = 1, 40 do deliver(envelope("8" .. i, "Q^Alquimia^171^8" .. i, "4-DAV", "6-ASK" .. i), "CHANNEL", "Ask" .. i .. "-Realm") end
+    advance(10)
+    check(countSent("H") <= 4, "como mucho 4 respuestas de caché por minuto (" .. countSent("H") .. ")")
+    noErrors("caché spam")
+end)
+
+group("5d peticiones Q malformadas o hostiles: sin error y respuesta limpia", function()
+    boot("Alice", "Player-1-ALI", mkOwner(10))
+    local qs = { "Q", "Q^", "Q^^^", "Q^x^nan^y", "Q^" .. ("A"):rep(200) .. "^1e999^" .. ("9"):rep(200), "Q^Alquimia^171^" .. ("9"):rep(60),
+        "Q^Alq|cff123456|Hevil|h^171^abc|def", "Q^Alquimia^-1^0", "Q^Alquimia^0x10^1" }
+    for i, q in ipairs(qs) do deliver(q, "WHISPER", "Fuzz" .. i .. "-Realm") end
+    for i, q in ipairs(qs) do deliver(envelope("66" .. i, q, "2-BOB", "6-F" .. i), "CHANNEL", "FuzzC" .. i .. "-Realm") end
+    deliver("N^2-BOB^6-F^" .. ("9"):rep(60) .. "^Q^Alquimia^171^1", "CHANNEL", "FuzzD-Realm")
+    deliver("N^" .. ("a"):rep(80) .. "^6-F^1^Q^x", "CHANNEL", "FuzzE-Realm")
+    deliver("N^a|b^6-F^1^Q^x", "CHANNEL", "FuzzF-Realm")
+    advance(600)
+    noErrors("Q hostiles")
+    for _, m in ipairs(SENT) do check(not m.text:find("|", 1, true) and #m.text <= 255, "respuesta sin «|» y ≤ 255 bytes") end
+end)
+
+group("5e el envío respeta la velocidad y tolera el límite (throttle) sin perder trozos", function()
+    boot("Alice", "Player-1-ALI", mkOwner(40))
+    deliver("Q^Alquimia^171^4444", "WHISPER", "Bob-Realm")
+    check(TICKIV and TICKIV >= 0.3, "intervalo de envío ≥ 0,3 s (≈ 3,3 mensajes/s): " .. tostring(TICKIV))
+    SEND_RESULT = 8                  -- el juego responde «ChannelThrottle»: se reintenta, no se descarta
+    advance(3)
+    check(#SENT == 0, "durante el throttle no sale nada")
+    SEND_RESULT = 0
+    advance(120)
+    local h = countSent("H")
+    local d = 0
+    for _, m in ipairs(SENT) do if m.text:find("^D%^") then d = d + 1 end end
+    local n = tonumber(SENT[1] and SENT[1].text:match("^H%^%d+%^(%d+)%^"))
+    check(h == 1 and n and d == n, "la respuesta llega completa tras el throttle (n=" .. tostring(n) .. " d=" .. d .. ")")
+    noErrors("throttle")
+end)
+
+--------------------------------------------------------------------------
+-- 6) Crecimiento sin límite de RecetarioDB
+--------------------------------------------------------------------------
+group("6a caché acotada (30 entradas, se pierden las más antiguas)", function()
+    boot("Bob", "Player-2-BOB")
+    for i = 1, 80 do
+        local guid, name = "Player-1-P" .. i, "P" .. i
+        ns.Request(name .. "-Realm", "Alquimia", nil, guid, 171)
+        deliverAll(mkReply({ ownerSid = "1-P" .. i, ownerName = name, sid = tostring(1000 + i) }), "WHISPER", name .. "-Realm")
+    end
+    local n = count(RecetarioDB.cache)
+    check(n <= 30, "≤ 30 entradas en la caché (" .. n .. ")")
+    check(RecetarioDB.cache["P80|alquimia"] ~= nil and RecetarioDB.cache["P1|alquimia"] == nil, "se conservan las nuevas y se pierden las viejas")
+    noErrors("caché")
+end)
+
+group("6b diag y registro acotados en líneas y en longitud", function()
+    boot("Bob", "Player-2-BOB")
+    for i = 1, 900 do ns.dlog(("x"):rep(5000)) end
+    check(#RecetarioDB.diag <= 500, "diag ≤ 500 líneas (" .. #RecetarioDB.diag .. ")")
+    local longest = 0
+    for _, l in ipairs(RecetarioDB.diag) do longest = math.max(longest, #l) end
+    check(longest <= 430, "cada línea del diag ≤ 430 bytes (" .. longest .. ")")
+    NAMES["Player-1-ALI"] = "Alice"
+    local click = ChatFrame1.scripts.OnHyperlinkClick
+    for i = 1, 90 do
+        click(ChatFrame1, "trade:Player-1-ALI:13920:171", "[" .. ("t"):rep(2000) .. "]", "LeftButton")
+        for j = 1, 600 do ns.Log.Add(("y"):rep(3000)) end
+        advance(40)
+    end
+    check(#RecetarioDB.log <= 50, "registro ≤ 50 aperturas (" .. #RecetarioDB.log .. ")")
+    local maxLines, maxLen = 0, 0
+    for _, s in ipairs(RecetarioDB.log) do
+        maxLines = math.max(maxLines, #s.lines)
+        for _, l in ipairs(s.lines) do maxLen = math.max(maxLen, #l) end
+        check(#s.enlace <= 450 and #s.texto <= 450, "enlace y texto del registro acotados")
+    end
+    check(maxLines <= 401, "≤ 400 líneas por apertura (" .. maxLines .. ")")
+    check(maxLen <= 460, "cada línea del registro ≤ ~450 bytes (" .. maxLen .. ")")
+end)
+
+group("6c SavedVariables inflados se recortan al cargar", function()
+    local db = { chars = {}, cache = {}, diag = {}, log = {} }
+    for i = 1, 200 do
+        db.cache["J" .. i .. "|x"] = { name = "x", recipes = { { id = 1, name = "r", cat = 1, diff = 0, icon = 0, reag = {} } }, time = i, o = i }
+    end
+    for i = 1, 20 do db.cache["Malo" .. i .. "|x"] = (i % 2 == 0) and "basura" or { recipes = "no" } end
+    for i = 1, 3000 do db.diag[i] = "linea " .. i end
+    for i = 1, 300 do db.log[i] = { n = i, lines = {} } end
+    boot("Bob", "Player-2-BOB", db)
+    check(count(RecetarioDB.cache) <= 30, "caché recortada a 30 (" .. count(RecetarioDB.cache) .. ")")
+    check(RecetarioDB.cache["J200|x"] ~= nil and RecetarioDB.cache["J1|x"] == nil, "se quedan las más recientes")
+    check(RecetarioDB.cache["Malo1|x"] == nil and RecetarioDB.cache["Malo2|x"] == nil, "entradas sin forma de receta eliminadas")
+    check(#RecetarioDB.diag <= 500 and #RecetarioDB.log <= 50, "diag y log recortados")
+    noErrors("carga")
+end)
+
+--------------------------------------------------------------------------
+-- 7) OnHyperlinkClick: no rompe otros enlaces ni provoca taint
+--------------------------------------------------------------------------
+group("7a otros enlaces pasan intactos al manejador de Blizzard mediante securecall", function()
+    boot("Bob", "Player-2-BOB")
+    local click = ChatFrame1.scripts.OnHyperlinkClick
+    check(click ~= nil, "hay manejador")
+    local cases = { { "item:19019:0:0", "[Espada]", "LeftButton" }, { "player:Alice:1:WHISPER:Alice", "Alice", "RightButton" },
+        { "spell:133", "[Bola de fuego]", "LeftButton" }, { "garrmission:x", "y", "LeftButton" }, { "url:http://x", "x", "LeftButton" },
+        { "trade:Player-1-ALI:13920:171", "[Alquimia]", "RightButton" } }
+    for i, c in ipairs(cases) do
+        local sc0 = SC_CALLS
+        click(ChatFrame1, c[1], c[2], c[3], "extra" .. i)
+        local last = ORIG_CALLS[#ORIG_CALLS]
+        check(last and last.link == c[1] and last.text == c[2] and last.button == c[3] and last.extra == "extra" .. i,
+            "el manejador original recibe los mismos argumentos: " .. c[1])
+        check(SC_CALLS == sc0 + 1, "se llama con securecall (sin propagar la mancha): " .. c[1])
+    end
+    -- argumentos raros / secretos: sin errores y pasan al original
+    click(ChatFrame1, nil, nil, nil); click(ChatFrame1, 123, {}, true); click(ChatFrame1, SECRET, SECRET, SECRET)
+    click(ChatFrame1, "trade:Player-1-ALI:13920:171", SECRET, "LeftButton")
+    click(ChatFrame1, "trade:", "[x]", "LeftButton"); click(ChatFrame1, "trade:basura:::::", "[x]", "LeftButton")
+    click(ChatFrame1, "trade:" .. ("Player-"):rep(300), "[x]", "LeftButton")
+    noErrors("enlaces raros")
+    check(SetItemRef == SetItemRefBefore, "SetItemRef global no se ha reemplazado")
+end)
+
+group("7b la ventana nativa oculta se restaura siempre y no se escribe en ella", function()
+    boot("Bob", "Player-2-BOB")
+    NAMES["Player-1-ALI"] = "Alice"
+    local writes, alpha, mouse = {}, 1, true
+    ProfessionsFrame = setmetatable({}, { __newindex = function(t, k, v) writes[#writes + 1] = k end })
+    rawset(ProfessionsFrame, "GetAlpha", function() return alpha end)
+    rawset(ProfessionsFrame, "SetAlpha", function(_, a) alpha = a end)
+    rawset(ProfessionsFrame, "EnableMouse", function(_, m) mouse = m end)
+    rawset(ProfessionsFrame, "IsShown", function() return false end)
+    ChatFrame1.scripts.OnHyperlinkClick(ChatFrame1, "trade:Player-1-ALI:13920:171", "[Alquimia]", "LeftButton")
+    advance(30)
+    check(alpha == 1 and mouse == true, "ProfessionsFrame vuelve a ser visible y clicable (alpha=" .. tostring(alpha) .. ")")
+    check(#writes == 0, "no se asignan campos en marcos de Blizzard (sin taint de datos)")
+    noErrors("ventana nativa")
+    ProfessionsFrame = nil
+end)
+
+--------------------------------------------------------------------------
+-- 8) loadstring, globales filtrados, funciones peligrosas
+--------------------------------------------------------------------------
+group("8a el código no usa funciones peligrosas", function()
+    local banned = { "loadstring", "loadfile", "dofile", "RunScript", "setfenv", "getfenv", "require", "os%.execute", "io%.", "os%.remove",
+        "SendChatMessage", "RunMacro", "RunMacroText", "ConsoleExec", "SetCVar", "ReloadUI", "Logout", "Quit", "CreateMacro", "EditMacro",
+        "SecureCmdOptionParse", "CastSpellByName", "UseAction", "TargetUnit", "AcceptTrade", "InviteUnit", "InviteToGroup", "string%.dump" }
+    for _, f in ipairs(FILES) do
+        local h = assert(io.open(ROOT .. "/" .. f, "r")); local src = h:read("*a"); h:close()
+        -- se ignoran los comentarios de línea
+        local code = src:gsub("%-%-[^\n]*", "")
+        for _, b in ipairs(banned) do
+            check(not code:find("%f[%w_]" .. b), f .. " no usa " .. b)
+        end
+        check(not code:find("_G%s*%[[^%]]+%]%s*=[^=]"), f .. " no escribe en _G[...] dinámicamente")
+    end
+end)
+
+group("8b no se filtran globales (solo Recetario*, SLASH_RECETARIO*, SlashCmdList.RECETARIO)", function()
+    local before = {}
+    for k in pairs(_G) do before[k] = true end
+    boot("Bob", "Player-2-BOB")
+    SlashCmdList.RECETARIO("diag"); SlashCmdList.RECETARIO("log"); SlashCmdList.RECETARIO("reino"); SlashCmdList.RECETARIO("canal")
+    SlashCmdList.RECETARIO(""); SlashCmdList.RECETARIO("ver Alice"); advance(30)
+    local extra = {}
+    for k in pairs(_G) do
+        local ks = tostring(k)
+        if not before[k] and not ks:find("^Recetario") and not ks:find("^SLASH_RECETARIO") then extra[#extra + 1] = ks end
+    end
+    check(#extra == 0, "globales nuevos no permitidos: " .. table.concat(extra, ", "))
+    check(_G.RecetarioNS == ns, "RecetarioNS es el único espacio del addon")
+    noErrors("comandos")
+end)
+
+print(("\n%d comprobaciones, %d fallos"):format(total, fails))
+if fails > 0 then os.exit(1) end
+print("SEGURIDAD OK")
