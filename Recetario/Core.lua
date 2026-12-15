@@ -593,7 +593,12 @@ local queue, ticker = {}, nil
 local function send(text, target, chan)
     local fn = C_ChatInfo and C_ChatInfo.SendAddonMessage or SendAddonMessage
     local r
-    if chan then
+    if type(chan) == "string" and chan ~= "CHANNEL" then
+        -- (v0.10.2) hermandad / grupo / banda: mismo sobre N^…, no dependen del reino ni del canal
+        r = fn(ns.PREFIX, text, chan)
+        LG(("ADDON ENVIADO prefijo=%s canal=%s largo=%d inicio=%s → resultado=%s"):format(
+            ns.PREFIX, chan, #text, sf(text:sub(1, 60)), resultName(r)))
+    elseif chan then
         local id = refreshChannel()
         if id == 0 then
             LG("ADDON CANAL: no se envía, el canal " .. CHANNEL .. " no está unido (GetChannelName=0)")
@@ -662,9 +667,21 @@ function pickProfession0(me, hint, skillLine, strict)
     return me.profs[me.last or 0] or next(me.profs) and select(2, next(me.profs))
 end
 
--- ctx (canal): { dest = GUID corto del que debe recibirlo, nonce }; sin ctx: susurro a target
+-- hermandad / grupo / banda en los que estoy (los sobres por GUID viajan también por ahí)
+function ns.GroupRoutes()
+    local r = {}
+    local function yes(fn, ...) if not fn then return false end local ok, v = pcall(fn, ...); return ok and v and true or false end
+    if yes(IsInGuild) then r[#r + 1] = "GUILD" end
+    if yes(IsInRaid) then r[#r + 1] = "RAID"
+    elseif yes(IsInGroup) then
+        r[#r + 1] = (LE_PARTY_CATEGORY_INSTANCE and yes(IsInGroup, LE_PARTY_CATEGORY_INSTANCE)) and "INSTANCE_CHAT" or "PARTY"
+    end
+    return r
+end
+
+-- ctx (canal): { dest = GUID corto del que debe recibirlo, nonce, dist = GUILD/PARTY/RAID/INSTANCE_CHAT }; sin ctx: susurro a target
 local function reply(text, target, ctx)
-    if ctx then enqueue(envelope(ctx.dest, ctx.nonce, text), nil, true) else enqueue(text, target) end
+    if ctx then enqueue(envelope(ctx.dest, ctx.nonce, text), nil, ctx.dist or true) else enqueue(text, target) end
 end
 
 -- meta: level, class, ownerSid, dataTime, cached (true = datos de caché, no del dueño), ownerName
@@ -760,7 +777,7 @@ end
 
 local function validNonce(s) return type(s) == "string" and #s >= 1 and #s <= 12 and s:match("^%w+$") and s or nil end
 
-local function handleQuery(text, sender, via, destSid, srcSid)
+local function handleQuery(text, sender, via, destSid, srcSid, dist)
     local f = split(text, "^")
     local hint, sl, nonce = plain(f[2] or "", 40), num(f[3], 1, 99999999, nil), validNonce(f[4])
     local now = GetTime()
@@ -770,7 +787,7 @@ local function handleQuery(text, sender, via, destSid, srcSid)
         LG(("ADDON: petición %s de %s ya atendida por la otra vía: se ignora"):format(sf(nonce), sf(sender)))
         return
     end
-    local ctx = (via == "CHANNEL") and { dest = srcSid, nonce = nonce or "0" } or nil
+    local ctx = (via == "CHANNEL") and { dest = srcSid, nonce = nonce or "0", dist = (dist ~= "CHANNEL") and dist or nil } or nil
     if via ~= "CHANNEL" or destSid == mySid() then
         if not allowReply(sender, now) then
             LG(("ADDON: petición de %s ignorada (límite de %d respuestas por %ds o %d en total)"):format(
@@ -779,7 +796,7 @@ local function handleQuery(text, sender, via, destSid, srcSid)
         end
         if nonce and nonce ~= "" then answered[nonce] = now end
         LG(("ADDON: soy el dueño; respondo a %s por %s (destino exacto de la respuesta: %s)"):format(
-            sf(sender), via, ctx and (CHANNEL .. " → GUID " .. sf(srcSid)) or sf(sender)))
+            sf(sender), via, ctx and ((ctx.dist or CHANNEL) .. " → GUID " .. sf(srcSid)) or sf(sender)))
         sendProfession(sender, hint, sl, ctx)
         -- si la petición llegó por susurro, avisa por el canal para que las cachés no respondan también
         if via ~= "CHANNEL" and nonce and nonce ~= "" and refreshChannel() > 0 then
@@ -830,24 +847,32 @@ function ns.Request(target, hint, fallback, guid, skillLine)
     local nonce = tostring(math.random(10000, 99999))
     local destSid = sidOf(guid)
     local useChan = destSid ~= nil and refreshChannel() > 0
-    local wait = useChan and CHAN_TIMEOUT or REPLY_TIMEOUT
+    local routes = destSid and ns.GroupRoutes() or {}
+    local wait = (useChan or #routes > 0) and CHAN_TIMEOUT or REPLY_TIMEOUT
     local entry = { t = GetTime(), got = false, fallback = (not cached) and fallback or nil, seq = reqSeq,
-        nonce = nonce, destSid = destSid, target = target, key = key, guid = guid, skillLine = skillLine }
+        nonce = nonce, destSid = destSid, target = target, key = key, guid = guid, skillLine = skillLine,
+        unknownRealm = (guid and ns.UnknownRealm and ns.UnknownRealm(guid)) or nil }
     pending[key] = entry
     byNonce[nonce] = entry
     LG(("RESPALDO POR ADDON: petición Q a %s (hint=%s, GUID=%s, caché previa=%s, canal=%s, espera %ds)"):format(
         sf(target), sf(hint), sf(guid), sf(cached ~= nil), useChan and (CHANNEL .. " nº " .. chanId) or "no disponible", wait))
     local q = "Q^" .. clean(hint or "") .. "^" .. tostring(skillLine or "") .. "^" .. nonce
     local ok, serr = true, nil
+    -- (v0.10.2) SIEMPRE se susurra, también a otro reino de nombre desconocido: en WoW Forever el chat da el autor
+    -- sin reino («Nombre») y el servidor resuelve el nombre sin reino. Si el susurro cae en un homónimo del propio
+    -- reino, su respuesta se descarta (el GUID de la cabecera debe coincidir con el pedido).
     if guid and ns.UnknownRealm and ns.UnknownRealm(guid) then
-        -- otro reino sin nombre de reino: un susurro al nombre solo iría a alguien del propio reino; va solo por el canal (GUID)
-        LG(("RESPALDO POR ADDON: NO se susurra a %s (otro reino de nombre desconocido); la petición va por el canal por GUID"):format(sf(target)))
-        ok = useChan
-    else
-        ok, serr = pcall(send, q, target)
-        LG(("RESPALDO POR ADDON: susurro a %s pcall ok=%s %s"):format(sf(target), sf(ok), ok and "" or sf(serr)))
+        LG(("RESPALDO POR ADDON: reino de %s desconocido (otro reino de origen): se susurra al nombre sin reino y además por canal/grupo por GUID"):format(sf(target)))
     end
+    ok, serr = pcall(send, q, target)
+    LG(("RESPALDO POR ADDON: susurro a %s pcall ok=%s %s"):format(sf(target), sf(ok), ok and "" or sf(serr)))
     if useChan then enqueue(envelope(destSid, nonce, q), nil, true) end
+    if #routes > 0 then
+        LG("RESPALDO POR ADDON: además por " .. table.concat(routes, ", ") .. " (sobre por GUID)")
+        for _, dist in ipairs(routes) do enqueue(envelope(destSid, nonce, q), nil, dist) end
+    elseif destSid and not useChan then
+        LG("RESPALDO POR ADDON: sin canal RecetarioNet ni hermandad/grupo: solo queda el susurro")
+    end
     C_Timer.After(wait, function()
         LG(("TIMEOUT %ds respaldo por addon: respondió=%s, petición vigente=%s"):format(wait, sf(entry.got), sf(pending[key] == entry)))
         if byNonce[nonce] == entry then byNonce[nonce] = nil end
@@ -981,6 +1006,11 @@ local function onMessage(text, sender, via, nonce)
         local p = pendingFor()
         -- sin petición propia no hay nada que contestar; por el canal solo vale el «sin datos» del dueño
         if not p or (via == "CHANNEL" and not fromOwner(sender, p)) then return end
+        -- susurro a un nombre sin reino: podría ser un homónimo de mi reino; su «sin datos» no vale
+        if via == "WHISPER" and p.unknownRealm then
+            LG("ADDON: «sin datos» por susurro de " .. sf(sender) .. " ignorado (el reino del dueño es desconocido: puede ser un homónimo)")
+            return
+        end
         p.got = true
         if p and p.seq == reqSeq then
             LGEND("FALLO", "el otro jugador tiene Recetario pero respondió «sin datos» (no ha guardado esa profesión) y la API tampoco devolvió nada")
@@ -1046,8 +1076,9 @@ local function onMessage(text, sender, via, nonce)
 end
 
 -- mensaje recibido por el canal oculto: N^destinatario^remitente^nonce^mensaje
-local function onChannel(text, sender)
+local function onChannel(text, sender, dist)
     if type(text) ~= "string" or type(sender) ~= "string" or sender == "" then return end
+    dist = dist or "CHANNEL"
     local dest, src, nonce, inner = text:match("^N%^([^%^]*)%^([^%^]*)%^([^%^]*)%^(.*)$")
     if not dest then return end
     -- campos del sobre validados (se usan como claves de tablas y se reenvían en las respuestas)
@@ -1055,12 +1086,12 @@ local function onChannel(text, sender)
     if src == mySid() then return end   -- eco de lo que envié yo
     local kind = inner:sub(1, 1)
     if kind == "Q" then
-        LG(("CANAL RECIBIDO: petición de %s (GUID %s) para GUID %s nonce=%s"):format(sf(sender), sf(src), sf(dest), sf(nonce)))
-        handleQuery(inner, sender, "CHANNEL", dest, src)
+        LG(("CANAL RECIBIDO (%s): petición de %s (GUID %s) para GUID %s nonce=%s"):format(dist, sf(sender), sf(src), sf(dest), sf(nonce)))
+        handleQuery(inner, sender, "CHANNEL", dest, src, dist)
     else
         seenReply[nonce] = GetTime()
         if dest == mySid() and kind ~= "A" then
-            LG(("CANAL RECIBIDO: %s de %s para mí (nonce=%s)"):format(kind, sf(sender), sf(nonce)))
+            LG(("CANAL RECIBIDO (%s): %s de %s para mí (nonce=%s)"):format(dist, kind, sf(sender), sf(nonce)))
             onMessage(inner, sender, "CHANNEL", nonce)
         end
     end
@@ -1795,14 +1826,18 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         if issecretvalue and (issecretvalue(a1) or issecretvalue(a2) or issecretvalue(a3) or issecretvalue(a4)) then return end
         if a1 ~= ns.PREFIX or type(a2) ~= "string" or type(a3) ~= "string" or type(a4) ~= "string"
             or #a2 > 255 or a4 == "" then return end
-        if a3 ~= "CHANNEL" then
+        -- (v0.10.2) se registra todo lo recibido con el prefijo (también por el canal, salvo trozos D y mi propio eco)
+        if (a3 ~= "CHANNEL" and a3 ~= "GUILD" and a3 ~= "PARTY" and a3 ~= "RAID" and a3 ~= "INSTANCE_CHAT") then
+            LG(("ADDON RECIBIDO prefijo=%s canal=%s remitente=%s largo=%d inicio=%s"):format(
+                sf(a1), sf(a3), sf(a4), #a2, sf(a2:sub(1, 60))))
+        elseif not a2:find("^N%^[^%^]*%^[^%^]*%^[^%^]*%^D") then
             LG(("ADDON RECIBIDO prefijo=%s canal=%s remitente=%s largo=%d inicio=%s"):format(
                 sf(a1), sf(a3), sf(a4), #a2, sf(a2:sub(1, 60))))
         end
         if a1 == ns.PREFIX and a3 == "WHISPER" and a2 then
             xpcall(function() onMessage(a2, a4, "WHISPER") end, geterrorhandler())
-        elseif a1 == ns.PREFIX and a3 == "CHANNEL" and a2 then
-            xpcall(function() onChannel(a2, a4) end, geterrorhandler())
+        elseif a1 == ns.PREFIX and (a3 == "CHANNEL" or a3 == "GUILD" or a3 == "PARTY" or a3 == "RAID" or a3 == "INSTANCE_CHAT") and a2 then
+            xpcall(function() onChannel(a2, a4, a3) end, geterrorhandler())
         end
     end
 end)

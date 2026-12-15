@@ -702,10 +702,29 @@ do
   end
   -- 6a) otro realmID (1 ≠ 2), sin mensaje de chat: no se susurra (iría a alguien de mi reino); canal por GUID sí
   local w6, c6 = clickAndSince("trade:Player-1-ALI:13920:171")
-  assert(w6 == nil, "reino desconocido de otro reino: sin susurro, y fue " .. tostring(w6))
+  assert(w6 == "Alice", "reino desconocido de otro reino: se susurra al nombre sin reino (v0.10.2), y fue " .. tostring(w6))
   assert(c6 and c6:find("^N%^1%-ALI%^2%-BOB%^%d+%^Q%^"), "el canal funciona sin nombre de reino: " .. tostring(c6))
   local lg6 = table.concat(RecetarioDB.log[#RecetarioDB.log].lines, "\n")
   assert(lg6:find("OTRO REINO", 1, true) and lg6:find("NINGUNA", 1, true), "el registro indica otro reino por realmID y que ninguna vía dio el reino")
+  assert(lg6:find("se susurra al nombre sin reino", 1, true), "el registro explica el susurro sin reino")
+  -- 6a2) hermandad y grupo: el sobre por GUID viaja también por GUILD y PARTY; respuesta por la misma vía
+  IsInGuild = function() return true end
+  IsInGroup = function() return true end
+  IsInRaid = function() return false end
+  local s0 = #SENT
+  click(ChatFrame1, "trade:Player-1-ALI:13920:171", "[Alquimia]", "LeftButton")
+  drain(); drain(); pumpAll()
+  local viaG, viaP
+  for _, m in ipairs(since(s0)) do
+    if m[1]:sub(1, 2) == "N^" and m[3] == "GUILD" then viaG = m[1] end
+    if m[1]:sub(1, 2) == "N^" and m[3] == "PARTY" then viaP = m[1] end
+  end
+  assert(viaG and viaG:find("^N%^1%-ALI%^2%-BOB%^%d+%^Q%^"), "petición por hermandad: " .. tostring(viaG))
+  assert(viaP, "petición por grupo")
+  local lgg = table.concat(RecetarioDB.log[#RecetarioDB.log].lines, "\n")
+  assert(lgg:find("además por GUILD, PARTY", 1, true), "el registro dice las rutas de grupo")
+  IsInGuild, IsInGroup, IsInRaid = nil, nil, nil
+  assert(#ns.GroupRoutes() == 0, "sin hermandad ni grupo: sin rutas")
   -- 6b) llega un mensaje de chat con el autor completo: ahora se susurra a Nombre-Reino
   ev(nil, "CHAT_MSG_SAY", "mira |cffffd000|Htrade:Player-1-ALI:13920:171|h[Alquimia]|h|r", "Alice-Sanguinaria del Sur", "", "", "", "", "", 0, "", "", 77, "Player-1-ALI")
   local w6b, c6b = clickAndSince("trade:Player-1-ALI:13920:171")
