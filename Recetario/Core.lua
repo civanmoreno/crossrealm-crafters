@@ -36,6 +36,12 @@ local L = es and {
     NO_OWN = "Recetario: abre una de tus profesiones para guardar tus recetas.",
     SAVED = "Recetario: guardadas %d recetas de %s.",
     HELP = "Recetario: /rec (mis recetas) · /rec ver Nombre · /rec reino [Nombre] · /rec log (registro de enlaces) · /rec canal (canal oculto) · /rec diag (diagnóstico)",
+    LOAD_GAME = "Pidiendo al juego…", LOAD_ADDON = "Preguntando a %s por el addon…",
+    LOAD_RECV = "Recibiendo las recetas de %s…",
+    FAIL_TITLE = "No se pudieron obtener las recetas",
+    FAIL_NOADDON = "El servidor no devolvió datos de %s y no respondió por el addon.\n\nQué puedes hacer: pídele que instale Recetario (y abra su profesión una vez), o haz grupo o hermandad con %s y pulsa Reintentar.",
+    FAIL_NODATA = "%s tiene Recetario, pero aún no ha abierto esa profesión con el addon.\n\nQué puedes hacer: pídele que abra su profesión una vez y pulsa Reintentar.",
+    FAIL_STALL = "La respuesta de %s se interrumpió (llegaron %d de %d trozos).\n\nQué puedes hacer: pulsa Reintentar; si se repite, haz grupo o hermandad con esa persona.",
     REALM_WORD = "reino de origen", REALM_WORD_SHORT = "Reino de origen",
     REALM_SAME_SHORT = "igual que el tuyo", REALM_DIFF_SHORT = "distinto del tuyo (%s)",
     REALM_SAME_NOTE = "mismo reino de origen que el tuyo", REALM_DIFF_NOTE = "otro reino de origen (el tuyo es %s)",
@@ -63,6 +69,12 @@ local L = es and {
     NO_OWN = "Recetario: open one of your professions to save your recipes.",
     SAVED = "Recetario: saved %d recipes of %s.",
     HELP = "Recetario: /rec (my recipes) · /rec view Name · /rec reino [Name] (home realm) · /rec diag (diagnostics)",
+    LOAD_GAME = "Asking the game…", LOAD_ADDON = "Asking %s through the addon…",
+    LOAD_RECV = "Receiving %s's recipes…",
+    FAIL_TITLE = "Could not get the recipes",
+    FAIL_NOADDON = "The server returned no data for %s and they did not answer through the addon.\n\nWhat you can do: ask them to install Recetario (and open their profession once), or group up or join a guild with %s and press Retry.",
+    FAIL_NODATA = "%s runs Recetario but has not opened that profession with the addon yet.\n\nWhat you can do: ask them to open their profession once and press Retry.",
+    FAIL_STALL = "%s's reply was interrupted (%d of %d chunks arrived).\n\nWhat you can do: press Retry; if it keeps happening, group up or join a guild with them.",
     REALM_WORD = "home realm", REALM_WORD_SHORT = "Home realm",
     REALM_SAME_SHORT = "same as yours", REALM_DIFF_SHORT = "different from yours (%s)",
     REALM_SAME_NOTE = "same home realm as yours", REALM_DIFF_NOTE = "other home realm (yours is %s)",
@@ -884,6 +896,10 @@ function ns.Request(target, hint, fallback, guid, skillLine)
             pending[key] = nil
             if not cached then
                 say(L.NO_ADDON:format(key))
+                if entry.seq == reqSeq and ns.LoadFail then
+                    local who = plain(key, 40)
+                    pcall(ns.LoadFail, L.FAIL_TITLE, L.FAIL_NOADDON:format(who, who))
+                end
                 if entry.fallback then entry.fallback() end
             end
         end
@@ -979,6 +995,7 @@ local function finish(sender, s, via, p)
     end
     if #data.recipes == 0 then
         LG("ADDON: respuesta sin recetas válidas: no se muestra")
+        if ns.LoadFail then pcall(ns.LoadFail, L.FAIL_TITLE, L.FAIL_NODATA:format(plain(shortName(sender), 40))) end
         return
     end
     if cachedData then
@@ -1020,6 +1037,7 @@ local function onMessage(text, sender, via, nonce)
             if p.nonce then byNonce[p.nonce] = nil end
         end
         say(L.NO_DATA:format(shortName(sender)))
+        if p.seq == reqSeq and ns.LoadFail then pcall(ns.LoadFail, L.FAIL_TITLE, L.FAIL_NODATA:format(plain(shortName(sender), 40))) end
         if p and p.fallback then p.fallback() end
     elseif kind == "H" then
         local f = split(text, "^")
@@ -1054,9 +1072,18 @@ local function onMessage(text, sender, via, nonce)
         }
         if sessions[skey].hdr.name == "" then sessions[skey].hdr.name = "?" end
         if not hadSession then say(L.LOADING:format(plain(shortName(sender), 40), 0, n)) end
+        if p.seq == reqSeq then
+            if ns.LoadStep then pcall(ns.LoadStep, L.LOAD_RECV:format(plain(shortName(sender), 40))) end
+            if ns.LoadProgress then pcall(ns.LoadProgress, 0, n) end
+        end
         C_Timer.After(STALL_TIMEOUT, function()
             local s = sessions[skey]
-            if s and s.sid == sid and s.count < s.n and GetTime() - s.t >= STALL_TIMEOUT then sessions[skey] = nil end
+            if s and s.sid == sid and s.count < s.n and GetTime() - s.t >= STALL_TIMEOUT then
+                sessions[skey] = nil
+                if s.p and s.p.seq == reqSeq and ns.LoadFail then
+                    pcall(ns.LoadFail, L.FAIL_TITLE, L.FAIL_STALL:format(plain(shortName(sender), 40), s.count, s.n))
+                end
+            end
         end)
     elseif kind == "D" then
         local sid, i, payload = text:match("^D%^([^%^]*)%^(%d+)%^(.*)$")
@@ -1067,6 +1094,7 @@ local function onMessage(text, sender, via, nonce)
         s.parts[i] = payload
         s.count = s.count + 1
         s.t = GetTime()
+        if s.p and s.p.seq == reqSeq and ns.LoadProgress then pcall(ns.LoadProgress, s.count, s.n) end
         if s.count == s.n then
             finish(sender, s, via, s.p)
         elseif s.count % 20 == 0 then
@@ -1436,6 +1464,20 @@ local function closeNative()
     showNative()
 end
 
+-- Cancela la petición en curso (botón Cancelar, X, Escape o un clic propio): nada de lo que llegue después se muestra.
+local function cancelAll()
+    LG("PETICIÓN CANCELADA por el usuario")
+    if apiTry and not apiTry.done then apiTry.done = true end
+    apiTry = nil
+    reqSeq = reqSeq + 1
+    for k in pairs(pending) do pending[k] = nil end
+    for k in pairs(byNonce) do byNonce[k] = nil end
+    for k in pairs(sessions) do sessions[k] = nil end
+    closeNative()
+    LGEND("FALLO", "cancelado por el usuario (Cancelar, X o Escape)")
+end
+ns.CancelRequest = cancelAll
+
 -- Lee los datos del enlace. SOLO acepta datos con IsTradeSkillLinked()=true; si el juego
 -- aún tiene la profesión propia (o nada), no se muestra nada y se sigue esperando.
 local function finishApi(try, reason)
@@ -1536,6 +1578,12 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
     for sig, why in pairs(try.stale) do nstale = nstale + 1; LG(("firma de lista que NO vale: %s = %s"):format(sf(sig), sf(why))) end
     LG(("VÍA 1 (API del juego): se pide el enlace al juego con la ventana nativa oculta; espera máx. %ds; %d firmas excluidas"):format(API_TIMEOUT, nstale))
     say(L.API_ASK:format(shortName(target)))
+    -- la ventana se abre YA, en estado de carga (un clic nuevo sustituye a la carga anterior)
+    if ns.LoadStart then
+        pcall(ns.LoadStart, { target = target, prof = hint, guid = guid, skillLine = skillLine, step = L.LOAD_GAME,
+            onCancel = cancelAll,
+            onRetry = function() startApi(link, text, target, hint, guid, skillLine, orig, self) end })
+    end
     local okn, rn = pcall(ns.HomeRealmNotice, shortName(target), guid)
     if okn and rn then say(rn) end
     hideNative()
@@ -1560,6 +1608,7 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
             LGEND("FALLO", "la API no devolvió datos y había un clic más reciente")
             return
         end
+        if ns.LoadStep then pcall(ns.LoadStep, L.LOAD_ADDON:format(plain(shortName(target), 40))) end
         -- sin aviso aquí: ns.Request prueba el respaldo por addon y, solo si tampoco responde, dice un único mensaje
         ns.Request(target, hint, nil, guid, skillLine)
     end)
@@ -1698,6 +1747,7 @@ local function handleTradeLink(link, text, button, orig, self)
     if shortName(target) == UnitName("player") then
         local me = db and db.chars[myKey()]
         if pickProfession(me, hint, skillLine, true) then
+            if ns.LoadActive and ns.LoadActive() then cancelAll() end   -- el clic nuevo sustituye a la carga en curso
             ns.ShowOwn(hint, skillLine)
             LGEND("ÉXITO", "enlace propio: mostrado desde las recetas guardadas")
             return true

@@ -9,11 +9,15 @@ local T = es and {
     LEVEL = "Nivel %d", EMPTY = "Sin resultados", INFO = "Información", NREAG = "%d reactivos", ONEREAG = "1 reactivo",
     COLLAPSE = "Plegar todo", EXPAND = "Desplegar todo", MAX = "máx.", UNKNOWN = "nivel desconocido",
     DIFF = { [0] = "Óptima", "Media", "Fácil", "Trivial" },
+    LOADING = "Cargando recetas", WAITING = "Esperando respuesta… %d s", CHUNKS = "Trozos recibidos: %d de %d",
+    CANCEL = "Cancelar", RETRY = "Reintentar", CLOSE = "Cerrar",
 } or {
     SEARCH = "Search recipe, category or reagent", ALL = "All", RECIPES = "%d of %d recipes", REAGENTS = "Reagents", WHISPER = "Whisper",
     LEVEL = "Level %d", EMPTY = "No results", INFO = "Information", NREAG = "%d reagents", ONEREAG = "1 reagent",
     COLLAPSE = "Collapse all", EXPAND = "Expand all", MAX = "max", UNKNOWN = "unknown level",
     DIFF = { [0] = "Optimal", "Medium", "Easy", "Trivial" },
+    LOADING = "Loading recipes", WAITING = "Waiting for a reply… %d s", CHUNKS = "Chunks received: %d of %d",
+    CANCEL = "Cancel", RETRY = "Retry", CLOSE = "Close",
 }
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
@@ -995,8 +999,174 @@ local function createFrame()
     frame.notice:SetWordWrap(false)
 end
 
+--------------------------------------------------------------------------
+-- Estado de carga (v0.10.3): la ventana se abre al instante del clic con un indicador animado,
+-- el paso actual, el progreso real de los trozos y, si falla, el error con «Reintentar».
+-- Core.lua solo llama a ns.LoadStart / LoadStep / LoadProgress / LoadFail; ShowData la sustituye
+-- por las recetas en la misma ventana.
+--------------------------------------------------------------------------
+local ld = {}            -- { status = "loading"|"error"|nil, target, prof, step, t0, cur, total, title, detail, onCancel, onRetry }
+local loader
+
+local function stopLoad()
+    ld.status = nil
+    if loader then loader:Hide() end
+end
+
+local function renderLoad()
+    if not (loader and ld.status) then return end
+    local err = ld.status == "error"
+    loader.title:SetText(err and ld.title or T.LOADING)
+    if err then loader.title:SetTextColor(1, 0.55, 0.3) else loader.title:SetTextColor(GOLD_HI[1], GOLD_HI[2], GOLD_HI[3]) end
+    loader.step:SetText(err and ld.detail or ld.step or "")
+    loader.track:SetShown(not err)
+    loader.cancel:SetShown(not err)
+    loader.retry:SetShown(err)
+    loader.close:SetShown(err)
+    loader.sub:SetShown(not err)
+    if err then return end
+    if ld.total and ld.total > 0 then
+        loader.sub:SetText(T.CHUNKS:format(ld.cur or 0, ld.total))
+        loader.fill:SetWidth(math.max(1, 298 * math.min(1, (ld.cur or 0) / ld.total)))
+    else
+        loader.sub:SetText(T.WAITING:format(math.max(0, math.floor(GetTime() - (ld.t0 or GetTime())))))
+    end
+end
+
+local function loadSweep(_, dt)
+    if not (loader and ld.status == "loading") then return end
+    if not (ld.total and ld.total > 0) then
+        -- barra que se mueve: segmento que rebota de lado a lado
+        local p = (GetTime() * 0.9) % 2
+        if p > 1 then p = 2 - p end
+        p = p * p * (3 - 2 * p)
+        loader.fill:SetWidth(90)
+        loader.fill:ClearAllPoints()
+        loader.fill:SetPoint("LEFT", loader.track, "LEFT", 1 + p * (298 - 90), 0)
+    else
+        loader.fill:ClearAllPoints()
+        loader.fill:SetPoint("LEFT", loader.track, "LEFT", 1, 0)
+    end
+    local sec = math.floor(GetTime() - (ld.t0 or GetTime()))
+    if sec ~= ld.shownSec then ld.shownSec = sec; renderLoad() end
+end
+
+-- X, Escape y «Cancelar» acaban aquí (idempotente): cancela la petición en curso
+function ns.LoadCancel()
+    local cancel = (ld.status == "loading") and ld.onCancel or nil
+    stopLoad()
+    if cancel then pcall(cancel) end
+end
+
+local function createLoader()
+    loader = CreateFrame("Frame", "RecetarioLoader", frame)
+    loader:SetPoint("TOPLEFT", 1, -HEAD_H - 1)
+    loader:SetPoint("BOTTOMRIGHT", -1, 1)
+    loader:SetFrameLevel(frame:GetFrameLevel() + 40)
+    loader:EnableMouse(true)
+    local bg = rect(loader, "BACKGROUND", 0.055, 0.055, 0.067, 1)
+    bg:SetAllPoints()
+    loader.title = fs(loader, 20, GOLD_HI, "CENTER")
+    loader.title:SetPoint("CENTER", 0, 80)
+    loader.step = fs(loader, 14, TEXT, "CENTER")
+    loader.step:SetPoint("TOP", loader.title, "BOTTOM", 0, -16)
+    loader.step:SetWidth(560)
+    loader.step:SetWordWrap(true)
+    -- pista de la barra (300 x 6): segmento animado o relleno de progreso real
+    loader.track = CreateFrame("Frame", nil, loader)
+    loader.track:SetSize(300, 6)
+    loader.track:SetPoint("CENTER", 0, -10)
+    local tbg = rect(loader.track, "BACKGROUND", 0, 0, 0, 0.55)
+    tbg:SetAllPoints()
+    border(loader.track, GOLD[1], GOLD[2], GOLD[3], 0.30)
+    loader.fill = grad(loader.track:CreateTexture(nil, "ARTWORK"), "VERTICAL", { 0.98, 0.86, 0.55, 1 }, { 0.68, 0.54, 0.24, 1 })
+    loader.fill:SetHeight(4)
+    loader.fill:SetWidth(90)
+    loader.fill:SetPoint("LEFT", loader.track, "LEFT", 1, 0)
+    loader.sub = fs(loader, 12, MUTED, "CENTER")
+    loader.sub:SetPoint("TOP", loader.track, "BOTTOM", 0, -12)
+    loader.cancel = makeButton(loader, 120, 30, T.CANCEL, false)
+    loader.cancel:SetPoint("CENTER", 0, -90)
+    loader.cancel:SetScript("OnClick", function() ns.LoadCancel(); frame:Hide() end)
+    loader.retry = makeButton(loader, 120, 30, T.RETRY, true)
+    loader.retry:SetPoint("CENTER", -68, -60)
+    loader.retry:SetScript("OnClick", function()
+        local again = ld.onRetry
+        if again then pcall(again) end
+    end)
+    loader.close = makeButton(loader, 120, 30, T.CLOSE, false)
+    loader.close:SetPoint("CENTER", 68, -60)
+    loader.close:SetScript("OnClick", function() stopLoad(); frame:Hide() end)
+    loader:SetScript("OnUpdate", loadSweep)
+    loader:Hide()
+    -- cerrar la ventana (X o Escape) mientras carga cancela la petición
+    frame:SetScript("OnHide", function() ns.LoadCancel(); if loader then stopLoad() end end)
+end
+
+-- info = { target, prof, guid, skillLine, step, onCancel, onRetry }
+function ns.LoadStart(info)
+    if not frame then createFrame() end
+    if not loader then createLoader() end
+    local plain = ns.Plain or function(s) return (tostring(s or ""):gsub("|", "")) end
+    ld = { status = "loading", target = plain(info.target, 64), prof = plain(info.prof, 60), step = info.step or "",
+        t0 = GetTime(), onCancel = info.onCancel, onRetry = info.onRetry }
+    state.data = nil
+    local class
+    if info.guid and GetPlayerInfoByGUID then
+        local okc, _, _, eng = pcall(GetPlayerInfoByGUID, info.guid)
+        if okc and type(eng) == "string" then class = eng end
+    end
+    local color = class and C_ClassColor and C_ClassColor.GetClassColor(class)
+    frame.player:SetText(color and color:WrapTextInColorCode(ld.target) or ld.target)
+    if color and type(color.r) == "number" then frame.accent:SetColorTexture(color.r, color.g, color.b, 0.9)
+    else frame.accent:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.9) end
+    frame.meta:SetText(ld.prof)
+    frame.realm:SetText("")
+    local okr, realmTxt = pcall(function() return ns.HomeRealmShort and info.guid and ns.HomeRealmShort(info.guid, true) end)
+    if okr and realmTxt then frame.realm:SetText(realmTxt) end
+    local oki, icon = pcall(professionIcon, { id = info.skillLine, skillLine = info.skillLine, recipes = {} })
+    frame.profIcon:SetIcon(oki and icon or nil)
+    frame.rankName:SetText(ld.prof)
+    frame.rank:SetText("")
+    frame.bar.fill:Hide(); frame.bar.shine:Hide()
+    frame.notice:SetText("")
+    frame.count:SetText("")
+    frame.whisper:SetEnabled(false)
+    loader:Show()
+    frame:Show()
+    frame:Raise()
+    renderLoad()
+end
+
+function ns.LoadStep(text)
+    if ld.status ~= "loading" then return end
+    ld.step = text
+    renderLoad()
+end
+
+function ns.LoadProgress(cur, total)
+    if ld.status ~= "loading" then return end
+    ld.cur, ld.total = cur, total
+    renderLoad()
+end
+
+function ns.LoadFail(title, detail)
+    if ld.status ~= "loading" then return end
+    ld.status, ld.title, ld.detail = "error", title, detail
+    renderLoad()
+end
+
+function ns.LoadActive() return ld.status == "loading" end
+function ns.LoadState()
+    return { status = ld.status, target = ld.target, prof = ld.prof, step = ld.step, cur = ld.cur, total = ld.total,
+        title = ld.title, detail = ld.detail, loader = loader }
+end
+
 function ns.ShowData(sender, data)
     if not frame then createFrame() end
+    -- las recetas sustituyen a la carga en la misma ventana (sin cerrarla ni volver a abrirla)
+    if ld.status then ld.status = nil end
+    if loader then loader:Hide() end
     -- el nombre del jugador y los textos que se pintan nunca llevan «|» (colores, enlaces |H, texturas |T)
     local plain = ns.Plain or function(s) return (tostring(s or ""):gsub("|", "")) end
     local owner = plain(data.owner or sender, 64)

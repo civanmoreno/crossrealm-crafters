@@ -715,6 +715,165 @@ end)
 --------------------------------------------------------------------------
 -- 8) loadstring, globales filtrados, funciones peligrosas
 --------------------------------------------------------------------------
+--------------------------------------------------------------------------
+-- 9) Ventana en estado de carga (v0.10.3)
+--------------------------------------------------------------------------
+local LINK_ALICE, LINK_CAROL = "trade:Player-1-ALI:13920:171", "trade:Player-1-CAR:13920:333"
+local function clickLink(link, text)
+    ChatFrame1.scripts.OnHyperlinkClick(ChatFrame1, link, text or "[Alquimia]", "LeftButton")
+end
+local function anyText(s) for _, t in ipairs(TEXTS) do if tostring(t):find(s, 1, true) then return true end end return false end
+local function chatHas(s) for _, l in ipairs(CHAT) do if l:find(s, 1, true) then return true end end return false end
+
+group("9a al hacer clic la ventana se abre YA en estado de carga (jugador, profesión, paso, animación)", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    clickLink(LINK_ALICE)
+    local st = ns.LoadState()
+    check(st.status == "loading", "estado = cargando (" .. tostring(st.status) .. ")")
+    check(st.target == "Alice" and st.prof == "Alquimia", "cabecera con jugador y profesión del enlace")
+    check(st.step == ns.L.LOAD_GAME, "primer paso «Pidiendo al juego…» (" .. tostring(st.step) .. ")")
+    check(shownN == 0, "todavía no hay recetas")
+    check(st.loader and st.loader.scripts.OnUpdate, "hay animación (OnUpdate)")
+    TEXTS = {}
+    advance(3)
+    st.loader.scripts.OnUpdate(st.loader, 0.05)
+    check(anyText("Esperando respuesta… 3 s"), "contador «Esperando respuesta… N s» se actualiza")
+    noErrors("estado de carga")
+end)
+
+group("9b paso del addon y progreso real por trozos; al llegar todo la misma ventana muestra las recetas", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    clickLink(LINK_ALICE)
+    advance(5)    -- la API no responde: se pasa al addon
+    local st = ns.LoadState()
+    check(st.status == "loading" and st.step:find("Preguntando a Alice por el addon", 1, true), "paso «Preguntando a X por el addon…» (" .. tostring(st.step) .. ")")
+    local recs = {}
+    for i = 1, 12 do recs[i] = i .. "^1^2^100^Receta " .. i .. "^900:2" end
+    local msgs = mkReply({ recs = recs, size = 60, sid = "9001" })
+    local n = #msgs - 1
+    check(n >= 4, "respuesta en varios trozos (" .. n .. ")")
+    deliver(msgs[1], "WHISPER", "Alice-Realm")
+    st = ns.LoadState()
+    check(st.total == n and st.cur == 0, "cabecera: 0 de " .. n)
+    for i = 2, #msgs - 1 do
+        deliver(msgs[i], "WHISPER", "Alice-Realm")
+        st = ns.LoadState()
+        check(st.cur == i - 1 and st.total == n and st.status == "loading", "progreso " .. (i - 1) .. " de " .. n)
+    end
+    check(shownN == 0, "sin recetas hasta el último trozo")
+    TEXTS = {}
+    st.loader.scripts.OnUpdate(st.loader, 0.05)
+    deliver(msgs[#msgs], "WHISPER", "Alice-Realm")
+    check(shownN == 1 and #shown.recipes == 12, "al llegar el último trozo se muestran las 12 recetas")
+    check(ns.LoadState().status == nil, "la carga termina (sin segunda ventana)")
+    noErrors("éxito")
+end)
+
+group("9c éxito por la API del juego: la carga se sustituye por las recetas", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    local ids = {}
+    for i = 1, 5 do ids[i] = i end
+    C_TradeSkillUI.GetAllRecipeIDs = function() return LINKED and ids or {} end
+    C_TradeSkillUI.GetRecipeInfo = function(id) return { learned = true, name = "R" .. id, categoryID = 1, icon = 1, relativeDifficulty = 0 } end
+    C_TradeSkillUI.GetCategoryInfo = function() return { name = "Cat" } end
+    C_TradeSkillUI.GetRecipeSchematic = function() return { reagentSlotSchematics = {} } end
+    C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return { professionID = id, professionName = "Alquimia", skillLevel = 100, maxSkillLevel = 150 } end
+    clickLink(LINK_ALICE)
+    check(ns.LoadState().status == "loading", "cargando tras el clic")
+    LINKED = true
+    ev(nil, "TRADE_SKILL_LIST_UPDATE")
+    advance(1)
+    LINKED = false
+    check(shownN == 1 and #shown.recipes == 5, "recetas de la API mostradas (" .. shownN .. ")")
+    check(ns.LoadState().status == nil, "carga terminada")
+    C_TradeSkillUI.GetAllRecipeIDs = function() return {} end
+    noErrors("éxito API")
+end)
+
+group("9d fallo: el error se ve dentro de la ventana (qué pasó y qué hacer) y Reintentar vuelve a pedir", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    clickLink(LINK_ALICE)
+    advance(40)
+    local st = ns.LoadState()
+    check(st.status == "error", "estado = error (" .. tostring(st.status) .. ")")
+    check(st.title == ns.L.FAIL_TITLE, "título del error")
+    check(st.detail:find("Alice", 1, true) and st.detail:find("instale Recetario", 1, true) and st.detail:find("grupo o hermandad", 1, true),
+        "explica qué pasó y qué puede hacer el usuario")
+    check(chatHas("no se pudieron obtener las recetas de Alice"), "además sale el aviso en el chat")
+    check(shownN == 0, "no se muestra nada")
+    -- Reintentar
+    local sent0 = #SENT
+    CHAT = {}
+    st.loader.retry.scripts.OnClick()
+    st = ns.LoadState()
+    check(st.status == "loading" and st.step == ns.L.LOAD_GAME, "Reintentar vuelve a «Pidiendo al juego…»")
+    advance(40)
+    check(#SENT > sent0, "se repite la petición por addon")
+    check(ns.LoadState().status == "error", "y vuelve a fallar con su error")
+    -- el otro tiene Recetario pero sin datos de esa profesión (E)
+    clickLink(LINK_ALICE); advance(5)
+    deliver(envelope(chanNonce(), "E^nodata"), "CHANNEL", "Alice-Realm")   -- (por susurro con el reino desconocido se ignora)
+    st = ns.LoadState()
+    check(st.status == "error" and st.detail:find("tiene Recetario", 1, true), "«sin datos» (E) también se explica en la ventana")
+    -- respuesta interrumpida
+    clickLink(LINK_ALICE); advance(5)
+    local msgs = mkReply({ recs = { "1^1^2^100^Receta 1^900:2", "2^1^1^101^Receta 2^901:1" }, size = 20, sid = "9002" })
+    deliver(msgs[1], "WHISPER", "Alice-Realm"); deliver(msgs[2], "WHISPER", "Alice-Realm")
+    advance(40)
+    check(ns.LoadState().status == "error" and ns.LoadState().detail:find("interrumpi", 1, true), "respuesta cortada: error con Reintentar")
+    noErrors("fallo")
+end)
+
+group("9e cancelar (botón, X o Escape) cierra y nada llega después", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    clickLink(LINK_ALICE); advance(5)
+    local st = ns.LoadState()
+    st.loader.cancel.scripts.OnClick()
+    check(ns.LoadState().status == nil, "Cancelar termina la carga")
+    deliverAll(mkReply({ sid = "9100" }), "WHISPER", "Alice-Realm")
+    advance(40)
+    check(shownN == 0 and count(RecetarioDB.cache) == 0, "una respuesta tardía no abre ni guarda nada")
+    check(not chatHas("no se pudieron obtener"), "ni sale el aviso de error de la petición cancelada")
+    -- X / Escape ocultan la ventana: OnHide cancela
+    clickLink(LINK_ALICE)
+    check(ns.LoadState().status == "loading", "otra carga")
+    RecetarioFrame.scripts.OnHide()
+    check(ns.LoadState().status == nil, "cerrar con X/Escape cancela")
+    deliverAll(mkReply({ sid = "9101" }), "WHISPER", "Alice-Realm")
+    advance(40)
+    check(shownN == 0, "tras cerrar no se muestra nada")
+    check(not chatHas("no se pudieron obtener"), "sin aviso de error tras cerrar")
+    -- cancelar en pleno error no falla
+    clickLink(LINK_ALICE); advance(40)
+    check(ns.LoadState().status == "error", "error mostrado")
+    RecetarioFrame.scripts.OnHide()
+    check(ns.LoadState().status == nil, "cerrar el error lo limpia")
+    noErrors("cancelar")
+end)
+
+group("9f un clic nuevo durante la carga sustituye a la anterior", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"; NAMES["Player-1-CAR"] = "Carol"
+    clickLink(LINK_ALICE); advance(5)
+    check(ns.LoadState().target == "Alice", "cargando a Alice")
+    clickLink(LINK_CAROL, "[Peletería]")
+    local st = ns.LoadState()
+    check(st.status == "loading" and st.target == "Carol" and st.prof == "Peletería" and st.step == ns.L.LOAD_GAME,
+        "la carga pasa a Carol / Peletería y vuelve al primer paso")
+    deliverAll(mkReply({ sid = "9200" }), "WHISPER", "Alice-Realm")
+    check(shownN == 0 and ns.LoadState().target == "Carol", "la respuesta de Alice (anterior) no se muestra ni pisa la carga")
+    advance(5)
+    deliverAll(mkReply({ sid = "9201", ownerSid = "1-CAR", ownerName = "Carol", name = "Peletería", id = 333 }), "WHISPER", "Carol-Realm")
+    check(shownN == 1 and shown.name == "Peletería" and shown.owner == "Carol", "se muestra Carol")
+    check(ns.LoadState().status == nil, "carga terminada")
+    -- un fallo de la petición vieja no estropea la nueva
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"; NAMES["Player-1-CAR"] = "Carol"
+    clickLink(LINK_ALICE); advance(5)
+    clickLink(LINK_CAROL, "[Peletería]")
+    advance(3)
+    check(ns.LoadState().status == "loading" and ns.LoadState().target == "Carol", "el temporizador de Alice no marca error en la carga de Carol")
+    noErrors("clic nuevo")
+end)
+
 group("8a el código no usa funciones peligrosas", function()
     local banned = { "loadstring", "loadfile", "dofile", "RunScript", "setfenv", "getfenv", "require", "os%.execute", "io%.", "os%.remove",
         "SendChatMessage", "RunMacro", "RunMacroText", "ConsoleExec", "SetCVar", "ReloadUI", "Logout", "Quit", "CreateMacro", "EditMacro",
