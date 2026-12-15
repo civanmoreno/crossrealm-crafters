@@ -232,7 +232,9 @@ local function resolveProfession(expectSkillLine, hint)
     end
     local info = sl and pc(T.GetProfessionInfoBySkillLineID, sl) or {}
     local function nonempty(s) return type(s) == "string" and s ~= "" and s or nil end
-    local name = (sl and nonempty(info.professionName)) or nonempty(child.professionName) or nonempty(base.professionName)
+    -- profesión PADRE primero: una hija por expansión se llama «Cocina de X» y no casaría con la pestaña «Cocina»
+    local name = (sl and nonempty(info.parentProfessionName)) or nonempty(child.parentProfessionName)
+        or (sl and nonempty(info.professionName)) or nonempty(child.professionName) or nonempty(base.professionName)
         or (sl and nonempty(pc(T.GetTradeSkillDisplayName, sl))) or nonempty(hint)
     if not sl then return nil, "sin skillLineID (base=" .. tostring(base.professionID) .. ")" end
     if not name then return nil, "sin nombre de profesión (skillLine " .. sl .. ")" end
@@ -370,9 +372,19 @@ function ns.ReadProfession(linked, opts)
     end
     ns.lastSig = ns.ListSig(ids)
     local cats, catIndex, recipes = {}, {}, {}
+    -- algunas profesiones (secundarias) no rellenan «learned»: si NINGUNA receta trae el campo, se aceptan todas
+    -- las propias (la lista de la profesión propia solo contiene recetas aprendidas)
+    local anyLearnedField = false
+    if not linked then
+        for _, rid in ipairs(ids) do
+            local i0 = T.GetRecipeInfo(rid)
+            if i0 and i0.learned ~= nil then anyLearnedField = true; break end
+        end
+    end
+    local acceptAll = not linked and not anyLearnedField
     for _, rid in ipairs(ids) do
         local info = T.GetRecipeInfo(rid)
-        if info and info.learned and info.name then
+        if info and (info.learned or (acceptAll and info.learned == nil)) and info.name then
             local cname = "?"
             if info.categoryID and T.GetCategoryInfo then
                 local ci = T.GetCategoryInfo(info.categoryID)
@@ -1941,11 +1953,16 @@ function ns.OwnTabs()
         end
     end
     if GetProfessions and GetProfessionInfo then
-        for i = 1, 6 do
-            local idx = select(i, GetProfessions())
-            -- posiciones 3 y 4 = arqueología y pesca (no tienen recetas)
-            if idx and i ~= 3 and i ~= 4 then
+        local list = { GetProfessions() }
+        local cnt = select("#", GetProfessions())
+        -- la posición de cada profesión cambia según el cliente (con o sin arqueología): se descartan por
+        -- skillLine (pesca 356, arqueología 794), no por posición
+        local NO_RECIPES = { [356] = true, [794] = true }
+        for i = 1, math.max(cnt, 6) do
+            local idx = list[i]
+            if idx then
                 local ok, n, _, rank, maxr, _, _, line = pcall(GetProfessionInfo, idx)
+                if ok and NO_RECIPES[tonumber(line) or 0] then n = nil end
                 if ok and type(n) == "string" and n ~= "" then
                     local p = saved(tonumber(line), n)
                     if p then

@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.2
+- Fix: secondary professions (Cooking, First Aid) were missing or empty in your own recipes window. Tabs no longer skip professions by position (it varies by client), the parent profession name is used, and recipes are saved even if the game omits the learned flag.
+
 ## 1.0.1
 - Renamed the addon from "Recetario" to "Crafter Finder" (folder, .toc, texts, globals, addon-message prefix and hidden channel).
 - Commands: `/cf` and `/crafterfinder` (`/rec` kept as an alias).

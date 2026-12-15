@@ -1568,6 +1568,52 @@ group("14a personaje con DOS profesiones (+ cocina sin abrir): guardado separado
     for _, k in ipairs(KEYS) do T[k] = saveT[k] end
 end)
 
+group("14b personaje con COCINA en otra posición de GetProfessions (sin arqueología) y sin campo learned: se guarda y se muestra", function()
+    boot("Carl", "Player-2-CARL")
+    local cur
+    -- orden sin arqueología: prof1, prof2, pesca, cocina, primeros auxilios
+    local PROFS = { [1] = { "Alquimia", 171 }, [3] = { "Pesca", 356 }, [4] = { "Cocina", 185 } }
+    GetProfessions = function() return 1, nil, 3, 4, nil end
+    GetProfessionInfo = function(i) local p = PROFS[i]; return p[1], 1, 100 + i, 300, 0, 0, p[2] end
+    local T = C_TradeSkillUI
+    local KEYS = { "GetAllRecipeIDs", "GetRecipeInfo", "GetBaseProfessionInfo", "GetChildProfessionInfo", "GetCategoryInfo",
+        "GetProfessionInfoBySkillLineID", "GetRecipeSchematic", "GetChildProfessionInfos", "GetProfessionChildSkillLineID" }
+    local saveT = {}
+    for _, k in ipairs(KEYS) do saveT[k] = T[k] end
+    T.GetProfessionInfoBySkillLineID, T.GetRecipeSchematic, T.GetChildProfessionInfos, T.GetProfessionChildSkillLineID = nil, nil, nil, nil
+    T.GetAllRecipeIDs = function() return cur.ids end
+    T.GetRecipeInfo = function(id) return { learned = cur.learned, name = "Plato " .. id, categoryID = 1, relativeDifficulty = 1, icon = 5 } end
+    T.GetBaseProfessionInfo = function() return { professionID = cur.sl, professionName = cur.name, skillLevel = 75, maxSkillLevel = 300 } end
+    T.GetChildProfessionInfo = function()
+        return { professionID = cur.sl, professionName = "Cocina de Azeroth", parentProfessionName = cur.name, skillLevel = 75, maxSkillLevel = 300 }
+    end
+    T.GetCategoryInfo = function() return { name = "Cat" } end
+    -- Cocina aún sin abrir: pestaña con aviso, y Pesca no sale
+    ns.ShowOwn()
+    local tabs = ns.TabsState()
+    local names = {}
+    for _, t in ipairs(tabs) do names[#names + 1] = t.name end
+    check(#tabs == 2 and tabs[2] and tabs[2].name == "Cocina" and not tabs[2].scanned, "Cocina sale como pestaña sin cargar y Pesca no (" .. table.concat(names, ",") .. ")")
+    -- abrir Cocina (hija con nombre propio, sin campo learned): se guarda bajo «Cocina»
+    cur = { sl = 185, name = "Cocina", ids = { 21, 22, 23 }, learned = nil }
+    check(ns.Scrape() == 3, "se guardan las 3 recetas de Cocina aunque 'learned' no venga")
+    check(CrafterFinderDB.chars.Carl.profs[185] and CrafterFinderDB.chars.Carl.profs[185].name == "Cocina", "guardada con el nombre de la profesión padre")
+    ns.ShowOwn()
+    tabs = ns.TabsState()
+    check(tabs[2].scanned, "la pestaña de Cocina ya figura como cargada")
+    local tb = CrafterFinderFrame.tabs
+    tb[2].scripts.OnClick(tb[2])
+    check(shown.name == "Cocina" and #shown.recipes == 3 and not shown.unscanned, "la pestaña de Cocina muestra sus 3 recetas")
+    -- con learned=false explícito NO se guardan recetas no aprendidas
+    cur = { sl = 185, name = "Cocina", ids = { 31, 32 }, learned = false }
+    local before = #CrafterFinderDB.chars.Carl.profs[185].recipes
+    ns.Scrape()
+    check(#CrafterFinderDB.chars.Carl.profs[185].recipes == before, "recetas con learned=false no se guardan")
+    noErrors("cocina")
+    GetProfessions, GetProfessionInfo = nil, nil
+    for _, k in ipairs(KEYS) do T[k] = saveT[k] end
+end)
+
 print(("\n%d comprobaciones, %d fallos"):format(total, fails))
 if fails > 0 then os.exit(1) end
 print("SEGURIDAD OK")
