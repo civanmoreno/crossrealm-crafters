@@ -27,7 +27,7 @@ local T = es and {
     SHOWN = "Recetario: minimap button shown",
 }
 
-local ICON = "Interface\\Icons\\INV_Misc_Book_09"
+local ICON = "Interface\\Icons\\Trade_BlackSmithing" -- martillo y yunque (v0.12.2); mismo icono en el menú de addons
 local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
 local button
 
