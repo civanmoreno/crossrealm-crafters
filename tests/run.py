@@ -178,6 +178,7 @@ assert(#SENT == n0, "con la API no se envían mensajes de addon")
 -- la API no devuelve nada: aviso claro y respaldo por mensajes de addon
 LINKED = false; ORIG_SET = nil
 RecetarioDB.cache = {}
+RecetarioDB.chat = true   -- (v0.10.4) los avisos detallados van al registro salvo con /rec chat
 click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
 drain(); drain()
 local sawFail, sawQ = false, false

@@ -1479,16 +1479,21 @@ local function closeNative()
 end
 
 -- Cancela la petición en curso (botón Cancelar, X, Escape o un clic propio): nada de lo que llegue después se muestra.
-local function cancelAll()
-    LG("PETICIÓN CANCELADA por el usuario")
+-- (v0.10.5) Idempotente y válida también con datos ya mostrados: invalida (reqSeq) toda petición, temporizador o
+-- respuesta pendiente. Solo cierra la ventana nativa si había un intento de enlace en curso (no la profesión propia).
+local function cancelAll(why)
+    why = type(why) == "string" and why or "Cancelar, X o Escape"
+    local hadApi = apiTry ~= nil and not apiTry.done
+    local had = hadApi or next(pending) ~= nil or next(byNonce) ~= nil or next(sessions) ~= nil
+    if had then LG("PETICIÓN CANCELADA por el usuario: " .. why) end
     if apiTry and not apiTry.done then apiTry.done = true end
     apiTry = nil
     reqSeq = reqSeq + 1
     for k in pairs(pending) do pending[k] = nil end
     for k in pairs(byNonce) do byNonce[k] = nil end
     for k in pairs(sessions) do sessions[k] = nil end
-    closeNative()
-    LGEND("FALLO", "cancelado por el usuario (Cancelar, X o Escape)")
+    if hadApi then closeNative() end
+    if had then LGEND("FALLO", "cancelado por el usuario (" .. why .. ")") end
 end
 ns.CancelRequest = cancelAll
 
@@ -1935,6 +1940,7 @@ SlashCmdList.RECETARIO = function(msg)
         local ok, err = pcall(ns.RealmCommand, rest)
         if not ok then say("Recetario: " .. tostring(err)) end
     elseif (cmd == "ver" or cmd == "view") and rest ~= "" then
+        if ns.UserOpen then ns.UserOpen() end
         ns.Request(rest)
     else
         say(L.HELP)
@@ -1942,6 +1948,9 @@ SlashCmdList.RECETARIO = function(msg)
 end
 
 function ns.ShowOwn(hint, skillLine)
+    -- abrir lo propio (/rec o clic en el enlace propio) es una acción del usuario: sustituye a cualquier petición
+    if ns.CancelRequest then ns.CancelRequest("se abre tu propia profesión") end
+    if ns.UserOpen then ns.UserOpen() end
     local me = db.chars[myKey()]
     local p = pickProfession(me, hint, skillLine, hint ~= nil or skillLine ~= nil)
     if not p then say(L.NO_OWN); return end

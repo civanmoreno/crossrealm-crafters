@@ -1008,6 +1008,22 @@ end
 local ld = {}            -- { status = "loading"|"error"|nil, target, prof, step, t0, cur, total, title, detail, onCancel, onRetry }
 local loader
 
+-- (v0.10.5) Regla: si el usuario cierra la ventana (X o Escape), NADA puede volver a abrirla salvo un clic nuevo
+-- en un enlace o /rec. Respuestas tardías, duplicadas, reintentos y temporizadores solo pueden ACTUALIZAR una
+-- ventana ya visible. Un permiso de apertura (ns.UserOpen) lo dan el clic, /rec y «Reintentar»; se retira al cerrar.
+local OPEN_GRACE = 40
+local openUntil = 0
+function ns.UserOpen() openUntil = GetTime() + OPEN_GRACE end
+local function mayShow(what)
+    if frame and frame:IsShown() then return true end
+    if GetTime() <= openUntil then return true end
+    local msg = "APERTURA IGNORADA (" .. what .. "): el usuario cerró la ventana y no hubo un clic/«/rec» nuevo"
+    if ns.dlog then pcall(ns.dlog, msg) end
+    if ns.Log and ns.Log.Add then pcall(ns.Log.Add, msg) end
+    return false
+end
+ns.MayShow = mayShow
+
 local function stopLoad()
     ld.status = nil
     if loader then loader:Hide() end
@@ -1058,6 +1074,20 @@ function ns.LoadCancel()
     if cancel then pcall(cancel) end
 end
 
+-- Cerrar la ventana (X o Escape) cancela la petición en curso, con la carga o con datos ya mostrados: sus
+-- temporizadores y respuestas quedan invalidados. Se instala SIEMPRE (también si la ventana se abrió sin carga,
+-- p. ej. /rec ver con datos en caché).
+function ns.InstallHide()
+    if not frame then return end
+    frame:SetScript("OnHide", function()
+        openUntil = 0
+        local wasLoading = ld.status == "loading"
+        ns.LoadCancel()
+        if loader then stopLoad() end
+        if not wasLoading and ns.CancelRequest then pcall(ns.CancelRequest, "ventana cerrada (X o Escape)") end
+    end)
+end
+
 local function createLoader()
     loader = CreateFrame("Frame", "RecetarioLoader", frame)
     loader:SetPoint("TOPLEFT", 1, -HEAD_H - 1)
@@ -1100,11 +1130,12 @@ local function createLoader()
     loader:SetScript("OnUpdate", loadSweep)
     loader:Hide()
     -- cerrar la ventana (X o Escape) mientras carga cancela la petición
-    frame:SetScript("OnHide", function() ns.LoadCancel(); if loader then stopLoad() end end)
+    ns.InstallHide()
 end
 
 -- info = { target, prof, guid, skillLine, step, onCancel, onRetry }
 function ns.LoadStart(info)
+    ns.UserOpen()   -- el clic en el enlace (o «Reintentar») es una apertura pedida por el usuario
     if not frame then createFrame() end
     if not loader then createLoader() end
     local plain = ns.Plain or function(s) return (tostring(s or ""):gsub("|", "")) end
@@ -1164,7 +1195,9 @@ function ns.LoadState()
 end
 
 function ns.ShowData(sender, data)
+    if not mayShow("ShowData") then return false end
     if not frame then createFrame() end
+    ns.InstallHide()
     -- las recetas sustituyen a la carga en la misma ventana (sin cerrarla ni volver a abrirla)
     if ld.status then ld.status = nil end
     if loader then loader:Hide() end

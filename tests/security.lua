@@ -31,6 +31,12 @@ function CreateFrame(kind, name)
     local sc = {}
     rawset(f, "scripts", sc)
     rawset(f, "SetScript", function(self, ev, fn) sc[ev] = fn; if ev == "OnEvent" then HANDLERS[#HANDLERS + 1] = fn end end)
+    -- visibilidad real (como en el juego: Hide() ejecuta OnHide si estaba visible)
+    local vis = false
+    rawset(f, "Show", function() vis = true end)
+    rawset(f, "Hide", function() if vis then vis = false; if sc.OnHide then sc.OnHide(f) end end end)
+    rawset(f, "SetShown", function(self, v) if v then self:Show() else self:Hide() end end)
+    rawset(f, "IsShown", function() return vis end)
     if kind == "EditBox" then
         local txt = ""
         rawset(f, "SetText", function(self, t) txt = t or "" end)
@@ -896,6 +902,136 @@ group("9f un clic nuevo durante la carga sustituye a la anterior", function()
     advance(3)
     check(ns.LoadState().status == "loading" and ns.LoadState().target == "Carol", "el temporizador de Alice no marca error en la carga de Carol")
     noErrors("clic nuevo")
+end)
+
+-- 9h (v0.10.5): cerrada la ventana con X o Escape, NADA la reabre salvo un clic nuevo o /rec
+local function escapeKey() for _, n in ipairs(UISpecialFrames) do local f = _G[n]; if f and f:IsShown() then f:Hide() end end end
+local function closeX(how) if how == "escape" then escapeKey() else RecetarioFrame:Hide() end end
+local function ignoredLogs()
+    local n = 0
+    for _, l in ipairs(RecetarioDB.diag or {}) do if tostring(l):find("APERTURA IGNORADA", 1, true) then n = n + 1 end end
+    return n
+end
+-- todo lo que puede llegar tarde: respuestas por susurro/canal/hermandad/grupo (duplicadas), eventos de la profesión
+-- propia, datos de objeto, guardado diferido y cachés que responden en nombre de otro
+local function lateStuff(sidBase)
+    local nonce = chanNonce()
+    local r1, r2 = mkReply({ sid = sidBase .. "1" }), mkReply({ sid = sidBase .. "2" })
+    deliverAll(r1, "WHISPER", "Alice-Realm")
+    deliverAll(r2, "WHISPER", "Alice-Realm")                           -- duplicada
+    if nonce then
+        deliverAll({ envelope(nonce, r1[1]) }, "CHANNEL", "Alice-Realm")
+        for _, route in ipairs({ "GUILD", "PARTY", "RAID", "INSTANCE_CHAT" }) do deliverAll({ envelope(nonce, r2[1]) }, route, "Alice-Realm") end
+        deliver(envelope(nonce, "E^nodata"), "CHANNEL", "Alice-Realm")
+    end
+    LINKED = true
+    ev(nil, "TRADE_SKILL_SHOW"); ev(nil, "TRADE_SKILL_LIST_UPDATE"); ev(nil, "TRADE_SKILL_DATA_SOURCE_CHANGED")
+    LINKED = false
+    ev(nil, "TRADE_SKILL_LIST_UPDATE"); ev(nil, "SKILL_LINES_CHANGED")      -- profesión propia
+    for _, h in ipairs(HANDLERS) do
+        h(nil, "GET_ITEM_INFO_RECEIVED", 900, true); h(nil, "ITEM_DATA_LOAD_RESULT", 900, true); h(nil, "SPELL_DATA_LOAD_RESULT", 1, true)
+    end
+    -- otro jugador pide por el canal algo que tengo en caché: respondo en su nombre tras 2-4 s
+    deliver(envelope("55555", "Q^Alquimia^171^55555", "1-ALI", "3-CAR"), "CHANNEL", "Carol-Realm")
+    advance(60)                                                          -- 4 s, 5 s, 30 s, guardado diferido, reintentos…
+end
+
+local function seedData()   -- datos de Alice ya guardados (caché local)
+    request(); deliverAll(mkReply({ sid = "8800" }), "WHISPER", "Alice-Realm"); advance(5)
+end
+
+for _, how in ipairs({ "X", "escape" }) do
+    group("9h cerrar con " .. how .. " DURANTE la carga: nada de lo que llega después reabre la ventana", function()
+        boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+        clickLink(LINK_ALICE)
+        check(RecetarioFrame:IsShown(), "el clic abre la ventana de carga")
+        closeX(how)
+        check(not RecetarioFrame:IsShown(), "cerrada")
+        lateStuff("90")
+        check(not RecetarioFrame:IsShown(), "sigue cerrada tras respuestas tardías, duplicadas y eventos")
+        check(ns.LoadState().status == nil, "sin carga activa")
+        noErrors("9h durante")
+    end)
+
+    group("9h cerrar con " .. how .. " DURANTE la carga por addon (tras 4 s de API)", function()
+        boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+        clickLink(LINK_ALICE); advance(4.5)
+        check(ns.LoadState().status == "loading" and RecetarioFrame:IsShown(), "cargando por addon")
+        closeX(how)
+        lateStuff("91")
+        check(not RecetarioFrame:IsShown(), "sigue cerrada")
+        noErrors("9h addon")
+    end)
+
+    group("9h cerrar con " .. how .. " DESPUÉS de mostrar datos (petición de refresco aún viva)", function()
+        boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+        seedData()
+        escapeKey()
+        ns.UserOpen()                                    -- /rec ver Alice: muestra la caché y pide datos nuevos
+        ns.Request("Alice-Realm", "Alquimia", nil, "Player-1-ALI", 171)
+        check(RecetarioFrame:IsShown(), "se muestra la caché antigua")
+        local n0 = ignoredLogs()
+        closeX(how)
+        check(not RecetarioFrame:IsShown(), "cerrada con datos")
+        lateStuff("92")
+        check(not RecetarioFrame:IsShown(), "la respuesta nueva no la reabre")
+        check(ignoredLogs() == n0, "ninguna llamada llegó a intentar abrir (la petición estaba cancelada)")
+        noErrors("9h después")
+    end)
+
+    group("9h cerrar con " .. how .. " tras éxito por la API del juego", function()
+        boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+        local ids = { 1, 2, 3 }
+        C_TradeSkillUI.GetAllRecipeIDs = function() return LINKED and ids or {} end
+        C_TradeSkillUI.GetRecipeInfo = function(id) return { learned = true, name = "R" .. id, categoryID = 1, icon = 1, relativeDifficulty = 0 } end
+        C_TradeSkillUI.GetCategoryInfo = function() return { name = "Cat" } end
+        C_TradeSkillUI.GetRecipeSchematic = function() return { reagentSlotSchematics = {} } end
+        clickLink(LINK_ALICE)
+        LINKED = true; ev(nil, "TRADE_SKILL_LIST_UPDATE"); advance(1); LINKED = false
+        check(RecetarioFrame:IsShown() and shownN == 1, "datos mostrados")
+        closeX(how)
+        lateStuff("93")
+        check(not RecetarioFrame:IsShown(), "cerrada y sigue cerrada")
+        C_TradeSkillUI.GetAllRecipeIDs = function() return {} end
+        noErrors("9h API")
+    end)
+end
+
+group("9h responder a peticiones de otros jugadores nunca abre la ventana; sin cerrar, el refresco no la cierra", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    seedData()
+    escapeKey()
+    for i = 1, 3 do
+        deliver("Q^Alquimia^171^7000" .. i, "WHISPER", "Carol-Realm")
+        deliver(envelope("6000" .. i, "Q^Alquimia^171^6000" .. i, "1-ALI", "3-CAR"), "CHANNEL", "Carol-Realm")
+    end
+    advance(60)
+    check(not RecetarioFrame:IsShown(), "las respuestas a otros no abren la ventana")
+    check(#SENT > 0, "(sí se respondió)")
+    noErrors("9h otros")
+end)
+
+group("9h la ventana abierta sí se actualiza; un clic nuevo y /rec sí la abren tras cerrar; ShowData directo se ignora y se registra", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    clickLink(LINK_ALICE); advance(5)
+    deliverAll(mkReply({ sid = "9500" }), "WHISPER", "Alice-Realm")
+    check(RecetarioFrame:IsShown() and shown and #shown.recipes == 2, "con la ventana visible la respuesta se muestra")
+    for _, h in ipairs(HANDLERS) do h(nil, "GET_ITEM_INFO_RECEIVED", 900, true) end   -- refresco con la ventana visible
+    check(RecetarioFrame:IsShown(), "el refresco de objetos mantiene la ventana")
+    closeX("X")
+    local n0 = ignoredLogs()
+    ns.ShowData("Alice", { owner = "Alice", name = "Alquimia", cats = { "C" }, recipes = { { id = 1, cat = 1, diff = 1, icon = 1, name = "R", reag = {} } } })
+    check(not RecetarioFrame:IsShown(), "ShowData con la ventana cerrada y sin permiso no la abre")
+    check(ignoredLogs() == n0 + 1, "queda registrado «APERTURA IGNORADA» (" .. ignoredLogs() .. ")")
+    clickLink(LINK_ALICE)
+    check(RecetarioFrame:IsShown() and ns.LoadState().status == "loading", "un clic nuevo en un enlace la abre")
+    closeX("escape")
+    SlashCmdList.RECETARIO("ver Alice-Realm")                   -- /rec (pedido explícito): la respuesta sí se muestra
+    NAMES["Player-1-ALI"] = "Alice"
+    local msgs = mkReply({ sid = "9501" })
+    deliverAll(msgs, "WHISPER", "Alice-Realm")
+    check(RecetarioFrame:IsShown(), "/rec ver abre la ventana cuando llega la respuesta pedida")
+    noErrors("9h permisos")
 end)
 
 group("8a el código no usa funciones peligrosas", function()
