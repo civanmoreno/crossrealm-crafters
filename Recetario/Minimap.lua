@@ -1,4 +1,4 @@
--- Recetario: botón del minimapa (v0.12.1). Sin librerías externas.
+-- Recetario: botón del minimapa. Sin librerías externas.
 -- Clic izquierdo: abre/cierra el buscador de artesanos. Clic derecho: abre/cierra la ventana principal.
 -- Arrastrar: mueve el botón alrededor del minimapa (ángulo guardado en RecetarioDB.minimap.angle).
 -- /rec minimapa: muestra u oculta el botón (RecetarioDB.minimap.hide). Entrada también en el menú de addons si existe.
@@ -27,7 +27,7 @@ local T = es and {
     SHOWN = "Recetario: minimap button shown",
 }
 
-local ICON = "Interface\\Icons\\Trade_BlackSmithing" -- martillo y yunque (v0.12.2); mismo icono en el menú de addons
+local ICON = "Interface\\Icons\\Trade_BlackSmithing" -- martillo y yunque; mismo icono en el menú de addons
 local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
 local button
 

@@ -1,13 +1,15 @@
 ## Interface: 16001
 ## Title: Recetario
-## Notes: Guarda tus recetas de profesión y abre su propia ventana con las recetas de cualquier jugador al hacer clic en su enlace de profesión (sin que tenga el addon).
-## Notes-enUS: Saves your profession recipes and opens its own window with any player's recipes when you click their profession link (they do not need the addon).
-## Author: Recetario
-## Version: 0.12.3
+## Notes: Browse any player's profession recipes from a chat link in its own clean window, search for crafters and keep your own recipes ready to share.
+## Notes-esES: Mira las recetas de profesión de cualquier jugador desde un enlace del chat en una ventana propia, busca artesanos y ten tus recetas listas para compartir.
+## Author: civanmoreno
+## Version: 1.0.0
+## Category: Professions
 ## IconTexture: Interface\Icons\Trade_BlackSmithing
 ## SavedVariables: RecetarioDB
+## X-Website: https://github.com/civanmoreno/recetario
+## X-License: MIT
 
 Core.lua
-Log.lua
 UI.lua
 Minimap.lua

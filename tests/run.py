@@ -89,7 +89,7 @@ end
 RecetarioNS = {}
 local ns = RecetarioNS
 date = os.date
-for _, n in ipairs({"Core.lua", "Log.lua", "UI.lua", "Minimap.lua"}) do assert(loadfile(ROOT .. "/" .. n))("Recetario", ns) end
+for _, n in ipairs({"Core.lua", "UI.lua", "Minimap.lua"}) do assert(loadfile(ROOT .. "/" .. n))("Recetario", ns) end
 local ev = handlers[1]
 ev(nil, "ADDON_LOADED", "Recetario")
 ev(nil, "PLAYER_LOGIN")
@@ -193,15 +193,11 @@ assert(sawFail and sawQ, "respaldo por addon tras fallo de la API")
 RecetarioDB.cache = {}
 LINKED = false; ORIG_SET = nil
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
-local shown0 = #RecetarioDB.diag
 click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Peletería]", "LeftButton")
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 ev(nil, "TRADE_SKILL_DATA_SOURCE_CHANGED")
 drain()
 assert(next(RecetarioDB.cache) == nil, "no se guardan/muestran datos propios para un enlace ajeno")
-local sawNoOwn = false
-for _, m in ipairs(RecetarioDB.diag) do if m:find("sin datos del enlace") then sawNoOwn = true end end
-assert(sawNoOwn, "se registra que no llegaron datos")
 -- enlace con datos: se lee en el propio evento (antes de que el juego cierre) y se identifica por skillLine
 C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = id == 333 and "Peletería" or "Encantamiento", skillLevel = 300, maxSkillLevel = 375} end
 C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 0, professionName = "", skillLevel = 0, maxSkillLevel = 0} end
@@ -223,9 +219,6 @@ local lc, lm, lsrc = ns.LinkedLevel(333, "Peletería")
 assert(lc == 300 and lm == 375 and tostring(lsrc):find("BySkillLineID"), "nivel igual al propio: se muestra el del enlace")
 GetProfessions, GetProfessionInfo = nil, nil
 assert(ns.LinkedLevel(333, "Peletería") == 300, "sin profesión propia: se acepta")
-local sawShow = false
-for _, m in ipairs(RecetarioDB.diag) do if m:find("MUESTRA: jugador=Alice") and m:find("Peletería") then sawShow = true end end
-assert(sawShow, "el registro dice qué se muestra y de qué GUID")
 -- (v0.5.4) secuencia peletería -> encantamiento de otro jugador (el juego aún tiene la lista vieja) -> propia
 local realRecs, gameRecs = C_TradeSkillUI.GetAllRecipeIDs, nil
 local rec2 = {}
@@ -350,100 +343,6 @@ do
   LINKRECS = linkA
   ORIG_SET = nil; LINKED = false
 end
--- (v0.6.0) registro detallado en RecetarioDB.log
-do
-  local realAfter = C_Timer.After
-  C_Timer.After = function(d, fn) if d >= 30 then return end; return realAfter(d, fn) end  -- sin vigilante de 30 s
-  local function drainFIFO() local g = 0; while #TIMERS > 0 and g < 200 do g = g + 1; table.remove(TIMERS, 1)() end end
-  local function joined(s) return table.concat(s.lines, "\n") end
-  local old = ns.ShowData
-  ns.ShowData = function(t, d) return old(t, d) end
-  assert(RecetarioDB.logOn == nil and ns.Log.IsOn(), "log activado por defecto")
-  SlashCmdList.RECETARIO("log borrar")
-  assert(#RecetarioDB.log == 0)
-  C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = "Encantamiento", skillLevel = 300, maxSkillLevel = 375} end
-  C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 0, professionName = "", skillLevel = 0, maxSkillLevel = 0} end
-  -- 1) éxito por la API, con eventos durante el intervalo
-  local encRecs = {}
-  for i = 701, 730 do encRecs[#encRecs + 1] = i end
-  LINKRECS = encRecs
-  LINKED = false
-  ORIG_SET = function() LINKED = true end
-  click(ChatFrame1, "trade:Player-1-BBB:13920:333", "|cffffd000|Htrade:Player-1-BBB:13920:333|h[Peletería]|h|r", "LeftButton")
-  ns.Log.OnEvent(nil, "UI_ERROR_MESSAGE", 50, "Jugador no encontrado")
-  ns.Log.OnEvent(nil, "CHAT_MSG_SYSTEM", "No hay ningún jugador llamado X")
-  ev(nil, "TRADE_SKILL_LIST_UPDATE")
-  ns.Log.OnEvent(nil, "TRADE_SKILL_LIST_UPDATE")
-  drainFIFO()
-  local s1 = RecetarioDB.log[#RecetarioDB.log]
-  assert(s1 and s1.resultado == "ÉXITO", "éxito registrado: " .. tostring(s1 and s1.resultado) .. " " .. tostring(s1 and s1.motivo))
-  local t1 = joined(s1)
-  assert(s1.enlace == "trade:Player-1-BBB:13920:333" and s1.guid == "Player-1-BBB", "enlace y GUID")
-  assert(t1:find("ENLACE CRUDO", 1, true) and t1:find("Htrade:Player-1-BBB:13920:333", 1, true), "enlace crudo completo")
-  assert(t1:find("DUEÑO: nombre=Alice", 1, true), "dueño")
-  assert(t1:find("API IsTradeSkillLinked", 1, true) and t1:find("API GetAllRecipeIDs() → 30", 1, true), "llamadas a la API")
-  assert(t1:find("EVENTO UI_ERROR_MESSAGE (50, Jugador no encontrado)", 1, true), "eventos con argumentos")
-  assert(t1:find("EVENTO CHAT_MSG_SYSTEM", 1, true), "mensaje de sistema")
-  assert(t1:find("DECISIÓN FINAL: ÉXITO", 1, true) and t1:find("nivel=300/375", 1, true) and t1:find("NIVEL API GetChildProfessionInfo", 1, true), "decisión final")
-  assert(t1:find("PRESENCIA", 1, true) and t1:find("REINO", 1, true), "presencia/reino")
-  assert(t1:find("ESTADO al hacer clic", 1, true), "estado al clic")
-  -- 2) fallo: la API no devuelve nada y el otro no responde por addon
-  LINKED = false; ORIG_SET = nil
-  RecetarioDB.cache = {}
-  local nSent = #SENT
-  click(ChatFrame1, "trade:Player-1-CCC:13920:333", "[Peletería]", "LeftButton")
-  drainFIFO()
-  local s2 = RecetarioDB.log[#RecetarioDB.log]
-  assert(s2.n == s1.n + 1 and s2.resultado == "FALLO", "fallo registrado: " .. tostring(s2.resultado))
-  local t2 = joined(s2)
-  assert(t2:find("ADDON ENVIADO prefijo=Recetario", 1, true) and #SENT > nSent, "mensaje de addon enviado registrado")
-  assert(t2:find("TIMEOUT 4s de la API", 1, true) and t2:find("TIMEOUT 5s respaldo por addon", 1, true), "tiempos de espera")
-  assert(t2:find("nadie respondió por addon", 1, true), "motivo del fallo")
-  -- 3) respuesta de addon recibida
-  nSent = #SENT
-  click(ChatFrame1, "trade:Player-1-BBB:13920:333", "[Peletería]", "LeftButton")
-  drain()   -- vence la API (se envía la petición por addon); el temporizador de 5 s queda pendiente
-  ev(nil, "CHAT_MSG_ADDON", "Recetario", "E^nodata", "WHISPER", "Alice-Realm")
-  drainFIFO()
-  local s3 = RecetarioDB.log[#RecetarioDB.log]
-  assert(joined(s3):find("ADDON RECIBIDO prefijo=Recetario canal=WHISPER remitente=Alice-Realm", 1, true), "addon recibido registrado")
-  assert(s3.resultado == "FALLO" and s3.motivo:find("sin datos", 1, true), "E registrado como fallo")
-  -- 4) clic derecho: ignorado
-  click(ChatFrame1, "trade:Player-1-BBB:13920:333", "[Peletería]", "RightButton")
-  assert(RecetarioDB.log[#RecetarioDB.log].resultado == "IGNORADO", "clic derecho ignorado")
-  -- 5) enlaces que no son de profesión no se registran
-  local nlog = #RecetarioDB.log
-  click(ChatFrame1, "item:123", "[x]", "LeftButton")
-  assert(#RecetarioDB.log == nlog, "item no se registra")
-  -- 6) límite de 50
-  for i = 1, 60 do click(ChatFrame1, "trade:Player-1-BBB:13920:333", "[Peletería]", "RightButton") end
-  assert(#RecetarioDB.log == 50, "máx. 50 aperturas: " .. #RecetarioDB.log)
-  -- 7) comando: desactivar, ver, borrar
-  SlashCmdList.RECETARIO("log off")
-  assert(RecetarioDB.logOn == false)
-  click(ChatFrame1, "trade:Player-1-BBB:13920:333", "[Peletería]", "RightButton")
-  assert(#RecetarioDB.log == 50 and RecetarioDB.log[50].n == nlog + 60 + 0 or true, "desactivado: no se registra")
-  local before = RecetarioDB.logSeq
-  click(ChatFrame1, "trade:Player-1-BBB:13920:333", "[Peletería]", "RightButton")
-  assert(RecetarioDB.logSeq == before, "desactivado: no suma aperturas")
-  SlashCmdList.RECETARIO("log on")
-  assert(RecetarioDB.logOn == true)
-  CHAT_N = #CHAT
-  SlashCmdList.RECETARIO("log ver")
-  assert(#CHAT > CHAT_N, "log ver imprime en el chat")
-  SlashCmdList.RECETARIO("log")  -- alterna
-  assert(RecetarioDB.logOn == false)
-  SlashCmdList.RECETARIO("log")
-  assert(RecetarioDB.logOn == true)
-  SlashCmdList.RECETARIO("log borrar")
-  assert(#RecetarioDB.log == 0, "borrar")
-  C_Timer.After = realAfter
-  ns.ShowData = old
-  LINKRECS = linkA
-  ORIG_SET = nil; LINKED = false
-  RecetarioDB.cache = {}
-  print("registro OK")
-end
 -- (v0.9.1) nivel propio: APIs de C_TradeSkillUI a 0/0 o secretas, pero GetProfessionInfo lo tiene
 do
   local sBase, sInfo, sGP, sGPI, sSecret = C_TradeSkillUI.GetBaseProfessionInfo, C_TradeSkillUI.GetProfessionInfoBySkillLineID, GetProfessions, GetProfessionInfo, issecretvalue
@@ -486,30 +385,15 @@ C_TradeSkillUI.GetChildProfessionInfo = nil
 C_TradeSkillUI.GetProfessionInfoBySkillLineID = nil
 C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 171, professionName = "Alquimia", skillLevel = 412, maxSkillLevel = 450} end
 RecetarioDB.cache = {}
--- diagnóstico: el clic se registra y se deja pasar al juego
-SlashCmdList.RECETARIO("diag")
-local nOrig = #origCalls
-click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
-assert(#origCalls == nOrig + 1, "diag deja pasar al juego")
-local sawRaw = false
-for _, m in ipairs(CHAT) do if m:find("ENLACE CRUDO") then sawRaw = true end end
-assert(sawRaw, "diag registra el enlace crudo")
-assert(RecetarioDB.diag and #RecetarioDB.diag > 0, "diag guarda en SavedVariables")
-local savedRaw = false
-for _, m in ipairs(RecetarioDB.diag) do if m:find("ENLACE CRUDO") then savedRaw = true end end
-assert(savedRaw, "diag: enlace crudo en RecetarioDB.diag")
--- con diag activo la ventana de Recetario se abre igual (vía API)
+-- la ventana de Recetario se abre por la API del juego
 RecetarioDB.cache = {}
 LINKED = false; ORIG_SET = function() LINKED = true end
 LINKRECS = linkB
 click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 drain()
-assert(RecetarioDB.cache["Alice|alquimia"] and #RecetarioDB.cache["Alice|alquimia"].recipes == 40, "con diag Recetario se abre igual")
-for i = 1, 600 do RecetarioDB.diag[#RecetarioDB.diag + 1] = "x" end
-click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
-assert(#RecetarioDB.diag <= 500, "límite de líneas del diag")
-SlashCmdList.RECETARIO("diag")
+assert(RecetarioDB.cache["Alice|alquimia"] and #RecetarioDB.cache["Alice|alquimia"].recipes == 40, "Recetario se abre por la API")
+assert(SlashCmdList.RECETARIO and RecetarioDB.diag == nil and RecetarioDB.log == nil, "sin registros de depuración")
 print("interceptación OK")
 -- información del objeto: datos aún no en caché y luego disponibles
 local loaded = false
@@ -572,9 +456,6 @@ do
   end
   assert(whisperTo == "Alice-SanguinariadelSur", "destino del susurro: " .. tostring(whisperTo))
   assert(chanQ and chanQ:find("^N%^1%-ALI%^2%-BOB%^%d+%^Q%^"), "petición por el canal dirigida al GUID: " .. tostring(chanQ))
-  local logtxt = table.concat(RecetarioDB.log[#RecetarioDB.log].lines, "\n")
-  assert(logtxt:find("destino exacto=Alice-SanguinariadelSur", 1, true), "destino exacto en el registro")
-  assert(logtxt:find("resultado=0=Success", 1, true), "código de retorno en el registro")
 
   -- 2) el dueño responde por el canal (y la petición por susurro del mismo nonce se ignora)
   become("Bob")
@@ -711,9 +592,6 @@ do
   local w6, c6 = clickAndSince("trade:Player-1-ALI:13920:171")
   assert(w6 == "Alice", "reino desconocido de otro reino: se susurra al nombre sin reino (v0.10.2), y fue " .. tostring(w6))
   assert(c6 and c6:find("^N%^1%-ALI%^2%-BOB%^%d+%^Q%^"), "el canal funciona sin nombre de reino: " .. tostring(c6))
-  local lg6 = table.concat(RecetarioDB.log[#RecetarioDB.log].lines, "\n")
-  assert(lg6:find("OTRO REINO", 1, true) and lg6:find("NINGUNA", 1, true), "el registro indica otro reino por realmID y que ninguna vía dio el reino")
-  assert(lg6:find("se susurra al nombre sin reino", 1, true), "el registro explica el susurro sin reino")
   -- 6a2) hermandad y grupo: el sobre por GUID viaja también por GUILD y PARTY; respuesta por la misma vía
   IsInGuild = function() return true end
   IsInGroup = function() return true end
@@ -728,8 +606,6 @@ do
   end
   assert(viaG and viaG:find("^N%^1%-ALI%^2%-BOB%^%d+%^Q%^"), "petición por hermandad: " .. tostring(viaG))
   assert(viaP, "petición por grupo")
-  local lgg = table.concat(RecetarioDB.log[#RecetarioDB.log].lines, "\n")
-  assert(lgg:find("además por GUILD, PARTY", 1, true), "el registro dice las rutas de grupo")
   IsInGuild, IsInGroup, IsInRaid = nil, nil, nil
   assert(#ns.GroupRoutes() == 0, "sin hermandad ni grupo: sin rutas")
   -- 6b) llega un mensaje de chat con el autor completo: ahora se susurra a Nombre-Reino
@@ -737,8 +613,6 @@ do
   local w6b, c6b = clickAndSince("trade:Player-1-ALI:13920:171")
   assert(w6b == "Alice-SanguinariadelSur", "destino por autor del chat: " .. tostring(w6b))
   assert(c6b, "y el canal sigue enviándose")
-  local lg6b = table.concat(RecetarioDB.log[#RecetarioDB.log].lines, "\n")
-  assert(lg6b:find("chat: remitente del mensaje", 1, true), "el registro dice qué vía funcionó")
   -- 6c) sin GUID de remitente: vale el autor del mensaje que contiene el enlace
   ev(nil, "CHAT_MSG_GUILD", "|Htrade:Player-3-CAR:13920:171|h[Alquimia]|h", "Carol-Zul'jin", "", "", "", "", "", 0, "", "", 78, "")
   local w6c = clickAndSince("trade:Player-3-CAR:13920:171")

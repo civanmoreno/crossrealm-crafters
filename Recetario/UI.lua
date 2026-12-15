@@ -57,7 +57,7 @@ local DIFF = {
 }
 -- medidas
 local W, H = 880, 600
-local HEAD_H, FOOT_H = 122, 46   -- (v0.12.3) 32 px más de cabecera: fila de pestañas de profesión
+local HEAD_H, FOOT_H = 122, 46   -- 32 px más de cabecera: fila de pestañas de profesión
 local LEFT_W = 364          -- ancho de la columna izquierda (hasta el divisor)
 local CARD_W = 474          -- ancho de la tarjeta/contenido del detalle
 local CW = CARD_W - 8       -- ancho del contenido con scroll (deja sitio al indicador)
@@ -1077,7 +1077,7 @@ local function createFrame()
 end
 
 --------------------------------------------------------------------------
--- Buscador de artesanos (v0.11.0): panel que cubre la ventana. Core.lua hace la búsqueda en vivo
+-- Buscador de artesanos: panel que cubre la ventana. Core.lua hace la búsqueda en vivo
 -- (ns.Search / ns.SearchState / ns.OpenCrafter) y avisa con ns.FinderUpdate cada vez que cambia algo.
 --------------------------------------------------------------------------
 local finder
@@ -1365,7 +1365,7 @@ function ns.OpenFinder(text)
     if (text or "") ~= "" then runSearch() end
 end
 
--- (v0.12.1) botón del minimapa: clic izquierdo = buscador abierto/cerrado; clic derecho = ventana principal
+-- botón del minimapa: clic izquierdo = buscador abierto/cerrado; clic derecho = ventana principal
 function ns.ToggleFinder()
     if frame and frame:IsShown() and finder and finder:IsShown() then frame:Hide() else ns.OpenFinder() end
 end
@@ -1376,7 +1376,7 @@ function ns.ToggleMain()
 end
 
 --------------------------------------------------------------------------
--- Estado de carga (v0.10.3): la ventana se abre al instante del clic con un indicador animado,
+-- Estado de carga: la ventana se abre al instante del clic con un indicador animado,
 -- el paso actual, el progreso real de los trozos y, si falla, el error con «Reintentar».
 -- Core.lua solo llama a ns.LoadStart / LoadStep / LoadProgress / LoadFail; ShowData la sustituye
 -- por las recetas en la misma ventana.
@@ -1384,7 +1384,7 @@ end
 local ld = {}            -- { status = "loading"|"error"|nil, target, prof, step, t0, cur, total, title, detail, onCancel, onRetry }
 local loader
 
--- (v0.10.5) Regla: si el usuario cierra la ventana (X o Escape), NADA puede volver a abrirla salvo un clic nuevo
+-- Regla: si el usuario cierra la ventana (X o Escape), NADA puede volver a abrirla salvo un clic nuevo
 -- en un enlace o /rec. Respuestas tardías, duplicadas, reintentos y temporizadores solo pueden ACTUALIZAR una
 -- ventana ya visible. Un permiso de apertura (ns.UserOpen) lo dan el clic, /rec y «Reintentar»; se retira al cerrar.
 local OPEN_GRACE = 40
@@ -1393,9 +1393,6 @@ function ns.UserOpen() openUntil = GetTime() + OPEN_GRACE end
 local function mayShow(what)
     if frame and frame:IsShown() then return true end
     if GetTime() <= openUntil then return true end
-    local msg = "APERTURA IGNORADA (" .. what .. "): el usuario cerró la ventana y no hubo un clic/«/rec» nuevo"
-    if ns.dlog then pcall(ns.dlog, msg) end
-    if ns.Log and ns.Log.Add then pcall(ns.Log.Add, msg) end
     return false
 end
 ns.MayShow = mayShow
@@ -1457,7 +1454,7 @@ function ns.InstallHide()
     if not frame then return end
     frame:SetScript("OnHide", function()
         openUntil = 0
-        -- (v0.11.0) cerrar la ventana cierra el buscador: las respuestas que lleguen después se ignoran
+        -- cerrar la ventana cierra el buscador: las respuestas que lleguen después se ignoran
         if ns.SearchCancel then pcall(ns.SearchCancel, "ventana cerrada (X o Escape)") end
         if finder then finder:Hide() end
         local wasLoading = ld.status == "loading"
@@ -1569,7 +1566,7 @@ function ns.LoadFail(title, detail)
 end
 
 function ns.LoadActive() return ld.status == "loading" end
--- (v0.11.1) cierra la ventana de Recetario (p. ej. antes de dejar abrir la ventana nativa de Blizzard)
+-- cierra la ventana de Recetario (p. ej. antes de dejar abrir la ventana nativa de Blizzard)
 function ns.HideWindow() if frame and frame:IsShown() then frame:Hide() end end
 function ns.WindowShown() return frame ~= nil and frame:IsShown() and true or false end
 function ns.LoadState()
@@ -1590,7 +1587,6 @@ function ns.ShowData(sender, data)
     local owner = plain(data.owner or sender, 64)
     data.name = data.name and plain(data.name, 60) or data.name
     data.notice = data.notice and plain(data.notice, 200) or data.notice
-    if ns.dlog then ns.dlog(("MUESTRA: jugador=%s GUID=%s profesión=%s id=%s recetas=%d"):format(tostring(owner), tostring(data.guid), tostring(data.name), tostring(data.id), #data.recipes)) end
     state.data, state.owner, state.query = data, sender, ""
     state.collapsed = {}
     state.diff = nil

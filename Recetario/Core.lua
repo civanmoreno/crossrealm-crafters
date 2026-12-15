@@ -14,7 +14,6 @@ local MAX_CATS = 60
 local MAX_REAG = 8
 local MAX_CACHE = 30          -- entradas de db.cache (se descartan las más antiguas)
 local MAX_QUEUE = 600         -- mensajes en la cola de envío
-local MAX_DIAG_LINE = 400
 local REPLY_WINDOW = 60       -- ventana (s) de los límites de respuesta
 local REPLY_PER_SENDER = 3    -- respuestas completas por remitente y ventana
 local REPLY_GLOBAL = 10       -- respuestas completas totales por ventana
@@ -35,7 +34,7 @@ local L = es and {
     NO_DATA = "Recetario: %s aún no ha abierto su profesión con el addon. No hay más vías para ver sus recetas.",
     NO_OWN = "Recetario: abre una de tus profesiones para guardar tus recetas.",
     SAVED = "Recetario: guardadas %d recetas de %s.",
-    HELP = "Recetario: /rec (mis recetas) · /rec buscar texto (buscar artesanos) · /rec minimapa (botón del minimapa) · /rec ver Nombre · /rec reino [Nombre] · /rec log (registro de enlaces) · /rec canal (canal oculto) · /rec diag (diagnóstico) · /rec chat (mensajes detallados)",
+    HELP = "Recetario: /rec (mis recetas) · /rec buscar texto (buscar artesanos) · /rec minimapa (botón del minimapa) · /rec ver Nombre · /rec reino [Nombre] · /rec canal (canal oculto) · /rec chat (mensajes detallados)",
     LOAD_GAME = "Pidiendo al juego…", LOAD_ADDON = "Preguntando a %s por el addon…",
     LOAD_RECV = "Recibiendo las recetas de %s…",
     FAIL_TITLE = "No se pudieron obtener las recetas",
@@ -68,7 +67,7 @@ local L = es and {
     NO_DATA = "Recetario: %s has not opened their profession with the addon yet. No other way to see their recipes.",
     NO_OWN = "Recetario: open one of your professions to save your recipes.",
     SAVED = "Recetario: saved %d recipes of %s.",
-    HELP = "Recetario: /rec (my recipes) · /rec search text (find crafters) · /rec view Name · /rec reino [Name] (home realm) · /rec diag (diagnostics) · /rec chat (verbose chat messages)",
+    HELP = "Recetario: /rec (my recipes) · /rec search text (find crafters) · /rec view Name · /rec reino [Name] (home realm) · /rec chat (verbose chat messages)",
     LOAD_GAME = "Asking the game…", LOAD_ADDON = "Asking %s through the addon…",
     LOAD_RECV = "Receiving %s's recipes…",
     FAIL_TITLE = "Could not get the recipes",
@@ -90,29 +89,23 @@ local L = es and {
 }
 ns.L = L
 
--- registro detallado (Log.lua, se carga después: se busca en tiempo de ejecución)
-local function LG(text) local l = ns.Log; if l then l.Add(text) end end
-local function LGEND(result, why) local l = ns.Log; if l then l.End(result, why) end end
-local function sf(v) local l = ns.Log; return l and l.safe(v) or tostring(v) end
 
 -- Los avisos pueden llevar nombres venidos de la red: se escapa «|» (así no hay colores ni enlaces |H ni texturas |T)
 -- y se quitan los caracteres de control. El color del aviso lo pone esta función.
 local function say(msg)
     msg = tostring(msg):gsub("%c", " "):gsub("|", "||")
-    LG("AVISO EN CHAT: " .. msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cffffff00" .. msg .. "|r")
 end
 ns.Say = say
 
--- (v0.10.4) Avisos de progreso: por defecto NO van al chat (ya se ven en la ventana de carga); solo al registro.
+-- Avisos de progreso: por defecto NO van al chat (ya se ven en la ventana de carga); solo al registro.
 -- Con «/rec chat» (db.chat) se muestran completos. Un fallo definitivo con la ventana cerrada deja una línea gris discreta.
 local function note(msg)
-    if RecetarioDB and RecetarioDB.chat then say(msg) else LG("(aviso solo en registro) " .. tostring(msg):gsub("%c", " ")) end
+    if RecetarioDB and RecetarioDB.chat then say(msg)  end
 end
 local function quiet(msg)
     if RecetarioDB and RecetarioDB.chat then say(msg); return end
     msg = tostring(msg):gsub("%c", " "):gsub("|", "||")
-    LG("AVISO DISCRETO EN CHAT: " .. msg)
     local shown = ns.WindowShown and ns.WindowShown()
     if not shown then DEFAULT_CHAT_FRAME:AddMessage("|cff808080Rec ›|r |cff9a9a9a" .. msg .. "|r") end
 end
@@ -159,7 +152,6 @@ local function num(s, lo, hi, def)
 end
 ns.SafeNum = num
 
-ns.dlog = function() end   -- se sustituye por dsay más abajo
 
 local function pc(fn, ...)
     if type(fn) ~= "function" then return nil end
@@ -231,8 +223,6 @@ local function resolveProfession(expectSkillLine, hint)
     local T = C_TradeSkillUI
     local base = pc(T.GetBaseProfessionInfo) or {}
     local child = pc(T.GetChildProfessionInfo) or {}
-    LG(("API GetBaseProfessionInfo() → id=%s nombre=%s nivel=%s/%s"):format(sf(base.professionID), sf(base.professionName), sf(base.skillLevel), sf(base.maxSkillLevel)))
-    LG(("API GetChildProfessionInfo() → id=%s nombre=%s nivel=%s/%s"):format(sf(child.professionID), sf(child.professionName), sf(child.skillLevel), sf(child.maxSkillLevel)))
     local sl = tonumber(expectSkillLine)
     if not sl or sl <= 0 then
         sl = (child.professionID and child.professionID > 0 and child.professionID)
@@ -241,7 +231,6 @@ local function resolveProfession(expectSkillLine, hint)
         if not sl or sl <= 0 then sl = nil end
     end
     local info = sl and pc(T.GetProfessionInfoBySkillLineID, sl) or {}
-    LG(("API GetProfessionInfoBySkillLineID(%s) → nombre=%s nivel=%s/%s padre=%s"):format(sf(sl), sf(info.professionName), sf(info.skillLevel), sf(info.maxSkillLevel), sf(info.parentProfessionName)))
     local function nonempty(s) return type(s) == "string" and s ~= "" and s or nil end
     local name = (sl and nonempty(info.professionName)) or nonempty(child.professionName) or nonempty(base.professionName)
         or (sl and nonempty(pc(T.GetTradeSkillDisplayName, sl))) or nonempty(hint)
@@ -251,7 +240,7 @@ local function resolveProfession(expectSkillLine, hint)
     local max = safeNum(info.maxSkillLevel) or safeNum(child.maxSkillLevel) or safeNum(base.maxSkillLevel) or 0
     if not expectSkillLine and (max <= 0 or cur <= 0 and max <= 0) then
         local oc, om, src = ns.OwnSkill(sl, name)
-        if oc then cur, max = oc, om; LG(("NIVEL propio vía %s → %s/%s"):format(src, cur, max)) end
+        if oc then cur, max = oc, om end
     end
     return sl, name, cur, max
 end
@@ -285,15 +274,13 @@ function ns.LinkedLevel(sl, name)
     local T = C_TradeSkillUI or {}
     local cands = {}
     local function add(src, cur, max)
-        LG(("NIVEL API %s → %s/%s"):format(src, sf(cur), sf(max)))
-        ns.dlog(("nivel API %s → %s/%s"):format(src, tostring(cur), tostring(max)))
         cands[#cands + 1] = { src = src, cur = tonumber(cur), max = tonumber(max) }
     end
     local function tbl(src, fn, ...)
-        if type(fn) ~= "function" then LG("NIVEL API " .. src .. " → no existe"); return end
+        if type(fn) ~= "function" then return end
         local ok, r = pcall(fn, ...)
-        if not ok then LG("NIVEL API " .. src .. " → error " .. sf(r)); return end
-        if type(r) == "table" then add(src, r.skillLevel, r.maxSkillLevel) else LG("NIVEL API " .. src .. " → " .. sf(r)) end
+        if not ok then return end
+        if type(r) == "table" then add(src, r.skillLevel, r.maxSkillLevel) end
     end
     if sl then tbl("GetProfessionInfoBySkillLineID(" .. sl .. ")", T.GetProfessionInfoBySkillLineID, sl) end
     tbl("GetChildProfessionInfo()", T.GetChildProfessionInfo)
@@ -302,10 +289,7 @@ function ns.LinkedLevel(sl, name)
         local fn = T[nm] or _G[nm]
         if type(fn) == "function" then
             local ok, a, b, c = pcall(fn)
-            LG(("NIVEL API %s() → %s, %s, %s"):format(nm, sf(a), sf(b), sf(c)))
             if ok and type(b) == "number" and type(c) == "number" then add(nm .. "()", b, c) end
-        else
-            LG("NIVEL API " .. nm .. " → no existe")
         end
     end
     -- barra de rango de la ventana nativa (aún abierta con el enlace activo)
@@ -326,25 +310,20 @@ function ns.LinkedLevel(sl, name)
                     if okt and s then txt = s; break end
                 end
             end
-            LG(("NIVEL API barra %s → valor=%s máx=%s texto=%s"):format(path, sf(okv and lo or nil), sf(okv and hi or nil), sf(txt)))
             if okv and type(lo) == "number" and type(hi) == "number" then add("barra " .. path, lo, hi) end
             if txt then
                 local a, b = tostring(txt):match("(%d+)%s*/%s*(%d+)")
                 if a then add("texto barra " .. path, a, b) end
             end
-        else
-            LG("NIVEL API barra " .. path .. " → no existe")
         end
     end
     local own = ownLevels(sl, name)
-    for k, v in pairs(own) do LG(("NIVEL propio (%s) = %s"):format(v, k)) end
     for _, c in ipairs(cands) do
         if c.cur and c.max and c.cur > 0 and c.max > 0 then
             -- Con el enlace activo, GetProfessionInfoBySkillLineID y la barra nativa son del dueño del enlace
             -- (comprobado en WoW Forever: Marroquinería ajena 300/300 sin tenerla); el resto puede ser propio.
             local trusted = c.src:find("^GetProfessionInfoBySkillLineID") or c.src:find("barra ")
             if own[c.cur .. "/" .. c.max] and not trusted then
-                LG(("NIVEL descartado %s: %d/%d coincide con el nivel PROPIO"):format(c.src, c.cur, c.max))
             else
                 return c.cur, c.max, c.src
             end
@@ -369,7 +348,6 @@ function ns.ReadProfession(linked, opts)
     local T = C_TradeSkillUI
     if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo) then return nil, false, "sin API" end
     local isLinked = T.IsTradeSkillLinked and T.IsTradeSkillLinked() and true or false
-    LG(("API IsTradeSkillLinked() → %s (se esperaba enlace=%s)"):format(sf(isLinked), sf(linked)))
     if linked and not isLinked then return nil, isLinked, "no es un enlace (datos propios: se ignoran)" end
     if isLinked and not linked then return nil, isLinked, "es un enlace" end
     if not linked and T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return nil, isLinked, "gremio" end
@@ -377,11 +355,9 @@ function ns.ReadProfession(linked, opts)
     if not sl then return nil, isLinked, name end
 
     local ids = T.GetAllRecipeIDs() or {}
-    LG(("API GetAllRecipeIDs() → %d IDs (primero=%s último=%s)"):format(#ids, sf(ids[1]), sf(ids[#ids])))
     -- enlace: las recetas deben pertenecer a la profesión pedida (si el juego aún tiene la del enlace anterior, se rechazan)
     if linked and opts.skillLine and #ids > 0 and T.GetTradeSkillLineForRecipe then
         local rsl = pc(T.GetTradeSkillLineForRecipe, ids[1])
-        LG(("API GetTradeSkillLineForRecipe(%s) → %s (esperado %s)"):format(sf(ids[1]), sf(rsl), sf(opts.skillLine)))
         if rsl and rsl > 0 and rsl ~= opts.skillLine then
             local a, b = pc(T.GetProfessionInfoBySkillLineID, rsl), pc(T.GetProfessionInfoBySkillLineID, opts.skillLine)
             local same = a and b and (a.parentProfessionID == opts.skillLine or a.professionID == b.professionID
@@ -424,8 +400,6 @@ function ns.ReadProfession(linked, opts)
             }
         end
     end
-    LG(("API GetRecipeInfo/GetRecipeSchematic: %d de %d recetas aprendidas, %d categorías, profesión=%s (%s) nivel/rango=%s/%s firma=%s"):format(
-        #recipes, #ids, #cats, sf(name), sf(sl), sf(cur), sf(max), sf(ns.lastSig)))
     if #recipes == 0 then return nil, isLinked, "0 recetas aprendidas (de " .. #ids .. ")" end
     table.sort(recipes, function(a, b)
         if a.cat ~= b.cat then return a.cat < b.cat end
@@ -440,7 +414,6 @@ function ns.Scrape()
     if apiTry and not apiTry.done then return end
     local prof, _, why = ns.ReadProfession(false)
     if not prof then
-        ns.dlog("guardado propio descartado: " .. tostring(why))
         return
     end
     local base = { professionID = prof.id, professionName = prof.name }
@@ -452,13 +425,12 @@ function ns.Scrape()
     me.name, me.class, me.level = UnitName("player"), class, UnitLevel("player")
     me.guid = UnitGUID("player")
     me.profs[0] = nil
-    -- (v0.12.3) cada profesión se guarda por separado: una lista idéntica a la de OTRA profesión ya guardada
+    -- cada profesión se guarda por separado: una lista idéntica a la de OTRA profesión ya guardada
     -- es la lista vieja que el juego aún tenía cargada (se descarta); la misma profesión con otro id
     -- (hija por expansión) sustituye a su entrada anterior en vez de duplicarse.
     for oid, op in pairs(me.profs) do
         if oid ~= base.professionID and type(op) == "table" then
             if op.sig and op.sig == prof.sig and (op.name or ""):lower() ~= (prof.name or ""):lower() then
-                ns.dlog(("guardado propio descartado: lista idéntica a la ya guardada de %s (%s)"):format(tostring(op.name), tostring(prof.name)))
                 return
             end
         end
@@ -469,7 +441,6 @@ function ns.Scrape()
         end
     end
     me.profs[base.professionID] = prof
-    ns.dlog(("guardado propio: GUID=%s profesión=%s id=%s recetas=%d"):format(tostring(me.guid), base.professionName, tostring(base.professionID), #recipes))
     me.last = base.professionID
     ns.lastSaved = #recipes
     return #recipes, base.professionName
@@ -602,21 +573,18 @@ end
 
 local function joinChannel()
     local join = JoinTemporaryChannel or JoinChannelByName
-    if not join then ns.dlog("canal " .. CHANNEL .. ": no existe JoinTemporaryChannel en este cliente"); return end
+    if not join then return end
     local id = refreshChannel()
     if id == 0 then
         joinTries = joinTries + 1
         local ok, err = pcall(join, CHANNEL)
-        ns.dlog(("canal %s: unirse (intento %d) ok=%s %s"):format(CHANNEL, joinTries, tostring(ok), ok and "" or tostring(err)))
         C_Timer.After(2, function()
             local n = refreshChannel()
             hideChannel()
-            ns.dlog(("canal %s: número tras unirse = %d (%s)"):format(CHANNEL, n, n > 0 and "unido y oculto en las ventanas de chat" or "NO unido"))
             if n == 0 and joinTries < 4 then C_Timer.After(15, joinChannel) end
         end)
     else
         hideChannel()
-        ns.dlog(("canal %s: ya unido, número %d"):format(CHANNEL, id))
     end
 end
 ns.JoinChannel = joinChannel
@@ -629,31 +597,19 @@ local function mySid() return sidOf(UnitGUID("player")) or "?" end
 -- sobre de canal: N^destinatario^remitente^nonce^mensaje (los GUID sin «Player-»)
 local function envelope(dest, nonce, inner) return table.concat({ "N", dest, mySid(), nonce, inner }, "^") end
 
-local lastWhisper = { t = -100 }
-function ns.LastWhisper() return lastWhisper end
 local queue, ticker = {}, nil
 local function send(text, target, chan)
     local fn = C_ChatInfo and C_ChatInfo.SendAddonMessage or SendAddonMessage
     local r
     if type(chan) == "string" and chan ~= "CHANNEL" then
-        -- (v0.10.2) hermandad / grupo / banda: mismo sobre N^…, no dependen del reino ni del canal
+        -- hermandad / grupo / banda: mismo sobre N^…, no dependen del reino ni del canal
         r = fn(ns.PREFIX, text, chan)
-        LG(("ADDON ENVIADO prefijo=%s canal=%s largo=%d inicio=%s → resultado=%s"):format(
-            ns.PREFIX, chan, #text, sf(text:sub(1, 60)), resultName(r)))
     elseif chan then
         local id = refreshChannel()
-        if id == 0 then
-            LG("ADDON CANAL: no se envía, el canal " .. CHANNEL .. " no está unido (GetChannelName=0)")
-            return 7
-        end
+        if id == 0 then return 7 end
         r = fn(ns.PREFIX, text, "CHANNEL", id)
-        LG(("ADDON ENVIADO prefijo=%s canal=CHANNEL(%s nº %d) largo=%d inicio=%s → resultado=%s"):format(
-            ns.PREFIX, CHANNEL, id, #text, sf(text:sub(1, 60)), resultName(r)))
     else
         r = fn(ns.PREFIX, text, "WHISPER", target)
-        lastWhisper = { t = GetTime(), target = target }
-        LG(("ADDON ENVIADO prefijo=%s canal=WHISPER destino=%s largo=%d inicio=%s → resultado=%s"):format(
-            ns.PREFIX, sf(target), #text, sf(text:sub(1, 60)), resultName(r)))
     end
     return r
 end
@@ -669,7 +625,6 @@ local function pump()
     if ok and not throttled then
         table.remove(queue, 1)
     elseif not ok then
-        LG("ADDON ERROR al enviar: " .. sf(r))
         table.remove(queue, 1)
     else
         item.tries = (item.tries or 0) + 1
@@ -679,7 +634,7 @@ end
 
 function ns.QueueLength() return #queue end
 local function enqueue(text, target, chan)
-    if #queue >= MAX_QUEUE then LG("ADDON: cola de envío llena, mensaje descartado"); return end
+    if #queue >= MAX_QUEUE then return end
     queue[#queue + 1] = { text = text, target = target, chan = chan }
     if not ticker then ticker = C_Timer.NewTicker(SEND_INTERVAL, pump) end
 end
@@ -732,7 +687,6 @@ local function sendData(p, meta, target, ctx)
     local size = ctx and CHAN_PAYLOAD or PAYLOAD
     local n = math.max(1, math.ceil(#body / size))
     if n > MAX_CHUNKS or #queue + n + 1 > MAX_QUEUE then
-        LG(("ADDON: respuesta de %d trozos descartada (límite %d / cola %d)"):format(n, MAX_CHUNKS, #queue))
         return
     end
     local sid = tostring(math.random(1000, 9999))
@@ -747,7 +701,6 @@ local function sendProfession(target, hint, skillLine, ctx)
     local me = db.chars[myKey()]
     local p = pickProfession(me, hint, skillLine, true)
     if not p then
-        LG(("ADDON: no tengo guardada la profesión pedida (%s / %s): respondo E"):format(sf(hint), sf(skillLine)))
         reply("E^nodata", target, ctx)
         return
     end
@@ -826,19 +779,14 @@ local function handleQuery(text, sender, via, destSid, srcSid, dist)
     if via == "CHANNEL" and not srcSid then return end
     prune(answered); prune(seenReply)
     if nonce and nonce ~= "" and answered[nonce] then
-        LG(("ADDON: petición %s de %s ya atendida por la otra vía: se ignora"):format(sf(nonce), sf(sender)))
         return
     end
     local ctx = (via == "CHANNEL") and { dest = srcSid, nonce = nonce or "0", dist = (dist ~= "CHANNEL") and dist or nil } or nil
     if via ~= "CHANNEL" or destSid == mySid() then
         if not allowReply(sender, now) then
-            LG(("ADDON: petición de %s ignorada (límite de %d respuestas por %ds o %d en total)"):format(
-                sf(sender), REPLY_PER_SENDER, REPLY_WINDOW, REPLY_GLOBAL))
             return
         end
         if nonce and nonce ~= "" then answered[nonce] = now end
-        LG(("ADDON: soy el dueño; respondo a %s por %s (destino exacto de la respuesta: %s)"):format(
-            sf(sender), via, ctx and ((ctx.dist or CHANNEL) .. " → GUID " .. sf(srcSid)) or sf(sender)))
         sendProfession(sender, hint, sl, ctx)
         -- si la petición llegó por susurro, avisa por el canal para que las cachés no respondan también
         if via ~= "CHANNEL" and nonce and nonce ~= "" and refreshChannel() > 0 then
@@ -850,27 +798,23 @@ local function handleQuery(text, sender, via, destSid, srcSid, dist)
     local d = findCached(destSid, hint, sl)
     if not d then return end
     if not allowCacheReply(now) then
-        LG("CACHÉ: límite de respuestas de caché alcanzado, se ignora la petición de " .. sf(sender))
         return
     end
     local delay = CACHE_DELAY + math.random() * 2
-    LG(("CACHÉ: tengo datos de GUID %s (%s); responderé en %.1fs si el dueño no lo hace"):format(sf(destSid), sf(d.name), delay))
     cacheTimers = cacheTimers + 1
     C_Timer.After(delay, function()
         cacheTimers = math.max(0, cacheTimers - 1)
         if nonce and nonce ~= "" and (seenReply[nonce] or answered[nonce]) then
-            LG("CACHÉ: alguien ya respondió, me callo")
             return
         end
         if nonce and nonce ~= "" then answered[nonce] = GetTime() end
-        LG(("CACHÉ: respondo por %s con datos guardados el %s"):format(sf(d.owner), fmtDate(d.dataTime or d.time)))
         sendData(d, { level = d.level, class = d.class, ownerSid = destSid, dataTime = d.dataTime or d.time, cached = true,
             ownerName = d.owner }, nil, ctx)
     end)
 end
 
 --------------------------------------------------------------------------
--- (v0.11.0) Buscador de artesanos EN VIVO.
+-- Buscador de artesanos EN VIVO.
 -- Protocolo (tipos nuevos que 0.10.x ignora sin error): por el canal oculto / hermandad / grupo, sobre
 -- N^-^GUIDorigen^nonce^S^texto  (búsqueda, destinatario «-» = todos) y la respuesta, solo de quien coincide,
 -- N^GUIDbuscador^GUIDpropio^nonce^R^skillLine^cur^max^nº^profesión^ej1~ej2~ej3.
@@ -885,7 +829,6 @@ local SEARCH_IN_SENDER, SEARCH_IN_ALL = 6, 20   -- búsquedas de otros atendidas
 local SEARCH_MAX_TIMERS = 3               -- respuestas programadas a la vez
 local SEARCH_DELAY_MIN, SEARCH_DELAY_MAX = 0.5, 3
 local SEARCH_MAX_PROFS = 6               -- profesiones que responden por búsqueda
-local SEARCH_LOG_MAX = 100
 local searchIn = { sender = {}, all = {} }
 local searchSeen = {}                     -- [nonce] = búsqueda ya vista (llega por canal, hermandad y grupo a la vez)
 local searchTimers = 0
@@ -905,15 +848,6 @@ local function cleanSearch(s)
 end
 ns.CleanSearch = cleanSearch
 
-local function slog(msg)
-    msg = tostring(msg):gsub("%c", " ")
-    LG("BÚSQUEDA: " .. msg)
-    if db then
-        db.searchlog = type(db.searchlog) == "table" and db.searchlog or {}
-        db.searchlog[#db.searchlog + 1] = (date and date("%H:%M:%S") or "?") .. " " .. sf(msg):sub(1, 200)
-        while #db.searchlog > SEARCH_LOG_MAX do table.remove(db.searchlog, 1) end
-    end
-end
 
 local function searchNotify() if ns.FinderUpdate then pcall(ns.FinderUpdate) end end
 
@@ -979,15 +913,13 @@ local function handleSearch(inner, sender, dist, srcSid, nonce)
     if searchSeen[nonce] then return end   -- la misma búsqueda por otra vía: ya atendida
     searchSeen[nonce] = GetTime()
     local q = fold(cleanSearch(split(inner, "^")[2]))
-    if #q < SEARCH_MIN then slog("búsqueda de " .. sf(sender) .. " ignorada (texto vacío o demasiado corto)"); return end
+    if #q < SEARCH_MIN then return end
     local now = GetTime()
     if not searchAllowed(sender, now) then
-        slog(("búsqueda de %s ignorada (límite de %d por minuto por remitente o %d en total)"):format(sf(sender), SEARCH_IN_SENDER, SEARCH_IN_ALL))
         return
     end
-    if searchTimers >= SEARCH_MAX_TIMERS then slog("búsqueda de " .. sf(sender) .. " ignorada (demasiadas respuestas pendientes)"); return end
+    if searchTimers >= SEARCH_MAX_TIMERS then return end
     local res = searchOwn(q)
-    slog(("búsqueda «%s» de %s por %s: %d profesiones mías coinciden"):format(sf(q), sf(sender), dist, #res))
     if #res == 0 then return end
     local route = (dist ~= "CHANNEL") and dist or true
     local delay = SEARCH_DELAY_MIN + math.random() * (SEARCH_DELAY_MAX - SEARCH_DELAY_MIN)
@@ -995,7 +927,6 @@ local function handleSearch(inner, sender, dist, srcSid, nonce)
     C_Timer.After(delay, function()
         searchTimers = math.max(0, searchTimers - 1)
         for _, r in ipairs(res) do enqueue(envelope(srcSid, nonce, encodeResult(r)), nil, route) end
-        slog(("respuesta enviada a %s tras %.1fs: %d profesiones"):format(sf(sender), delay, #res))
     end)
 end
 
@@ -1003,7 +934,6 @@ end
 local function handleSearchResult(text, sender, nonce, srcSid)
     local s = curSearch
     if not (s and s.status == "searching" and nonce == s.nonce) then
-        LG("BÚSQUEDA: respuesta de " .. sf(sender) .. " ignorada (no hay búsqueda vigente con ese nonce)")
         return
     end
     if #s.results >= SEARCH_MAX_RESULTS then return end
@@ -1033,7 +963,6 @@ local function handleSearchResult(text, sender, nonce, srcSid)
     s.perSender[sender] = (s.perSender[sender] or 0) + 1
     local guid = type(srcSid) == "string" and srcSid:match("^%d+%-%w+$") and ("Player-" .. srcSid) or nil
     s.results[#s.results + 1] = { who = who, sender = sender, prof = prof, id = id, cur = cur, max = max, count = count, ex = ex, guid = guid }
-    slog(("resultado: %s · %s %s/%s · %d recetas"):format(who, prof, tostring(cur), tostring(max), count))
     searchNotify()
 end
 
@@ -1052,7 +981,6 @@ function ns.Search(text)
     local routes = ns.GroupRoutes()
     if not useChan and #routes == 0 then
         s.status = "noroute"
-        slog(("búsqueda «%s»: sin canal %s ni hermandad/grupo, no se puede enviar"):format(sf(q), CHANNEL))
         searchNotify()
         return true
     end
@@ -1060,12 +988,9 @@ function ns.Search(text)
     if useChan then enqueue(envelope("-", nonce, msg), nil, true) end
     for _, dist in ipairs(routes) do enqueue(envelope("-", nonce, msg), nil, dist) end
     note(("Recetario: buscando «%s»…"):format(q))
-    slog(("búsqueda «%s» enviada (nonce %s) por %s%s"):format(sf(q), nonce, useChan and CHANNEL or "-",
-        #routes > 0 and (" + " .. table.concat(routes, ", ")) or ""))
     C_Timer.After(SEARCH_WINDOW, function()
         if curSearch == s and s.status == "searching" then
             s.status = "done"
-            slog(("búsqueda «%s» terminada: %d resultados"):format(sf(s.text), #s.results))
             searchNotify()
         end
     end)
@@ -1077,7 +1002,6 @@ end
 function ns.SearchCancel(why)
     local s = curSearch
     curSearch = nil
-    if s and s.status == "searching" then slog("búsqueda cancelada: " .. tostring(why)) end
 end
 
 function ns.SearchState()
@@ -1091,7 +1015,6 @@ function ns.OpenCrafter(r)
     if type(r) ~= "table" or type(r.sender) ~= "string" or r.sender == "" then return end
     if ns.UserOpen then ns.UserOpen() end
     if ns.CancelRequest then ns.CancelRequest("se abre la lista de un resultado de búsqueda") end
-    slog(("abrir lista de %s (%s)"):format(sf(r.sender), sf(r.prof)))
     if ns.LoadStart then
         pcall(ns.LoadStart, { target = r.sender, prof = r.prof, guid = r.guid, skillLine = r.id,
             step = L.LOAD_ADDON:format(plain(shortName(r.sender), 40)),
@@ -1128,32 +1051,18 @@ function ns.Request(target, hint, fallback, guid, skillLine)
         unknownRealm = (guid and ns.UnknownRealm and ns.UnknownRealm(guid)) or nil }
     pending[key] = entry
     byNonce[nonce] = entry
-    LG(("RESPALDO POR ADDON: petición Q a %s (hint=%s, GUID=%s, caché previa=%s, canal=%s, espera %ds)"):format(
-        sf(target), sf(hint), sf(guid), sf(cached ~= nil), useChan and (CHANNEL .. " nº " .. chanId) or "no disponible", wait))
     local q = "Q^" .. clean(hint or "") .. "^" .. tostring(skillLine or "") .. "^" .. nonce
     local ok, serr = true, nil
-    -- (v0.10.2) SIEMPRE se susurra, también a otro reino de nombre desconocido: en WoW Forever el chat da el autor
+    -- SIEMPRE se susurra, también a otro reino de nombre desconocido: en WoW Forever el chat da el autor
     -- sin reino («Nombre») y el servidor resuelve el nombre sin reino. Si el susurro cae en un homónimo del propio
     -- reino, su respuesta se descarta (el GUID de la cabecera debe coincidir con el pedido).
-    if guid and ns.UnknownRealm and ns.UnknownRealm(guid) then
-        LG(("RESPALDO POR ADDON: reino de %s desconocido (otro reino de origen): se susurra al nombre sin reino y además por canal/grupo por GUID"):format(sf(target)))
-    end
     ok, serr = pcall(send, q, target)
-    LG(("RESPALDO POR ADDON: susurro a %s pcall ok=%s %s"):format(sf(target), sf(ok), ok and "" or sf(serr)))
     if useChan then enqueue(envelope(destSid, nonce, q), nil, true) end
     if #routes > 0 then
-        LG("RESPALDO POR ADDON: además por " .. table.concat(routes, ", ") .. " (sobre por GUID)")
         for _, dist in ipairs(routes) do enqueue(envelope(destSid, nonce, q), nil, dist) end
-    elseif destSid and not useChan then
-        LG("RESPALDO POR ADDON: sin canal RecetarioNet ni hermandad/grupo: solo queda el susurro")
     end
     C_Timer.After(wait, function()
-        LG(("TIMEOUT %ds respaldo por addon: respondió=%s, petición vigente=%s"):format(wait, sf(entry.got), sf(pending[key] == entry)))
         if byNonce[nonce] == entry then byNonce[nonce] = nil end
-        if pending[key] == entry and not entry.got and entry.seq == reqSeq then
-            LGEND(cached and "ÉXITO" or "FALLO", cached and "se mostró la caché antigua (con aviso); el servidor, el addon del otro y el canal no respondieron"
-                or "la API no devolvió datos y nadie respondió por addon (ni el dueño por susurro/canal ni una caché): sin Recetario, desconectado, o el susurro no cruza de reino")
-        end
         if pending[key] == entry and not entry.got then
             pending[key] = nil
             if not cached then
@@ -1212,7 +1121,6 @@ local function finish(sender, s, via, p)
     -- la cabecera tiene que traerlo y coincidir (una cabecera sin GUID no vale).
     local want = p.destSid or sidOf(p.guid)
     if want and hdr.ownerSid ~= want then
-        LG(("ADDON: respuesta DESCARTADA: son datos del GUID %s y se pidieron los de %s"):format(sf(hdr.ownerSid), sf(want)))
         return
     end
     -- quien no es el dueño del enlace nunca se hace pasar por él: sus datos se marcan siempre como de caché
@@ -1248,15 +1156,11 @@ local function finish(sender, s, via, p)
         if pending[entry.key] == entry then pending[entry.key] = nil end
         if entry.nonce and byNonce[entry.nonce] == entry then byNonce[entry.nonce] = nil end
     end
-    LG(("ADDON: recibido todo de %s por %s: %d trozos, %d recetas, profesión=%s nivel=%s/%s caché=%s datos del %s"):format(
-        sf(sender), via, s.n, #data.recipes, sf(data.name), sf(data.cur), sf(data.max), sf(hdr.cached), fmtDate(data.dataTime)))
     -- respuesta de una petición ya sustituida por otro enlace: se guarda en caché pero no se muestra
     if not entry or entry.seq ~= reqSeq then
-        LG("ADDON: respuesta descartada (no corresponde a la petición actual)")
         return
     end
     if #data.recipes == 0 then
-        LG("ADDON: respuesta sin recetas válidas: no se muestra")
         if ns.LoadFail then pcall(ns.LoadFail, L.FAIL_TITLE, L.FAIL_NODATA:format(plain(shortName(sender), 40))) end
         if entry.fallback then entry.fallback() end
         return
@@ -1267,8 +1171,6 @@ local function finish(sender, s, via, p)
         note(L.LOADED:format(#data.recipes, shortName(sender)))
     end
     ns.ShowData(entry.target or sender, data)
-    LGEND("ÉXITO", ("recetas recibidas por %s: %d (%s)"):format(via == "CHANNEL" and ("el canal " .. CHANNEL) or "susurro de addon",
-        #data.recipes, cachedData and ("DE CACHÉ enviada por " .. shortName(sender)) or "el otro jugador SÍ tiene Recetario"))
 end
 
 -- via: "WHISPER" o "CHANNEL" (en el canal, nonce identifica mi petición)
@@ -1283,7 +1185,7 @@ local function onMessage(text, sender, via, nonce, srcSid)
     if kind == "Q" then
         handleQuery(text, sender, via)
     elseif kind == "R" then
-        -- (v0.11.0) respuesta del buscador de artesanos: solo por el canal/hermandad/grupo, nunca por susurro
+        -- respuesta del buscador de artesanos: solo por el canal/hermandad/grupo, nunca por susurro
         if via == "CHANNEL" and nonce then handleSearchResult(text, sender, nonce, srcSid) end
     elseif kind == "E" then
         local p = pendingFor()
@@ -1291,13 +1193,9 @@ local function onMessage(text, sender, via, nonce, srcSid)
         if not p or (via == "CHANNEL" and not fromOwner(sender, p)) then return end
         -- susurro a un nombre sin reino: podría ser un homónimo de mi reino; su «sin datos» no vale
         if via == "WHISPER" and p.unknownRealm then
-            LG("ADDON: «sin datos» por susurro de " .. sf(sender) .. " ignorado (el reino del dueño es desconocido: puede ser un homónimo)")
             return
         end
         p.got = true
-        if p and p.seq == reqSeq then
-            LGEND("FALLO", "el otro jugador tiene Recetario pero respondió «sin datos» (no ha guardado esa profesión) y la API tampoco devolvió nada")
-        end
         if p then
             if pending[p.key] == p then pending[p.key] = nil end
             if p.nonce then byNonce[p.nonce] = nil end
@@ -1310,18 +1208,15 @@ local function onMessage(text, sender, via, nonce, srcSid)
         local n = num(f[3], 1, MAX_CHUNKS, nil)   -- «miles de trozos» → rechazado (memoria)
         local raw = tonumber(f[3]) or 0
         if not n or raw < 1 or raw > MAX_CHUNKS then
-            LG("ADDON: cabecera con nº de trozos no válido (" .. sf(f[3]) .. "): ignorada")
             return
         end
         local sid = f[2]
         if type(sid) ~= "string" or #sid < 1 or #sid > 12 or not sid:match("^%w+$") then return end
         local p = pendingFor()
         if not p then   -- respuestas no pedidas (susurro o canal sin petición vigente): nunca se aceptan
-            LG("ADDON: cabecera sin petición vigente de " .. sf(sender) .. " (" .. via .. "): ignorada")
             return
         end
         p.got = true
-        LG(("ADDON: cabecera H de %s por %s: %d trozos, profesión=%s, recetas=%s, caché=%s"):format(sf(sender), via, n, sf(f[5]), sf(f[10]), sf(f[13])))
         prune(sessions)
         local skey = sender .. "|" .. via
         local ownerSid = f[11]
@@ -1381,15 +1276,13 @@ local function onChannel(text, sender, dist)
     if src == mySid() then return end   -- eco de lo que envié yo
     local kind = inner:sub(1, 1)
     if kind == "Q" then
-        LG(("CANAL RECIBIDO (%s): petición de %s (GUID %s) para GUID %s nonce=%s"):format(dist, sf(sender), sf(src), sf(dest), sf(nonce)))
         handleQuery(inner, sender, "CHANNEL", dest, src, dist)
     elseif kind == "S" then
-        -- (v0.11.0) búsqueda de artesanos (a todos, destinatario «-»)
+        -- búsqueda de artesanos (a todos, destinatario «-»)
         if dest == "-" then handleSearch(inner, sender, dist, src, nonce) end
     else
         seenReply[nonce] = GetTime()
         if dest == mySid() and kind ~= "A" then
-            LG(("CANAL RECIBIDO (%s): %s de %s para mí (nonce=%s)"):format(dist, kind, sf(sender), sf(nonce)))
             onMessage(inner, sender, "CHANNEL", nonce, src)
         end
     end
@@ -1402,7 +1295,7 @@ end
 -- envuelve el script OnHyperlinkClick de cada ventana de chat. Los enlaces que no son
 -- de profesión (o con Mayús/Ctrl/Alt, o clic derecho) pasan intactos al manejador original.
 -- Nunca se toca ProfessionsFrame ni se oculta ningún marco de Blizzard.
--- (v0.7.2) GetPlayerInfoByGUID devuelve el reino VACÍO incluso para otros reinos. Se obtiene por otras vías:
+-- GetPlayerInfoByGUID devuelve el reino VACÍO incluso para otros reinos. Se obtiene por otras vías:
 -- 1) reino de GetPlayerInfoByGUID si viene, 2) autor «Nombre-Reino» del mensaje de chat donde vino el enlace
 -- (CHAT_MSG_*), 3) tabla realmID→nombre (LibRealmInfo / GetRealmInfoByID / C_RealmList si existen).
 -- Si el realmID del GUID ≠ el propio, el jugador es de otro reino aunque no se sepa el nombre del reino.
@@ -1515,17 +1408,13 @@ function ns.ResolveRealm(guid)
         if realm and realm ~= "" and not how:find("GetPlayerInfoByGUID", 1, true) then realm = "" end -- realmID propio manda
     end
     local unknown = foreign and (not realm or realm == "")
-    LG(("REINO: GUID=%s realmID jugador=%s propio=%s → %s | GetPlayerInfoByGUID reino=%s | chat=%s | tabla: %s | resultado reino=%s (vía %s)")
-        :format(sf(guid), sf(gId), sf(myId), foreign and "OTRO REINO" or "mismo reino", sf(apiRealm),
-        chat and (chat.author .. " [" .. chat.how .. "]") or "sin mensaje de chat registrado", sf(tinfo or "no consultada"),
-        sf(realm or ""), sf(how or (foreign and "NINGUNA: se usará solo el canal oculto" or "mismo reino"))))
     return name, realm or "", foreign, how, unknown
 end
 
 function ns.UnknownRealm(guid) return unknownRealm[guid] end
 
 --------------------------------------------------------------------------
--- (v0.8.0) Reino de origen: dato fiable = realmID del GUID (Player-XXXX-...); el nombre es solo un extra.
+-- Reino de origen: dato fiable = realmID del GUID (Player-XXXX-...); el nombre es solo un extra.
 -- Los enlaces de profesión del juego solo se abren entre personajes con el mismo realmID.
 --------------------------------------------------------------------------
 local function ownGuid()
@@ -1654,9 +1543,6 @@ local function parseTradeLink(link, text)
     local own = ownRealmName()
     -- SendAddonMessage espera «Nombre-Reino» con el reino normalizado (sin espacios ni guiones)
     local target = (nrealm ~= "") and (name .. "-" .. nrealm) or name
-    LG(("DESTINO ADDON: GUID=%s nombre=%s reino normalizado=%s reino propio=%s otro reino=%s vía=%s → destino exacto=%s%s"):format(
-        sf(guid), sf(name), sf(nrealm), sf(own), sf(foreign), sf(how), sf(target),
-        unknown and " (reino desconocido: NO se susurra, solo canal por GUID)" or ""))
     -- el texto del enlace lo escribe quien lo envía: se sanea (sin colores ni enlaces) y se acota
     local hint = type(text) == "string" and text:match("%[(.-)%]") or nil
     if hint then hint = plain(hint, 40); if hint == "" then hint = nil end end
@@ -1664,32 +1550,6 @@ local function parseTradeLink(link, text)
     for part in link:gmatch("[^:]+") do fields[#fields + 1] = part end
     -- trade:GUID:spellID:skillLineID
     return target, hint, guid, tonumber(fields[4]), tonumber(fields[3])
-end
-
---------------------------------------------------------------------------
--- Registro de diagnóstico (solo escribe; nunca cambia el comportamiento)
---------------------------------------------------------------------------
-local diag = { on = false }
-local DIAG_MAX_LINES = 500
-local function esc(s) return (tostring(s):gsub("|", "||")) end
--- Escribe en el chat y en RecetarioDB.diag (SavedVariables, con límite de líneas).
-local function dlog(msg, quiet)
-    if not quiet then DEFAULT_CHAT_FRAME:AddMessage("|cff66ccff[diag]|r " .. msg) end
-    if db then
-        db.diag = db.diag or {}
-        local t = db.diag
-        local stamp = date and date("%H:%M:%S") or "?"
-        local line = stamp .. " " .. (tostring(msg):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
-        if #line > MAX_DIAG_LINE then line = line:sub(1, MAX_DIAG_LINE) .. "…" end
-        t[#t + 1] = line
-        while #t > DIAG_MAX_LINES do table.remove(t, 1) end
-    end
-end
-local function dsay(msg) dlog(msg, false) end
--- registro silencioso (solo SavedVariables), siempre activo: qué se captura y qué se muestra
-ns.dlog = function(msg)
-    dlog("[reg] " .. tostring(msg), true)
-    LG("reg: " .. tostring(msg))
 end
 
 --------------------------------------------------------------------------
@@ -1735,46 +1595,34 @@ local function closeNative()
 end
 
 -- Cancela la petición en curso (botón Cancelar, X, Escape o un clic propio): nada de lo que llegue después se muestra.
--- (v0.10.5) Idempotente y válida también con datos ya mostrados: invalida (reqSeq) toda petición, temporizador o
+-- Idempotente y válida también con datos ya mostrados: invalida (reqSeq) toda petición, temporizador o
 -- respuesta pendiente. Solo cierra la ventana nativa si había un intento de enlace en curso (no la profesión propia).
 local function cancelAll(why)
     why = type(why) == "string" and why or "Cancelar, X o Escape"
     local hadApi = apiTry ~= nil and not apiTry.done
     local had = hadApi or next(pending) ~= nil or next(byNonce) ~= nil or next(sessions) ~= nil
-    if had then LG("PETICIÓN CANCELADA por el usuario: " .. why) end
-    if apiTry and not apiTry.done then apiTry.done = true end
+        if apiTry and not apiTry.done then apiTry.done = true end
     apiTry = nil
     reqSeq = reqSeq + 1
     for k in pairs(pending) do pending[k] = nil end
     for k in pairs(byNonce) do byNonce[k] = nil end
     for k in pairs(sessions) do sessions[k] = nil end
     if hadApi then closeNative() end
-    if had then LGEND("FALLO", "cancelado por el usuario (" .. why .. ")") end
-end
+    end
 ns.CancelRequest = cancelAll
 
 -- Lee los datos del enlace. SOLO acepta datos con IsTradeSkillLinked()=true; si el juego
 -- aún tiene la profesión propia (o nada), no se muestra nada y se sigue esperando.
 local function finishApi(try, reason)
     if try.done then return end
-    LG(("LECTURA DE LA API (motivo: %s) para %s skillLine=%s"):format(sf(reason), sf(try.target), sf(try.skillLine)))
     local ok, prof, isLinked, why = pcall(ns.ReadProfession, true, { skillLine = try.skillLine, hint = try.hint })
     if not ok then why = prof; prof = nil end
-    LG(("LECTURA DE LA API → ok=%s linked=%s recetas=%s rechazo=%s"):format(sf(ok), sf(isLinked), prof and #prof.recipes or "nil", sf(why)))
-    ns.dlog(("lectura de enlace (%s): jugador=%s GUID=%s skillLine=%s linked=%s recetas=%s prof=%s%s"):format(
-        tostring(reason), tostring(try.target), tostring(try.guid), tostring(try.skillLine), tostring(isLinked),
-        prof and tostring(#prof.recipes) or "nil", prof and esc(prof.name) or "nil", why and (" motivo=" .. tostring(why)) or ""))
     -- la lista no puede ser la que el juego tenía antes del clic, ni una de las recetas guardadas del propio
     -- personaje, ni la del enlace anterior. Única excepción: tras DATA_SOURCE_CHANGED del propio enlace
     -- (dos jugadores con exactamente las mismas recetas).
-    -- Al agotarse el tiempo sin que llegue ningún evento, el juego no ha refrescado nada porque la lista es
-    -- idéntica a la que ya tenía cargada (otro jugador con las mismas recetas). Si está en modo enlace y es de
-    -- la profesión pedida, se acepta; solo se rechaza si coincide con las recetas propias guardadas.
-    -- v0.6.2: YA NO se acepta una lista vieja al agotarse el tiempo (el log real mostró que Gata Golda y Mardok
-    -- recibían la lista de Papaya Ya: 124 recetas con la misma firma, sin ningún evento del servidor). Si no se
-    -- puede asegurar que la lista es nueva para este enlace, se muestra el aviso de error.
+    -- Una lista vieja no se acepta al agotarse el tiempo: si no se puede asegurar que es nueva para este
+    -- enlace, se muestra el aviso de error.
     if prof and try.stale[prof.sig] and not (try.changed and reason ~= "evento TRADE_SKILL_DATA_SOURCE_CHANGED") then
-        ns.dlog("lectura rechazada: son recetas de antes del clic (" .. tostring(try.stale[prof.sig]) .. ", firma " .. tostring(prof.sig) .. ")")
         return false
     end
     if prof and isLinked and #prof.recipes > 0 then
@@ -1790,7 +1638,6 @@ local function finishApi(try, reason)
         if isMine then
             local okk, c, m, s = pcall(ns.OwnSkill, try.skillLine, prof.name)
             if okk and c then curv, maxv, lsrc = c, m, "propio (" .. tostring(s) .. ")" end
-            LG(("NIVEL enlace PROPIO → %s/%s"):format(sf(curv), sf(maxv)))
         end
         if not curv then curv, maxv, lsrc = ns.LinkedLevel(try.skillLine, prof.name) end
         closeNative()
@@ -1814,8 +1661,6 @@ local function finishApi(try, reason)
         trimCache()
         note(L.API_OK:format(#data.recipes, key))
         ns.ShowData(try.target, data)
-        LGEND("ÉXITO", ("la API del juego devolvió %d recetas de %s (%s) nivel=%s/%s (fuente %s), lectura por «%s», %.2fs tras el clic"):format(
-            #data.recipes, sf(prof.name), sf(try.target), sf(curv or "sin dato"), sf(maxv or "-"), sf(lsrc or "ninguna"), sf(reason), GetTime() - try.t))
         return true
     end
     return false
@@ -1848,10 +1693,6 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
         try.stale[lastLink.sig] = "enlace anterior"
     end
     apiTry = try
-    ns.dlog(("clic en enlace: jugador=%s GUID=%s skillLine=%s profesión=%s"):format(tostring(target), tostring(guid), tostring(skillLine), tostring(hint)))
-    local nstale = 0
-    for sig, why in pairs(try.stale) do nstale = nstale + 1; LG(("firma de lista que NO vale: %s = %s"):format(sf(sig), sf(why))) end
-    LG(("VÍA 1 (API del juego): se pide el enlace al juego con la ventana nativa oculta; espera máx. %ds; %d firmas excluidas"):format(API_TIMEOUT, nstale))
     note(L.API_ASK:format(shortName(target)))
     -- la ventana se abre YA, en estado de carga (un clic nuevo sustituye a la carga anterior)
     if ns.LoadStart then
@@ -1865,36 +1706,28 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
     -- se deja que el juego procese el enlace (así pide los datos al servidor) con la ventana oculta
     if orig then
         local okc, errc = pcall(ns.SecureCall, orig, self, link, text, "LeftButton")
-        LG(("manejador original OnHyperlinkClick llamado → ok=%s %s"):format(sf(okc), okc and "" or ("error=" .. sf(errc))))
     end
     C_Timer.After(API_TIMEOUT, function()
         if try.done then
-            LG("TIMEOUT " .. API_TIMEOUT .. "s de la API: el intento ya estaba terminado")
             return
         end
-        LG("TIMEOUT " .. API_TIMEOUT .. "s de la API: no se decidió antes; última lectura")
         if finishApi(try, "timeout") then return end
         try.done = true
         if apiTry == try then apiTry = nil end
         closeNative()
-        ns.dlog("sin datos del enlace de " .. tostring(target) .. ": no se muestra nada propio")
-        LG("VÍA 1 FALLÓ: el servidor/juego no devolvió una lista válida del enlace; se prueba la vía 2 (mensajes de addon)")
         if try.seq ~= reqSeq then
-            LGEND("FALLO", "la API no devolvió datos y había un clic más reciente")
             return
         end
         if ns.LoadStep then pcall(ns.LoadStep, L.LOAD_ADDON:format(plain(shortName(target), 40))) end
         -- sin aviso aquí: ns.Request prueba el respaldo por addon y, solo si tampoco responde, dice un único mensaje
-        -- (v0.11.1) si el otro no responde / no tiene Recetario, se deja abrir la ventana nativa de Blizzard
+        -- si el otro no responde / no tiene Recetario, se deja abrir la ventana nativa de Blizzard
         local expectSeq = reqSeq + 1   -- ns.Request numera la petición del respaldo con reqSeq+1
         local function nativeFallback()
             if db and db.noNativeFallback then return end   -- solo para pruebas: dejar visible el panel de error
             if expectSeq ~= reqSeq or not orig then return end   -- un clic nuevo o cancelar la anularon
-            LG("FALLBACK: sin datos ni addon en el otro jugador → se abre la ventana nativa de Blizzard")
             pcall(function() if ns.HideWindow then ns.HideWindow() end end)   -- cerrar la ventana de Recetario cancela la petición
             showNative()
             local okc, errc = pcall(ns.SecureCall, orig, self, link, text, "LeftButton")
-            LG(("FALLBACK: manejador original llamado → ok=%s %s"):format(sf(okc), okc and "" or ("error=" .. sf(errc))))
         end
         ns.Request(target, hint, nativeFallback, guid, skillLine)
     end)
@@ -1904,7 +1737,6 @@ end
 function ns.OnApiEvent(event)
     local try = apiTry
     if not try or try.done then return end
-    LG("Recetario atiende el evento " .. event .. " del intento en curso")
     if event == "TRADE_SKILL_LIST_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
         local got = finishApi(try, "evento " .. event)
         if event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then try.changed = true end
@@ -1913,121 +1745,14 @@ function ns.OnApiEvent(event)
         end
     end
 end
---------------------------------------------------------------------------
--- Diagnóstico (/rec diag)
---------------------------------------------------------------------------
-local DIAG_EVENTS = { "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE",
-    "TRADE_SKILL_DATA_SOURCE_CHANGING", "TRADE_SKILL_DATA_SOURCE_CHANGED", "TRADE_SKILL_DETAILS_UPDATE",
-    "TRADE_SKILL_NAME_UPDATE", "TRADE_SKILL_FILTER_UPDATE", "SKILL_LINES_CHANGED", "UPDATE_TRADESKILL_RECAST",
-    "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "UI_ERROR_MESSAGE", "LUA_WARNING" }
-local diagFrame
-
-local function diagState(tag, skillLine)
-    local T = C_TradeSkillUI
-    local parts = { tag }
-    local function try(name, fn)
-        if not (T and T[name]) then parts[#parts + 1] = name .. "=NO EXISTE"; return end
-        local ok, r = pcall(fn)
-        parts[#parts + 1] = name .. "=" .. (ok and tostring(r) or ("ERROR " .. tostring(r)))
-    end
-    try("IsTradeSkillLinked", function() return T.IsTradeSkillLinked() end)
-    try("IsTradeSkillReady", function() return T.IsTradeSkillReady() end)
-    try("GetTradeSkillDisplayName", function() return T.GetTradeSkillDisplayName(skillLine or 0) end)
-    try("GetChildProfessionInfo", function()
-        local b = T.GetChildProfessionInfo()
-        return b and (tostring(b.professionID) .. "/" .. tostring(b.professionName)) or "nil"
-    end)
-    try("GetBaseProfessionInfo", function()
-        local b = T.GetBaseProfessionInfo()
-        return b and (tostring(b.professionID) .. "/" .. tostring(b.professionName) .. " " .. tostring(b.skillLevel) .. "/" .. tostring(b.maxSkillLevel)) or "nil"
-    end)
-    try("GetAllRecipeIDs", function()
-        local ids = T.GetAllRecipeIDs() or {}
-        local learned = 0
-        for _, id in ipairs(ids) do
-            local i = T.GetRecipeInfo and T.GetRecipeInfo(id)
-            if i and i.learned then learned = learned + 1 end
-        end
-        return #ids .. " (aprendidas " .. learned .. ")"
-    end)
-    for _, n in ipairs({ "ProfessionsFrame", "TradeSkillFrame" }) do
-        local fr = _G[n]
-        parts[#parts + 1] = n .. "=" .. (fr and (fr:IsShown() and "visible" or "oculta") or "no existe")
-    end
-    dsay(table.concat(parts, " | "))
-end
-
-local function logLink(link, text, button)
-    dsay("ENLACE CRUDO (" .. tostring(button) .. "): " .. esc(link))
-    local i = 0
-    for part in (link .. ":"):gmatch("(.-):") do
-        i = i + 1
-        dsay(("  campo %d = %s"):format(i, esc(part)))
-    end
-    local bits = link:match(":([%w%+/=_%-]+)$")
-    if bits and #bits >= 8 then dsay("  último campo (¿recetas codificadas?): " .. #bits .. " caracteres") end
-    dsay("  texto = " .. esc(text))
-end
-
-function ns.DiagLink(link, text, button, skillLine)
-    if not diag.on or type(link) ~= "string" or not link:find("^trade:") then return end
-    logLink(link, text, button)
-    diagState("estado al hacer clic", skillLine)
-    C_Timer.After(1, function() diagState("estado +1s", skillLine) end)
-    C_Timer.After(4, function() diagState("estado +4s", skillLine) end)
-end
-
-local function diagToggle()
-    diag.on = not diag.on
-    if diag.on then
-        diagFrame = diagFrame or CreateFrame("Frame")
-        diag.registered = {}
-        for _, e in ipairs(DIAG_EVENTS) do
-            if pcall(diagFrame.RegisterEvent, diagFrame, e) then diag.registered[#diag.registered + 1] = e end
-        end
-        diagFrame:SetScript("OnEvent", function(_, e, ...)
-            local args = {}
-            for i = 1, select("#", ...) do args[#args + 1] = esc(select(i, ...)) end
-            dsay("EVENTO " .. e .. (#args > 0 and (" (" .. table.concat(args, ", ") .. ")") or ""))
-        end)
-        if not diag.oldHandler and seterrorhandler and geterrorhandler then
-            diag.oldHandler = geterrorhandler()
-            seterrorhandler(function(err)
-                if diag.on then dsay("|cffff4444ERROR LUA:|r " .. esc(err)) end
-                return diag.oldHandler(err)
-            end)
-        end
-        if hooksecurefunc and not diag.hooked then
-            diag.hooked = true
-            hooksecurefunc("SetItemRef", function(link) if diag.on and type(link) == "string" and link:find("^trade:") then dsay("SetItemRef llamado: " .. esc(link)) end end)
-        end
-        dsay("diagnóstico ACTIVADO (solo registra; Recetario se abre igual). Pulsa un enlace de profesión de otro jugador y haz /reload: el registro queda en RecetarioDB.diag (WTF/Account/*/SavedVariables/Recetario.lua). Eventos vigilados: " .. table.concat(diag.registered, ", "))
-        diagState("estado inicial")
-        local fns = {}
-        for _, n in ipairs({ "OpenTradeSkill", "ViewLinkedProfession", "GetTradeSkillDisplayName", "IsTradeSkillLinked",
-            "GetAllRecipeIDs", "GetRecipeInfo", "GetRecipeSchematic", "CloseTradeSkill", "GetLinkedTradeSkill", "OpenTradeSkillLink" }) do
-            fns[#fns + 1] = n .. (C_TradeSkillUI and C_TradeSkillUI[n] and "=sí" or "=no")
-        end
-        dsay("API C_TradeSkillUI: " .. table.concat(fns, " "))
-    else
-        if diagFrame then diagFrame:UnregisterAllEvents() end
-        dsay("diagnóstico DESACTIVADO")
-    end
-end
-
 -- true si el clic queda atendido por Recetario (no se llama al original)
 local function handleTradeLink(link, text, button, orig, self)
     if type(link) ~= "string" or not link:find("^trade:") then return false end
-    if ns.Log then ns.Log.Begin(link, text, button) end
     local target, hint, guid, skillLine, spellID = parseTradeLink(link, text)
-    if ns.Log then ns.Log.Player(guid, target, hint, skillLine, spellID) end
-    if diag.on then ns.DiagLink(link, text, button, skillLine) end -- solo registra; sigue el flujo normal
     if button ~= "LeftButton" or (IsModifiedClick and IsModifiedClick()) then
-        LGEND("IGNORADO", "clic con botón " .. sf(button) .. " o con tecla modificadora: se deja al juego")
         return false
     end
     if not target then
-        LGEND("FALLO", "el cliente no conoce el GUID del enlace (GetPlayerInfoByGUID sin nombre): se deja pasar al juego")
         return false
     end
     if shortName(target) == UnitName("player") then
@@ -2035,10 +1760,8 @@ local function handleTradeLink(link, text, button, orig, self)
         if pickProfession(me, hint, skillLine, true) then
             if ns.LoadActive and ns.LoadActive() then cancelAll() end   -- el clic nuevo sustituye a la carga en curso
             ns.ShowOwn(hint, skillLine)
-            LGEND("ÉXITO", "enlace propio: mostrado desde las recetas guardadas")
             return true
         end
-        LGEND("IGNORADO", "enlace propio sin datos guardados de esa profesión: comportamiento normal del juego")
         return false -- sin datos propios de esa profesión: comportamiento normal del juego
     end
     startApi(link, text, target, hint, guid, skillLine, orig, self)
@@ -2058,8 +1781,6 @@ local function wrapChatFrame(cf)
         end
         local ok, handled = pcall(handleTradeLink, link, text, button, orig, self)
         if not ok then
-            LG("ERROR LUA en el manejador del clic: " .. sf(handled))
-            LGEND("FALLO", "error Lua en Recetario: " .. sf(handled))
             geterrorhandler()(handled)
         end
         if ok and handled then return end
@@ -2083,7 +1804,6 @@ f:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
 f:RegisterEvent("SKILL_LINES_CHANGED")
 pcall(f.RegisterEvent, f, "TRADE_SKILL_DATA_SOURCE_CHANGED")
 f:RegisterEvent("CHAT_MSG_ADDON")
-pcall(f.RegisterEvent, f, "CHAT_MSG_SYSTEM")
 pcall(f.RegisterEvent, f, "CHAT_MSG_CHANNEL_NOTICE")
 for _, e in ipairs(CHAT_EVENTS) do pcall(f.RegisterEvent, f, e) end
 f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
@@ -2109,17 +1829,9 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
                 end
             end
             for k in pairs(db.cache) do if not tostring(k):find("|", 1, true) then db.cache[k] = nil end end
-            -- límites de tamaño de lo guardado (SavedVariables): caché, diag y registro
+            -- límites de tamaño de lo guardado (SavedVariables)
             ns.TrimCache()
-            if type(db.diag) == "table" then
-                while #db.diag > DIAG_MAX_LINES do table.remove(db.diag, 1) end
-            end
-            if type(db.searchlog) == "table" then
-                while #db.searchlog > SEARCH_LOG_MAX do table.remove(db.searchlog, 1) end
-            end
-            if type(db.log) == "table" then
-                while #db.log > 50 do table.remove(db.log, 1) end
-            end
+            db.diag, db.searchlog, db.log, db.logOn, db.logSeq = nil, nil, nil, nil, nil   -- restos de versiones de prueba
         end
     elseif event == "PLAYER_LOGIN" then
         local reg = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or RegisterAddonMessagePrefix
@@ -2143,16 +1855,6 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         if ns.MinimapInit then xpcall(ns.MinimapInit, geterrorhandler()) end
     elseif event == "CHAT_MSG_CHANNEL_NOTICE" then
         C_Timer.After(0.5, ns.HideChannel)
-    elseif event == "CHAT_MSG_SYSTEM" then
-        -- errores de susurro («no está conectado», «no se encuentra»…) justo después de un mensaje de addon
-        local okm, hit = pcall(function()
-            local t = tostring(a1):lower()
-            return (t:find("no está conectado", 1, true) or t:find("no se encuentra", 1, true) or t:find("no player named", 1, true)
-                or t:find("currently playing", 1, true) or t:find("not online", 1, true)) and true or false
-        end)
-        if okm and hit and ns.LastWhisper and GetTime() - ns.LastWhisper().t < 10 then
-            LG(("ERROR DE SISTEMA tras el susurro de addon a %s: %s"):format(sf(ns.LastWhisper().target), sf(a1)))
-        end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" or event == "SKILL_LINES_CHANGED"
         or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
         if apiTry and not apiTry.done then
@@ -2166,14 +1868,6 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         if issecretvalue and (issecretvalue(a1) or issecretvalue(a2) or issecretvalue(a3) or issecretvalue(a4)) then return end
         if a1 ~= ns.PREFIX or type(a2) ~= "string" or type(a3) ~= "string" or type(a4) ~= "string"
             or #a2 > 255 or a4 == "" then return end
-        -- (v0.10.2) se registra todo lo recibido con el prefijo (también por el canal, salvo trozos D y mi propio eco)
-        if (a3 ~= "CHANNEL" and a3 ~= "GUILD" and a3 ~= "PARTY" and a3 ~= "RAID" and a3 ~= "INSTANCE_CHAT") then
-            LG(("ADDON RECIBIDO prefijo=%s canal=%s remitente=%s largo=%d inicio=%s"):format(
-                sf(a1), sf(a3), sf(a4), #a2, sf(a2:sub(1, 60))))
-        elseif not a2:find("^N%^[^%^]*%^[^%^]*%^[^%^]*%^D") then
-            LG(("ADDON RECIBIDO prefijo=%s canal=%s remitente=%s largo=%d inicio=%s"):format(
-                sf(a1), sf(a3), sf(a4), #a2, sf(a2:sub(1, 60))))
-        end
         if a1 == ns.PREFIX and a3 == "WHISPER" and a2 then
             xpcall(function() onMessage(a2, a4, "WHISPER") end, geterrorhandler())
         elseif a1 == ns.PREFIX and (a3 == "CHANNEL" or a3 == "GUILD" or a3 == "PARTY" or a3 == "RAID" or a3 == "INSTANCE_CHAT") and a2 then
@@ -2190,18 +1884,10 @@ SlashCmdList.RECETARIO = function(msg)
     cmd = cmd and cmd:lower()
     if not cmd then
         ns.ShowOwn()
-    elseif cmd == "diag" then
-        if rest:lower() == "borrar" or rest:lower() == "clear" then
-            if db then db.diag = {} end
-            say("registro de diagnóstico borrado")
-        else
-            diagToggle()
-        end
     elseif cmd == "chat" then
         if RecetarioDB then RecetarioDB.chat = not RecetarioDB.chat end
         say(RecetarioDB and RecetarioDB.chat and "Recetario: mensajes detallados en el chat ACTIVADOS (/rec chat para quitarlos)"
-            or "Recetario: mensajes detallados en el chat desactivados (el progreso se ve en la ventana de carga)")    elseif cmd == "log" or cmd == "registro" then
-        if ns.Log then ns.Log.Command(rest) end
+            or "Recetario: mensajes detallados en el chat desactivados (el progreso se ve en la ventana de carga)")
     elseif cmd == "canal" or cmd == "channel" then
         ns.JoinChannel()
         C_Timer.After(3, function()
@@ -2228,7 +1914,7 @@ SlashCmdList.RECETARIO = function(msg)
     end
 end
 
--- (v0.12.3) Pestañas de la ventana propia: TODAS las profesiones del personaje (primarias y secundarias con
+-- Pestañas de la ventana propia: TODAS las profesiones del personaje (primarias y secundarias con
 -- recetas). Las que el juego dice que tienes pero aún no se han abierto salen con scanned=false.
 -- Devuelve lista { id, name, scanned, count, cur, max, prof } (primero las del juego en su orden, luego las guardadas sobrantes).
 function ns.OwnTabs()
@@ -2322,7 +2008,7 @@ function ns.ShowOwn(hint, skillLine)
     ns.ShowData(data.owner, data)
 end
 --------------------------------------------------------------------------
--- (v0.8.0) Tooltip del jugador: línea pequeña con su reino de origen (todo protegido con pcall)
+-- Tooltip del jugador: línea pequeña con su reino de origen (todo protegido con pcall)
 --------------------------------------------------------------------------
 local function addRealmToTooltip(tooltip, data)
     if tooltip ~= GameTooltip then return end

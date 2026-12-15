@@ -1,0 +1,30 @@
+# Changelog
+
+## 1.0.0
+First public release.
+- Clicking a profession link in chat opens Recetario's own window with that player's recipes (no need to open the native profession window).
+- Your own recipes are saved automatically for every profession, with a tab per profession.
+- Crafter search: find players who can craft something, with profession filter and "view recipes".
+- Minimap button (left click: crafter search, right click: your recipes, drag to move, `/rec minimapa` to hide).
+- Cache of other players' recipes, shown with a notice and date when the owner is offline.
+- Players from other home realms: reached through hidden addon messages (the other player needs Recetario).
+- Safety limits on incoming messages, searches, replies and saved data.
+- Removed all debug/diagnostic code (`/rec log`, `/rec diag`, detailed logs).
+
+## 0.12.x
+- 0.12.3: tabs for all your professions, safer saving, search limits raised to 6.
+- 0.12.2: new minimap/addon-menu icon (hammer and anvil).
+- 0.12.1: minimap button.
+- 0.12.0: graphical crafter-search panel.
+
+## 0.11.x
+- Live crafter search (hidden channel, guild and group), limits and tests; fallback to the native window.
+
+## 0.10.x
+- Loading indicator, window never reopens after closing it, hidden channel and guild/group routes.
+
+## 0.5 – 0.9
+- Own window with item tooltips and recipe details, API-based reading of linked professions, realm detection, cache.
+
+## 0.1 – 0.4
+- First versions: saving recipes, addon-message protocol and the dark minimalist window.

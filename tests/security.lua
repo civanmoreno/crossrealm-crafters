@@ -2,7 +2,7 @@
 -- Uso: lua5.1 tests/security.lua <carpeta Recetario>     (sale con código 1 si algo falla)
 -- Todo lo que llega por la red (susurro o canal RecetarioNet) se trata como no confiable.
 local ROOT = arg and arg[1] or "Recetario"
-local FILES = { "Core.lua", "Log.lua", "UI.lua", "Minimap.lua" }
+local FILES = { "Core.lua", "UI.lua", "Minimap.lua" }
 
 --------------------------------------------------------------------------
 -- API simulada
@@ -644,32 +644,7 @@ group("6a caché acotada (30 entradas, se pierden las más antiguas)", function(
     noErrors("caché")
 end)
 
-group("6b diag y registro acotados en líneas y en longitud", function()
-    boot("Bob", "Player-2-BOB")
-    for i = 1, 900 do ns.dlog(("x"):rep(5000)) end
-    check(#RecetarioDB.diag <= 500, "diag ≤ 500 líneas (" .. #RecetarioDB.diag .. ")")
-    local longest = 0
-    for _, l in ipairs(RecetarioDB.diag) do longest = math.max(longest, #l) end
-    check(longest <= 430, "cada línea del diag ≤ 430 bytes (" .. longest .. ")")
-    NAMES["Player-1-ALI"] = "Alice"
-    local click = ChatFrame1.scripts.OnHyperlinkClick
-    for i = 1, 90 do
-        click(ChatFrame1, "trade:Player-1-ALI:13920:171", "[" .. ("t"):rep(2000) .. "]", "LeftButton")
-        for j = 1, 600 do ns.Log.Add(("y"):rep(3000)) end
-        advance(40)
-    end
-    check(#RecetarioDB.log <= 50, "registro ≤ 50 aperturas (" .. #RecetarioDB.log .. ")")
-    local maxLines, maxLen = 0, 0
-    for _, s in ipairs(RecetarioDB.log) do
-        maxLines = math.max(maxLines, #s.lines)
-        for _, l in ipairs(s.lines) do maxLen = math.max(maxLen, #l) end
-        check(#s.enlace <= 450 and #s.texto <= 450, "enlace y texto del registro acotados")
-    end
-    check(maxLines <= 401, "≤ 400 líneas por apertura (" .. maxLines .. ")")
-    check(maxLen <= 460, "cada línea del registro ≤ ~450 bytes (" .. maxLen .. ")")
-end)
-
-group("6c SavedVariables inflados se recortan al cargar", function()
+group("6b SavedVariables inflados se recortan al cargar", function()
     local db = { chars = {}, cache = {}, diag = {}, log = {} }
     for i = 1, 200 do
         db.cache["J" .. i .. "|x"] = { name = "x", recipes = { { id = 1, name = "r", cat = 1, diff = 0, icon = 0, reag = {} } }, time = i, o = i }
@@ -681,7 +656,7 @@ group("6c SavedVariables inflados se recortan al cargar", function()
     check(count(RecetarioDB.cache) <= 30, "caché recortada a 30 (" .. count(RecetarioDB.cache) .. ")")
     check(RecetarioDB.cache["J200|x"] ~= nil and RecetarioDB.cache["J1|x"] == nil, "se quedan las más recientes")
     check(RecetarioDB.cache["Malo1|x"] == nil and RecetarioDB.cache["Malo2|x"] == nil, "entradas sin forma de receta eliminadas")
-    check(#RecetarioDB.diag <= 500 and #RecetarioDB.log <= 50, "diag y log recortados")
+    check(RecetarioDB.diag == nil and RecetarioDB.log == nil, "restos de registros antiguos eliminados")
     noErrors("carga")
 end)
 
@@ -920,11 +895,6 @@ end)
 -- 9h (v0.10.5): cerrada la ventana con X o Escape, NADA la reabre salvo un clic nuevo o /rec
 local function escapeKey() for _, n in ipairs(UISpecialFrames) do local f = _G[n]; if f and f:IsShown() then f:Hide() end end end
 local function closeX(how) if how == "escape" then escapeKey() else RecetarioFrame:Hide() end end
-local function ignoredLogs()
-    local n = 0
-    for _, l in ipairs(RecetarioDB.diag or {}) do if tostring(l):find("APERTURA IGNORADA", 1, true) then n = n + 1 end end
-    return n
-end
 -- todo lo que puede llegar tarde: respuestas por susurro/canal/hermandad/grupo (duplicadas), eventos de la profesión
 -- propia, datos de objeto, guardado diferido y cachés que responden en nombre de otro
 local function lateStuff(sidBase)
@@ -983,12 +953,10 @@ for _, how in ipairs({ "X", "escape" }) do
         ns.UserOpen()                                    -- /rec ver Alice: muestra la caché y pide datos nuevos
         ns.Request("Alice-Realm", "Alquimia", nil, "Player-1-ALI", 171)
         check(RecetarioFrame:IsShown(), "se muestra la caché antigua")
-        local n0 = ignoredLogs()
         closeX(how)
         check(not RecetarioFrame:IsShown(), "cerrada con datos")
         lateStuff("92")
         check(not RecetarioFrame:IsShown(), "la respuesta nueva no la reabre")
-        check(ignoredLogs() == n0, "ninguna llamada llegó a intentar abrir (la petición estaba cancelada)")
         noErrors("9h después")
     end)
 
@@ -1032,10 +1000,8 @@ group("9h la ventana abierta sí se actualiza; un clic nuevo y /rec sí la abren
     for _, h in ipairs(HANDLERS) do h(nil, "GET_ITEM_INFO_RECEIVED", 900, true) end   -- refresco con la ventana visible
     check(RecetarioFrame:IsShown(), "el refresco de objetos mantiene la ventana")
     closeX("X")
-    local n0 = ignoredLogs()
     ns.ShowData("Alice", { owner = "Alice", name = "Alquimia", cats = { "C" }, recipes = { { id = 1, cat = 1, diff = 1, icon = 1, name = "R", reag = {} } } })
     check(not RecetarioFrame:IsShown(), "ShowData con la ventana cerrada y sin permiso no la abre")
-    check(ignoredLogs() == n0 + 1, "queda registrado «APERTURA IGNORADA» (" .. ignoredLogs() .. ")")
     clickLink(LINK_ALICE)
     check(RecetarioFrame:IsShown() and ns.LoadState().status == "loading", "un clic nuevo en un enlace la abre")
     closeX("escape")
@@ -1102,7 +1068,6 @@ group("10a buscar envía UN mensaje corto por el canal oculto (y hermandad/grupo
     check(ns.SearchState().status == "searching", "estado «buscando»")
     check(anyText("Buscando… 0 respuestas"), "texto «Buscando… 0 respuestas»")
     check(#CHAT == 0, "nada en el chat sin /rec chat (" .. #CHAT .. ")")
-    check(type(RecetarioDB.searchlog) == "table" and #RecetarioDB.searchlog > 0, "queda registrado en el log de búsquedas")
     noErrors("buscar")
 end)
 

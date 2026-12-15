@@ -1,0 +1,10 @@
+package-as: Recetario
+
+ignore:
+  - tests
+  - maqueta
+  - NOTAS.md
+  - .gitignore
+  - "*.png"
+  - "*.sh"
+  - "*.py"
