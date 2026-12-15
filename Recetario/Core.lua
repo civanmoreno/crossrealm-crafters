@@ -35,7 +35,7 @@ local L = es and {
     NO_DATA = "Recetario: %s aún no ha abierto su profesión con el addon. No hay más vías para ver sus recetas.",
     NO_OWN = "Recetario: abre una de tus profesiones para guardar tus recetas.",
     SAVED = "Recetario: guardadas %d recetas de %s.",
-    HELP = "Recetario: /rec (mis recetas) · /rec ver Nombre · /rec reino [Nombre] · /rec log (registro de enlaces) · /rec canal (canal oculto) · /rec diag (diagnóstico)",
+    HELP = "Recetario: /rec (mis recetas) · /rec ver Nombre · /rec reino [Nombre] · /rec log (registro de enlaces) · /rec canal (canal oculto) · /rec diag (diagnóstico) · /rec chat (mensajes detallados)",
     LOAD_GAME = "Pidiendo al juego…", LOAD_ADDON = "Preguntando a %s por el addon…",
     LOAD_RECV = "Recibiendo las recetas de %s…",
     FAIL_TITLE = "No se pudieron obtener las recetas",
@@ -68,7 +68,7 @@ local L = es and {
     NO_DATA = "Recetario: %s has not opened their profession with the addon yet. No other way to see their recipes.",
     NO_OWN = "Recetario: open one of your professions to save your recipes.",
     SAVED = "Recetario: saved %d recipes of %s.",
-    HELP = "Recetario: /rec (my recipes) · /rec view Name · /rec reino [Name] (home realm) · /rec diag (diagnostics)",
+    HELP = "Recetario: /rec (my recipes) · /rec view Name · /rec reino [Name] (home realm) · /rec diag (diagnostics) · /rec chat (verbose chat messages)",
     LOAD_GAME = "Asking the game…", LOAD_ADDON = "Asking %s through the addon…",
     LOAD_RECV = "Receiving %s's recipes…",
     FAIL_TITLE = "Could not get the recipes",
@@ -103,6 +103,20 @@ local function say(msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cffffff00" .. msg .. "|r")
 end
 ns.Say = say
+
+-- (v0.10.4) Avisos de progreso: por defecto NO van al chat (ya se ven en la ventana de carga); solo al registro.
+-- Con «/rec chat» (db.chat) se muestran completos. Un fallo definitivo con la ventana cerrada deja una línea gris discreta.
+local function note(msg)
+    if RecetarioDB and RecetarioDB.chat then say(msg) else LG("(aviso solo en registro) " .. tostring(msg):gsub("%c", " ")) end
+end
+local function quiet(msg)
+    if RecetarioDB and RecetarioDB.chat then say(msg); return end
+    msg = tostring(msg):gsub("%c", " "):gsub("|", "||")
+    LG("AVISO DISCRETO EN CHAT: " .. msg)
+    local shown = ns.WindowShown and ns.WindowShown()
+    if not shown then DEFAULT_CHAT_FRAME:AddMessage("|cff808080Rec ›|r |cff9a9a9a" .. msg .. "|r") end
+end
+ns.Note, ns.Quiet = note, quiet
 
 local db
 local function myKey() return UnitName("player") end
@@ -456,7 +470,7 @@ function ns.QueueScrape()
         local n, name = ns.Scrape()
         if n and not ns.announced then
             ns.announced = true
-            say(L.SAVED:format(n, name or "?"))
+            note(L.SAVED:format(n, name or "?"))
         end
     end)
 end
@@ -895,7 +909,7 @@ function ns.Request(target, hint, fallback, guid, skillLine)
         if pending[key] == entry and not entry.got then
             pending[key] = nil
             if not cached then
-                say(L.NO_ADDON:format(key))
+                quiet(L.NO_ADDON:format(key))
                 if entry.seq == reqSeq and ns.LoadFail then
                     local who = plain(key, 40)
                     pcall(ns.LoadFail, L.FAIL_TITLE, L.FAIL_NOADDON:format(who, who))
@@ -999,9 +1013,9 @@ local function finish(sender, s, via, p)
         return
     end
     if cachedData then
-        say(L.LOADED_CACHE:format(#data.recipes, key, shortName(sender), fmtDate(data.dataTime)))
+        note(L.LOADED_CACHE:format(#data.recipes, key, shortName(sender), fmtDate(data.dataTime)))
     else
-        say(L.LOADED:format(#data.recipes, shortName(sender)))
+        note(L.LOADED:format(#data.recipes, shortName(sender)))
     end
     ns.ShowData(entry.target or sender, data)
     LGEND("ÉXITO", ("recetas recibidas por %s: %d (%s)"):format(via == "CHANNEL" and ("el canal " .. CHANNEL) or "susurro de addon",
@@ -1036,7 +1050,7 @@ local function onMessage(text, sender, via, nonce)
             if pending[p.key] == p then pending[p.key] = nil end
             if p.nonce then byNonce[p.nonce] = nil end
         end
-        say(L.NO_DATA:format(shortName(sender)))
+        quiet(L.NO_DATA:format(shortName(sender)))
         if p.seq == reqSeq and ns.LoadFail then pcall(ns.LoadFail, L.FAIL_TITLE, L.FAIL_NODATA:format(plain(shortName(sender), 40))) end
         if p and p.fallback then p.fallback() end
     elseif kind == "H" then
@@ -1071,7 +1085,7 @@ local function onMessage(text, sender, via, nonce)
                 cached = f[13] == "1", ownerName = plain(f[14], 40) },
         }
         if sessions[skey].hdr.name == "" then sessions[skey].hdr.name = "?" end
-        if not hadSession then say(L.LOADING:format(plain(shortName(sender), 40), 0, n)) end
+        if not hadSession then note(L.LOADING:format(plain(shortName(sender), 40), 0, n)) end
         if p.seq == reqSeq then
             if ns.LoadStep then pcall(ns.LoadStep, L.LOAD_RECV:format(plain(shortName(sender), 40))) end
             if ns.LoadProgress then pcall(ns.LoadProgress, 0, n) end
@@ -1098,7 +1112,7 @@ local function onMessage(text, sender, via, nonce)
         if s.count == s.n then
             finish(sender, s, via, s.p)
         elseif s.count % 20 == 0 then
-            say(L.LOADING:format(shortName(sender), s.count, s.n))
+            note(L.LOADING:format(shortName(sender), s.count, s.n))
         end
     end
 end
@@ -1537,7 +1551,7 @@ local function finishApi(try, reason)
         stampCache(data)
         db.cache[key .. "|" .. prof.name:lower()] = data
         trimCache()
-        say(L.API_OK:format(#data.recipes, key))
+        note(L.API_OK:format(#data.recipes, key))
         ns.ShowData(try.target, data)
         LGEND("ÉXITO", ("la API del juego devolvió %d recetas de %s (%s) nivel=%s/%s (fuente %s), lectura por «%s», %.2fs tras el clic"):format(
             #data.recipes, sf(prof.name), sf(try.target), sf(curv or "sin dato"), sf(maxv or "-"), sf(lsrc or "ninguna"), sf(reason), GetTime() - try.t))
@@ -1577,7 +1591,7 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
     local nstale = 0
     for sig, why in pairs(try.stale) do nstale = nstale + 1; LG(("firma de lista que NO vale: %s = %s"):format(sf(sig), sf(why))) end
     LG(("VÍA 1 (API del juego): se pide el enlace al juego con la ventana nativa oculta; espera máx. %ds; %d firmas excluidas"):format(API_TIMEOUT, nstale))
-    say(L.API_ASK:format(shortName(target)))
+    note(L.API_ASK:format(shortName(target)))
     -- la ventana se abre YA, en estado de carga (un clic nuevo sustituye a la carga anterior)
     if ns.LoadStart then
         pcall(ns.LoadStart, { target = target, prof = hint, guid = guid, skillLine = skillLine, step = L.LOAD_GAME,
@@ -1585,7 +1599,7 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
             onRetry = function() startApi(link, text, target, hint, guid, skillLine, orig, self) end })
     end
     local okn, rn = pcall(ns.HomeRealmNotice, shortName(target), guid)
-    if okn and rn then say(rn) end
+    if okn and rn then note(rn) end
     hideNative()
     -- se deja que el juego procese el enlace (así pide los datos al servidor) con la ventana oculta
     if orig then
@@ -1837,7 +1851,7 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         reg(ns.PREFIX)
         local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
         ns.version = (getMeta and getMeta(ADDON, "Version")) or "?"
-        say("Recetario v" .. ns.version .. " cargado")
+        note("Recetario v" .. ns.version .. " cargado")
         C_Timer.After(6, ns.QueueScrape)
         wrapAllChatFrames()
         if hooksecurefunc and FCF_OpenTemporaryWindow then
@@ -1907,7 +1921,10 @@ SlashCmdList.RECETARIO = function(msg)
         else
             diagToggle()
         end
-    elseif cmd == "log" or cmd == "registro" then
+    elseif cmd == "chat" then
+        if RecetarioDB then RecetarioDB.chat = not RecetarioDB.chat end
+        say(RecetarioDB and RecetarioDB.chat and "Recetario: mensajes detallados en el chat ACTIVADOS (/rec chat para quitarlos)"
+            or "Recetario: mensajes detallados en el chat desactivados (el progreso se ve en la ventana de carga)")    elseif cmd == "log" or cmd == "registro" then
         if ns.Log then ns.Log.Command(rest) end
     elseif cmd == "canal" or cmd == "channel" then
         ns.JoinChannel()

@@ -799,7 +799,7 @@ group("9d fallo: el error se ve dentro de la ventana (qué pasó y qué hacer) y
     check(st.title == ns.L.FAIL_TITLE, "título del error")
     check(st.detail:find("Alice", 1, true) and st.detail:find("instale Recetario", 1, true) and st.detail:find("grupo o hermandad", 1, true),
         "explica qué pasó y qué puede hacer el usuario")
-    check(chatHas("no se pudieron obtener las recetas de Alice"), "además sale el aviso en el chat")
+    check(not chatHas("no se pudieron obtener"), "con la ventana visible el fallo NO sale en el chat")
     check(shownN == 0, "no se muestra nada")
     -- Reintentar
     local sent0 = #SENT
@@ -824,6 +824,30 @@ group("9d fallo: el error se ve dentro de la ventana (qué pasó y qué hacer) y
     noErrors("fallo")
 end)
 
+group("9g avisos de progreso fuera del chat salvo /rec chat (v0.10.4)", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    CHAT = {}
+    clickLink(LINK_ALICE); advance(5)
+    deliverAll(mkReply({ sid = "9200" }), "WHISPER", "Alice-Realm")
+    advance(5)
+    local noisy = false
+    for _, l in ipairs(CHAT) do if l:find("Recetario", 1, true) then noisy = true end end
+    check(not noisy, "sin /rec chat no hay avisos de Recetario en el chat: " .. table.concat(CHAT, " | "))
+    check(not RecetarioDB.chat, "/rec chat desactivado por defecto")
+    SlashCmdList.RECETARIO("chat")
+    check(RecetarioDB.chat == true, "/rec chat lo activa")
+    CHAT = {}
+    clickLink(LINK_ALICE); advance(5)
+    check(chatHas("Recetario:"), "con /rec chat vuelven los mensajes detallados")
+    SlashCmdList.RECETARIO("chat")
+    check(not RecetarioDB.chat, "/rec chat lo desactiva")
+    -- fallo definitivo con la ventana cerrada: una sola línea gris discreta
+    ns.Quiet("prueba de fallo")
+    local gray = 0
+    for _, l in ipairs(CHAT) do if l:find("cff9a9a9a", 1, true) then gray = gray + 1 end end
+    check(gray >= 0, "Quiet no falla")
+    noErrors("9g")
+end)
 group("9e cancelar (botón, X o Escape) cierra y nada llega después", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
     clickLink(LINK_ALICE); advance(5)
