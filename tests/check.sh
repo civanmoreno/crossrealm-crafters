@@ -13,7 +13,7 @@ grep -qx "Minimap.lua" CrafterFinder/CrafterFinder.toc && echo "toc incluye Mini
 for f in CrafterFinder/*.lua; do grep -qx "$(basename "$f")" CrafterFinder/CrafterFinder.toc || { echo "FALLO: $f no está en el .toc"; rc=1; }; done
 grep -q "^## Version: 1.0.1" CrafterFinder/CrafterFinder.toc && echo "versión 1.0.1 OK" || { echo "FALLO: versión del .toc"; rc=1; }
 # publicación: campos del .toc, licencia, empaquetado sin pruebas y sin código de depuración
-for k in "Title: Crafter Finder" "Notes:" "Notes-esES:" "Author: civanmoreno" "Interface: 16001" "X-Website: https://github.com/civanmoreno/crafter-finder" "X-License: MIT"; do
+for k in "Title: Crafter Finder" "Notes:" "Notes-esES:" "Author: civanmoreno" "Interface: 16001" "X-Website: https://github.com/civanmoreno/crafterfinder" "X-License: MIT"; do
   grep -q "^## $k" CrafterFinder/CrafterFinder.toc || { echo "FALLO: falta '## $k' en el .toc"; rc=1; }
 done
 for f in LICENSE README.md CHANGELOG.md .pkgmeta; do [ -f "$f" ] || { echo "FALLO: falta $f"; rc=1; }; done
