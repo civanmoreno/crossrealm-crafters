@@ -452,6 +452,22 @@ function ns.Scrape()
     me.name, me.class, me.level = UnitName("player"), class, UnitLevel("player")
     me.guid = UnitGUID("player")
     me.profs[0] = nil
+    -- (v0.12.3) cada profesión se guarda por separado: una lista idéntica a la de OTRA profesión ya guardada
+    -- es la lista vieja que el juego aún tenía cargada (se descarta); la misma profesión con otro id
+    -- (hija por expansión) sustituye a su entrada anterior en vez de duplicarse.
+    for oid, op in pairs(me.profs) do
+        if oid ~= base.professionID and type(op) == "table" then
+            if op.sig and op.sig == prof.sig and (op.name or ""):lower() ~= (prof.name or ""):lower() then
+                ns.dlog(("guardado propio descartado: lista idéntica a la ya guardada de %s (%s)"):format(tostring(op.name), tostring(prof.name)))
+                return
+            end
+        end
+    end
+    for oid, op in pairs(me.profs) do
+        if oid ~= base.professionID and type(op) == "table" and (op.name or ""):lower() == (prof.name or ""):lower() then
+            me.profs[oid] = nil
+        end
+    end
     me.profs[base.professionID] = prof
     ns.dlog(("guardado propio: GUID=%s profesión=%s id=%s recetas=%d"):format(tostring(me.guid), base.professionName, tostring(base.professionID), #recipes))
     me.last = base.professionID
@@ -864,11 +880,11 @@ local SEARCH_MIN, SEARCH_MAXLEN = 2, 30   -- longitud mínima/máxima del texto 
 local SEARCH_WINDOW = 12                  -- s que se aceptan respuestas
 local SEARCH_COOLDOWN = 3                 -- s mínimos entre búsquedas propias
 local SEARCH_MAX_RESULTS = 40             -- resultados guardados/mostrados como máximo
-local SEARCH_PER_SENDER = 3               -- resultados por jugador (una por profesión)
+local SEARCH_PER_SENDER = 6              -- resultados por jugador (una por profesión)
 local SEARCH_IN_SENDER, SEARCH_IN_ALL = 6, 20   -- búsquedas de otros atendidas por minuto (por remitente / total)
 local SEARCH_MAX_TIMERS = 3               -- respuestas programadas a la vez
 local SEARCH_DELAY_MIN, SEARCH_DELAY_MAX = 0.5, 3
-local SEARCH_MAX_PROFS = 3                -- profesiones que responden por búsqueda
+local SEARCH_MAX_PROFS = 6               -- profesiones que responden por búsqueda
 local SEARCH_LOG_MAX = 100
 local searchIn = { sender = {}, all = {} }
 local searchSeen = {}                     -- [nonce] = búsqueda ya vista (llega por canal, hermandad y grupo a la vez)
@@ -2212,18 +2228,98 @@ SlashCmdList.RECETARIO = function(msg)
     end
 end
 
+-- (v0.12.3) Pestañas de la ventana propia: TODAS las profesiones del personaje (primarias y secundarias con
+-- recetas). Las que el juego dice que tienes pero aún no se han abierto salen con scanned=false.
+-- Devuelve lista { id, name, scanned, count, cur, max, prof } (primero las del juego en su orden, luego las guardadas sobrantes).
+function ns.OwnTabs()
+    local me = db and db.chars and db.chars[myKey()]
+    local out, seen = {}, {}
+    local function add(t)
+        local k = (t.name or ""):lower()
+        if k == "" or seen[k] then return end
+        seen[k] = true
+        out[#out + 1] = t
+    end
+    local function saved(id, name)
+        if not (me and type(me.profs) == "table") then return end
+        local p = id and me.profs[id]
+        if type(p) == "table" and (p.name or "") == (name or "") then return p end
+        for _, q in pairs(me.profs) do
+            if type(q) == "table" and (q.name or ""):lower() == (name or ""):lower() then return q end
+        end
+    end
+    if GetProfessions and GetProfessionInfo then
+        for i = 1, 6 do
+            local idx = select(i, GetProfessions())
+            -- posiciones 3 y 4 = arqueología y pesca (no tienen recetas)
+            if idx and i ~= 3 and i ~= 4 then
+                local ok, n, _, rank, maxr, _, _, line = pcall(GetProfessionInfo, idx)
+                if ok and type(n) == "string" and n ~= "" then
+                    local p = saved(tonumber(line), n)
+                    if p then
+                        add({ id = p.id, name = p.name, scanned = true, count = #(p.recipes or {}), cur = safeNum(rank), max = safeNum(maxr), prof = p })
+                    else
+                        add({ id = tonumber(line), name = clean(n), scanned = false, count = 0, cur = safeNum(rank), max = safeNum(maxr) })
+                    end
+                end
+            end
+        end
+    end
+    if me and type(me.profs) == "table" then
+        local rest = {}
+        for _, p in pairs(me.profs) do
+            if type(p) == "table" and type(p.name) == "string" and p.name ~= "" and type(p.recipes) == "table" and #p.recipes > 0 then rest[#rest + 1] = p end
+        end
+        table.sort(rest, function(a, b) return a.name < b.name end)
+        for _, p in ipairs(rest) do add({ id = p.id, name = p.name, scanned = true, count = #p.recipes, cur = p.cur, max = p.max, prof = p }) end
+    end
+    return out
+end
+
 function ns.ShowOwn(hint, skillLine)
     -- abrir lo propio (/rec o clic en el enlace propio) es una acción del usuario: sustituye a cualquier petición
     if ns.CancelRequest then ns.CancelRequest("se abre tu propia profesión") end
     if ns.UserOpen then ns.UserOpen() end
     local me = db.chars[myKey()]
-    local p = pickProfession(me, hint, skillLine, hint ~= nil or skillLine ~= nil)
-    if not p then say(L.NO_OWN); return end
+    local tabs = ns.OwnTabs()
+    local function lower(s) return tostring(s or ""):lower() end
+    local p, tab
+    if hint ~= nil or skillLine ~= nil then
+        p = pickProfession(me, hint, skillLine, true)
+        if not p then
+            for _, t in ipairs(tabs) do
+                if (skillLine and t.id == tonumber(skillLine)) or (hint and hint ~= "" and lower(t.name) == lower(hint)) then tab = t; break end
+            end
+        end
+    else
+        local lt = db.lastTab   -- última pestaña elegida
+        if type(lt) == "table" then
+            for _, t in ipairs(tabs) do
+                if lower(t.name) == lower(lt.name) or (lt.id and t.id == lt.id) then tab = t; break end
+            end
+        end
+        if tab and tab.prof then p, tab = pickProfession(me, nil, tab.id, true) or tab.prof, nil
+        elseif not tab then
+            p = pickProfession(me, nil, nil, false)
+            if not p then tab = tabs[1] end
+        end
+    end
+    local name, id
+    if p then name, id = p.name, p.id elseif tab then name, id = tab.name, tab.id end
+    if not name then say(L.NO_OWN); return end
+    db.lastTab = { id = id, name = name }
+    local _, class = UnitClass("player")
     local data = {
-        id = p.id, name = p.name, cur = p.cur, max = p.max, level = me.level, class = me.class,
-        cats = p.cats, recipes = p.recipes, owner = me.name, guid = me.guid,
+        id = id, name = name, level = (me and me.level) or UnitLevel("player"), class = (me and me.class) or class,
+        owner = (me and me.name) or UnitName("player"), guid = (me and me.guid) or UnitGUID("player"), own = true,
     }
-    ns.ShowData(me.name, data)
+    if p then
+        data.cur, data.max, data.cats, data.recipes = p.cur, p.max, p.cats, p.recipes
+    else
+        -- profesión que aún no se ha abierto: sin recetas guardadas (la ventana avisa de que hay que abrirla una vez)
+        data.cur, data.max, data.cats, data.recipes, data.unscanned = tab.cur, tab.max, {}, {}, true
+    end
+    ns.ShowData(data.owner, data)
 end
 --------------------------------------------------------------------------
 -- (v0.8.0) Tooltip del jugador: línea pequeña con su reino de origen (todo protegido con pcall)

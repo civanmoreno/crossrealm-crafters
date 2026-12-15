@@ -11,7 +11,7 @@ if [ -n "$bad" ]; then echo "FALLO globales asignados: $bad"; rc=1; else echo "g
 # (v0.12.1) botón del minimapa: el .toc carga Minimap.lua y todos los archivos .lua del addon están en el .toc
 grep -qx "Minimap.lua" Recetario/Recetario.toc && echo "toc incluye Minimap.lua OK" || { echo "FALLO: Minimap.lua no está en el .toc"; rc=1; }
 for f in Recetario/*.lua; do grep -qx "$(basename "$f")" Recetario/Recetario.toc || { echo "FALLO: $f no está en el .toc"; rc=1; }; done
-grep -q "^## Version: 0.12.2" Recetario/Recetario.toc && echo "versión 0.12.2 OK" || { echo "FALLO: versión del .toc"; rc=1; }
+grep -q "^## Version: 0.12.3" Recetario/Recetario.toc && echo "versión 0.12.3 OK" || { echo "FALLO: versión del .toc"; rc=1; }
 # (v0.12.2) icono de artesanía (martillo y yunque) en el botón, el menú de addons y el .toc
 grep -q 'ICON = "Interface\\\\Icons\\\\Trade_BlackSmithing"' Recetario/Minimap.lua && grep -q "^## IconTexture: Interface.Icons.Trade_BlackSmithing" Recetario/Recetario.toc && echo "icono Trade_BlackSmithing OK" || { echo "FALLO: icono del minimapa"; rc=1; }
 python3 -I tests/extract.py /tmp/t.lua "$PWD/Recetario" && "$B/lua5.1" /tmp/t.lua 2>&1 | tail -15

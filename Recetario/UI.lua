@@ -22,6 +22,7 @@ local T = es and {
     FRECIPES = "%d recetas", FHINT = "Clic en un resultado o en «Ver recetas» para abrir su profesión · rueda del ratón para ver más",
     FCLEAR = "Limpiar", FVIEW = "Ver recetas", FFOUNDF = "%d de %d artesanos (filtrados por profesión)",
     FNOFILTER = "Ningún artesano de esa profesión.\n\nElige «Todas» para ver el resto de resultados.",
+    UNSCANNED = "Esta profesión aún no se ha cargado.\n\nÁbrela una vez en el juego para cargar sus recetas.",
 } or {
     SEARCH = "Search recipe, category or reagent", ALL = "All", RECIPES = "%d of %d recipes", REAGENTS = "Reagents", WHISPER = "Whisper",
     LEVEL = "Level %d", EMPTY = "No results", INFO = "Information", NREAG = "%d reagents", ONEREAG = "1 reagent",
@@ -40,6 +41,7 @@ local T = es and {
     FRECIPES = "%d recipes", FHINT = "Click a result or \"View recipes\" to open their profession · mouse wheel for more",
     FCLEAR = "Clear", FVIEW = "View recipes", FFOUNDF = "%d of %d crafters (filtered by profession)",
     FNOFILTER = "No crafters with that profession.\n\nPick \"All\" to see the other results.",
+    UNSCANNED = "This profession has not been loaded yet.\n\nOpen it once in the game to load its recipes.",
 }
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
@@ -55,7 +57,7 @@ local DIFF = {
 }
 -- medidas
 local W, H = 880, 600
-local HEAD_H, FOOT_H = 90, 46
+local HEAD_H, FOOT_H = 122, 46   -- (v0.12.3) 32 px más de cabecera: fila de pestañas de profesión
 local LEFT_W = 364          -- ancho de la columna izquierda (hasta el divisor)
 local CARD_W = 474          -- ancho de la tarjeta/contenido del detalle
 local CW = CARD_W - 8       -- ancho del contenido con scroll (deja sitio al indicador)
@@ -367,6 +369,7 @@ local function rebuildList()
     end
     provider = CreateDataProvider(flat)
     view.scrollBox:SetDataProvider(provider)
+    view.empty:SetText(state.data.unscanned and T.UNSCANNED or T.EMPTY)
     view.empty:SetShown(#flat == 0)
     frame.count:SetText(T.RECIPES:format(shown, #state.data.recipes))
     if frame.search and frame.search.clear then frame.search.clear:SetShown((state.query or "") ~= "") end
@@ -628,6 +631,34 @@ end
 --------------------------------------------------------------------------
 -- Ventana
 --------------------------------------------------------------------------
+local MAX_TABS = 6
+local tabsInfo = {}
+-- pestañas de profesión: solo cuando se ven datos propios (data.own); la activa es la de data
+local function updateTabs(data)
+    if not frame or not frame.tabs then return end
+    tabsInfo = {}
+    local tabs = (data and data.own and ns.OwnTabs) and ns.OwnTabs() or {}
+    local plain = ns.Plain or function(s) return (tostring(s or ""):gsub("|", "")) end
+    for i = 1, MAX_TABS do
+        local tb, d = frame.tabs[i], tabs[i]
+        tb.def = d
+        tb:SetShown(d ~= nil)
+        if d then
+            local on = data and ((data.id ~= nil and data.id == d.id) or tostring(data.name or ""):lower() == tostring(d.name):lower()) or false
+            local name = plain(d.name, 24)
+            tb.label:SetText(name)
+            tb:SetWidth(math.max(80, math.min(150, 28 + #name * 7)))
+            local r, g, b = GOLD[1], GOLD[2], GOLD[3]
+            if not d.scanned and not on then r, g, b = MUTED[1], MUTED[2], MUTED[3] end
+            tb.bg:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], on and 0.22 or 0.04)
+            setBorder(tb.edge, GOLD[1], GOLD[2], GOLD[3], on and 0.70 or 0.14)
+            tb.label:SetTextColor(on and 1 or r, on and 1 or g, on and 1 or b)
+            tabsInfo[#tabsInfo + 1] = { name = name, active = on, scanned = d.scanned, id = d.id }
+        end
+    end
+end
+function ns.TabsState() return tabsInfo end
+
 local function createFrame()
     frame = CreateFrame("Frame", "RecetarioFrame", UIParent)
     frame:SetSize(W, H)
@@ -716,6 +747,26 @@ local function createFrame()
     frame.rankName:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 9)
     frame.rank = fs(frame, 12, TEXT, "RIGHT")
     frame.rank:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, 9)
+
+    ---------------- pestañas de profesión (solo con tus propios datos) ----------------
+    frame.tabs = {}
+    for i = 1, MAX_TABS do
+        local tb = CreateFrame("Button", nil, frame)
+        tb:SetSize(100, 26)
+        if i == 1 then tb:SetPoint("TOPLEFT", frame, "TOPLEFT", 18, -(HEAD_H - 34))
+        else tb:SetPoint("LEFT", frame.tabs[i - 1], "RIGHT", 4, 0) end
+        tb.bg = rect(tb, "BACKGROUND", 1, 1, 1, 0.04); tb.bg:SetAllPoints()
+        tb.edge = border(tb, 1, 1, 1, 0.12)
+        tb.hl = rect(tb, "HIGHLIGHT", 1, 1, 1, 0.08); tb.hl:SetAllPoints()
+        tb.label = fs(tb, 12, GOLD, "CENTER")
+        tb.label:SetPoint("CENTER")
+        tb:SetScript("OnClick", function(self)
+            local d = self.def
+            if d and ns.ShowOwn then ns.ShowOwn(d.name, d.id) end
+        end)
+        tb:Hide()
+        frame.tabs[i] = tb
+    end
 
     ---------------- fondos de columnas y divisores ----------------
     local left = rect(frame, "BACKGROUND", 0.045, 0.045, 0.056, 1)
@@ -1470,6 +1521,7 @@ function ns.LoadStart(info)
     ld = { status = "loading", target = plain(info.target, 64), prof = plain(info.prof, 60), step = info.step or "",
         t0 = GetTime(), onCancel = info.onCancel, onRetry = info.onRetry }
     state.data = nil
+    updateTabs(nil)
     if finder then finder:Hide() end
     local class
     if info.guid and GetPlayerInfoByGUID then
@@ -1580,6 +1632,7 @@ function ns.ShowData(sender, data)
     end
     frame.notice:SetText(data.notice or "")
     frame.whisper:SetEnabled(sender ~= UnitName("player"))
+    updateTabs(data)
     frame:Show()
     frame:Raise()
     rebuildList()

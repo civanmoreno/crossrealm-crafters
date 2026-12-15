@@ -1140,9 +1140,9 @@ group("10b respuestas: se listan, saneadas, sin duplicados, con topes y solo con
     check(r and r.cur == nil and r.max == nil, "nivel absurdo (cur > max) descartado")
     check(r and #r.ex <= 3, "máx. 3 ejemplos")
     for _, t in ipairs(TEXTS) do check(not hasInjection(t), "texto pintado sin inyección") end
-    -- tope por jugador (3) y tope total (40)
-    for i = 1, 6 do deliver(envelope(nonce, resultMsg("Prof" .. i), "2-BOB", "6-F"), "CHANNEL", "Fred-Realm") end
-    check(ns.SearchState().n == 2 + 3, "máx. 3 resultados por jugador (" .. ns.SearchState().n .. ")")
+    -- tope por jugador (6: dos primarias + secundarias, v0.12.3) y tope total (40)
+    for i = 1, 9 do deliver(envelope(nonce, resultMsg("Prof" .. i), "2-BOB", "6-F"), "CHANNEL", "Fred-Realm") end
+    check(ns.SearchState().n == 2 + 6, "máx. 6 resultados por jugador (" .. ns.SearchState().n .. ")")
     for i = 1, 80 do deliver(envelope(nonce, resultMsg(), "2-BOB", "7-G" .. i), "CHANNEL", "Gen" .. i .. "-Realm") end
     check(ns.SearchState().n == 40, "tope de 40 resultados (" .. ns.SearchState().n .. ")")
     check(visibleRows() == 8, "la lista muestra 8 filas y el resto con la rueda (" .. visibleRows() .. ")")
@@ -1522,6 +1522,85 @@ group("13a botón del minimapa: clics, arrastre, tooltip, ocultar con /rec minim
     check(RecetarioFinder:IsShown(), "el menú de addons abre el buscador")
     noErrors("minimapa")
     GetCursorPosition = nil
+end)
+
+group("14a personaje con DOS profesiones (+ cocina sin abrir): guardado separado, pestañas, última elegida, compartir ambas", function()
+    boot("Bob", "Player-2-BOB")
+    local cur
+    local PROFS = { [1] = { "Alquimia", 171 }, [2] = { "Herrería", 164 }, [5] = { "Cocina", 185 } }
+    GetProfessions = function() return 1, 2, nil, nil, 5, nil end
+    GetProfessionInfo = function(i) local p = PROFS[i]; return p[1], 1, 100 + i, 300, 0, 0, p[2] end
+    local T = C_TradeSkillUI
+    local KEYS = { "GetAllRecipeIDs", "GetRecipeInfo", "GetBaseProfessionInfo", "GetChildProfessionInfo", "GetCategoryInfo",
+        "GetProfessionInfoBySkillLineID", "GetRecipeSchematic", "GetChildProfessionInfos", "GetProfessionChildSkillLineID" }
+    local saveT = {}
+    for _, k in ipairs(KEYS) do saveT[k] = T[k] end
+    T.GetProfessionInfoBySkillLineID, T.GetRecipeSchematic, T.GetChildProfessionInfos, T.GetProfessionChildSkillLineID = nil, nil, nil, nil
+    T.GetAllRecipeIDs = function() return cur.ids end
+    T.GetRecipeInfo = function(id) return { learned = true, name = "Receta " .. id, categoryID = 1, relativeDifficulty = 1, icon = 5 } end
+    T.GetBaseProfessionInfo = function() return { professionID = cur.sl, professionName = cur.name, skillLevel = 150, maxSkillLevel = 300 } end
+    T.GetChildProfessionInfo = T.GetBaseProfessionInfo
+    T.GetCategoryInfo = function() return { name = "Cat" } end
+    -- abrir Alquimia y luego Herrería: la segunda NO sobrescribe a la primera
+    cur = { sl = 171, name = "Alquimia", ids = { 1, 2, 3 } }
+    check(ns.Scrape() == 3, "se guarda Alquimia")
+    cur = { sl = 164, name = "Herrería", ids = { 11, 12, 13, 14 } }
+    check(ns.Scrape() == 4, "se guarda Herrería")
+    local profs = RecetarioDB.chars.Bob.profs
+    check(profs[171] and #profs[171].recipes == 3 and profs[164] and #profs[164].recipes == 4, "las dos profesiones guardadas por separado (3 y 4 recetas)")
+    check(profs[171].recipes[1].name == "Receta 1" and profs[164].recipes[1].name == "Receta 11", "cada una conserva sus propias recetas")
+    -- el juego aún tiene cargada la lista de Herrería al «abrir» Cocina: no se guarda como Cocina
+    cur = { sl = 185, name = "Cocina", ids = { 11, 12, 13, 14 } }
+    ns.Scrape()
+    check(profs[185] == nil, "una lista idéntica a la de otra profesión (vieja) no se guarda como la nueva")
+    -- la misma profesión con otro skillLine (hija por expansión) sustituye, no se duplica
+    cur = { sl = 2823, name = "Herrería", ids = { 11, 12, 13, 14, 15 } }
+    ns.Scrape()
+    check(profs[164] == nil and profs[2823] and #profs[2823].recipes == 5, "misma profesión con otro id no se duplica")
+    local n = 0; for _ in pairs(profs) do n = n + 1 end
+    check(n == 2, "sigue habiendo 2 profesiones guardadas (" .. n .. ")")
+    check(RecetarioDB.chars.Bob.profs[171] == profs[171], "Alquimia intacta")
+    -- ventana: pestañas con las dos profesiones y la cocina sin cargar
+    ns.ShowOwn()
+    local tabs = ns.TabsState()
+    check(#tabs == 3 and tabs[1].name == "Alquimia" and tabs[2].name == "Herrería" and tabs[3].name == "Cocina", "pestañas: Alquimia, Herrería y Cocina")
+    check(tabs[1].scanned and tabs[2].scanned and not tabs[3].scanned, "Cocina marcada como aún sin cargar")
+    check(shown and shown.name == "Herrería" and tabs[2].active, "se abre la última profesión guardada (Herrería) y su pestaña está activa")
+    -- cambiar de pestaña
+    local tb = RecetarioFrame.tabs
+    tb[1].scripts.OnClick(tb[1])
+    check(shown.name == "Alquimia" and #shown.recipes == 3, "clic en la pestaña de Alquimia muestra sus 3 recetas")
+    check(ns.TabsState()[1].active and not ns.TabsState()[2].active, "la pestaña activa cambia")
+    check(RecetarioDB.lastTab and RecetarioDB.lastTab.name == "Alquimia", "se recuerda la última elegida")
+    -- profesión aún no escaneada: aviso
+    TEXTS = {}
+    tb[3].scripts.OnClick(tb[3])
+    check(shown.unscanned and #shown.recipes == 0 and shown.name == "Cocina", "Cocina sin cargar: ventana sin recetas")
+    local warned = false
+    for _, t in ipairs(TEXTS) do if tostring(t):find("una vez", 1, true) then warned = true end end
+    check(warned, "aviso «abre esta profesión una vez para cargar sus recetas»")
+    -- recordar tras recargar la interfaz
+    tb[2].scripts.OnClick(tb[2])
+    local saved = RecetarioDB
+    boot("Bob", "Player-2-BOB", saved)
+    ns.ShowOwn()
+    check(shown and shown.name == "Herrería", "tras recargar abre la última elegida (Herrería)")
+    -- compartir: la búsqueda responde con ambas profesiones; Q devuelve cada una por separado
+    deliver(envelope("s77001", "S^receta", "-", "1-ALI"), "CHANNEL", "Alice-Realm"); advance(6)
+    local ids = {}
+    for _, m in ipairs(sentR("CHANNEL")) do ids[#ids + 1] = m.text:match("%^R%^(%d+)%^") end
+    table.sort(ids)
+    check(#ids == 2 and ids[1] == "171" and ids[2] == "2823", "la búsqueda responde con las dos profesiones (" .. table.concat(ids, ",") .. ")")
+    deliver(envelope("55501", "Q^Alquimia^171^55501", "2-BOB", "9-ASK"), "CHANNEL", "Dave-Realm"); advance(8)
+    local hs = {}
+    for _, m in ipairs(SENT) do
+        local sid, id = m.text:match("^N%^[^%^]*%^[^%^]*%^[^%^]*%^H%^(%d+)%^%d+%^(%d+)%^")
+        if id then hs[#hs + 1] = id end
+    end
+    check(#hs >= 1 and hs[1] == "171", "pedir Alquimia envía Alquimia, no la otra (" .. table.concat(hs, ",") .. ")")
+    noErrors("dos profesiones")
+    GetProfessions, GetProfessionInfo = nil, nil
+    for _, k in ipairs(KEYS) do T[k] = saveT[k] end
 end)
 
 print(("\n%d comprobaciones, %d fallos"):format(total, fails))

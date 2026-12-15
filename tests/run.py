@@ -265,7 +265,13 @@ assert(not (RecetarioDB.chars[CURRENT] and RecetarioDB.chars[CURRENT].profs[0]),
 C_TradeSkillUI.GetChildProfessionInfo = function() return {professionID = 333, professionName = "Peletería"} end
 ns.Scrape()
 C_TradeSkillUI.GetChildProfessionInfo = function() return {professionID = 333 + 1, professionName = "Encantamiento"} end
+-- (v0.12.3) otra profesión = otra lista de recetas (una lista idéntica a la de otra profesión se descarta como «vieja»)
+local allRecs = realRecs()
+local otherRecs = {}
+for i = 1, math.floor(#allRecs / 2) do otherRecs[i] = allRecs[i] end
+C_TradeSkillUI.GetAllRecipeIDs = function() return otherRecs end
 ns.Scrape()
+C_TradeSkillUI.GetAllRecipeIDs = realRecs
 local pr = RecetarioDB.chars[CURRENT].profs
 assert(pr[333] and pr[333].name == "Peletería" and pr[334] and pr[334].name == "Encantamiento" and not pr[0], "varias profesiones por separado")
 -- (v0.5.5) secuencia: propia -> peletería ajena -> encantamiento ajeno -> propia; cada vez la lista correcta
