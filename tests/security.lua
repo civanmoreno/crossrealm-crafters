@@ -798,6 +798,7 @@ end)
 
 group("9d fallo: el error se ve dentro de la ventana (qué pasó y qué hacer) y Reintentar vuelve a pedir", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    ns.db.noNativeFallback = true   -- (v0.11.1) aquí se prueba el panel de error; el fallback nativo se prueba en 11x
     clickLink(LINK_ALICE)
     advance(40)
     local st = ns.LoadState()
@@ -856,6 +857,7 @@ group("9g avisos de progreso fuera del chat salvo /rec chat (v0.10.4)", function
 end)
 group("9e cancelar (botón, X o Escape) cierra y nada llega después", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    ns.db.noNativeFallback = true
     clickLink(LINK_ALICE); advance(5)
     local st = ns.LoadState()
     st.loader.cancel.scripts.OnClick()
@@ -1305,6 +1307,65 @@ group("10h con /rec chat se avisa en el chat; si no, nada (solo registro); el bo
     SlashCmdList.RECETARIO("buscar")
     check(RecetarioFinder:IsShown(), "/rec buscar sin texto abre el panel")
     noErrors("chat y botón")
+end)
+
+-- 11) (v0.11.1) fallback: el otro no tiene Recetario / no responde → se abre la ventana NATIVA de Blizzard
+local function origTradeCalls()
+    local n = 0
+    for _, c in ipairs(ORIG_CALLS) do if c.link == LINK_ALICE and c.button == "LeftButton" then n = n + 1 end end
+    return n
+end
+group("11a sin respuesta del otro jugador: se llama de nuevo al manejador original y la ventana nativa queda visible", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    local alpha, mouse = 1, true
+    ProfessionsFrame = {}
+    ProfessionsFrame.GetAlpha = function() return alpha end
+    ProfessionsFrame.SetAlpha = function(_, a) alpha = a end
+    ProfessionsFrame.EnableMouse = function(_, m) mouse = m end
+    ProfessionsFrame.IsShown = function() return false end
+    clickLink(LINK_ALICE)
+    check(origTradeCalls() == 1, "el clic llama una vez al original para pedir los datos")
+    check(alpha == 0, "durante la espera la ventana nativa está oculta")
+    advance(40)
+    check(origTradeCalls() == 2, "sin respuesta: segunda llamada al original (ventana nativa) = " .. origTradeCalls())
+    check(alpha == 1 and mouse == true, "la ventana nativa vuelve a ser visible y clicable")
+    check(ns.WindowShown() == false, "la ventana de Recetario se cierra para no tapar la nativa")
+    check(shownN == 0, "no se muestran datos falsos")
+    noErrors("fallback nativo")
+    ProfessionsFrame = nil
+end)
+group("11b el otro tiene Recetario pero responde «sin datos» (E): también se abre la ventana nativa", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    clickLink(LINK_ALICE); advance(5)
+    local c0 = origTradeCalls()
+    deliver(envelope(chanNonce(), "E^nodata"), "CHANNEL", "Alice-Realm")
+    check(origTradeCalls() == c0 + 1, "tras «sin datos» se llama al original otra vez")
+    noErrors("fallback E")
+end)
+group("11c respuesta por addon correcta: NO se abre la ventana nativa; clic nuevo/cancelar tampoco la abre", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    clickLink(LINK_ALICE); advance(5)
+    local msgs = mkReply({ recs = { "1^1^2^100^Receta 1^900:2" }, size = 60, sid = "9101" })
+    for _, m in ipairs(msgs) do deliver(m, "WHISPER", "Alice-Realm") end
+    advance(40)
+    check(shownN == 1 and origTradeCalls() == 1, "éxito: solo la llamada inicial (" .. origTradeCalls() .. ")")
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    clickLink(LINK_ALICE); advance(1)
+    ns.CancelRequest(); advance(40)
+    check(origTradeCalls() == 1, "cancelar no abre la ventana nativa (" .. origTradeCalls() .. ")")
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    clickLink(LINK_ALICE); advance(1); clickLink(LINK_CAROL)
+    advance(40)
+    check(origTradeCalls() == 1, "un clic más reciente sustituye al anterior: sin fallback del viejo (" .. origTradeCalls() .. ")")
+    noErrors("sin fallback")
+end)
+group("11d enlace sin GUID conocido o clic modificado: siempre al original", function()
+    boot("Bob", "Player-2-BOB")
+    local n0 = #ORIG_CALLS
+    ChatFrame1.scripts.OnHyperlinkClick(ChatFrame1, "trade:Player-9-NOP:13920:171", "[Alquimia]", "LeftButton")
+    ChatFrame1.scripts.OnHyperlinkClick(ChatFrame1, LINK_ALICE, "[Alquimia]", "RightButton")
+    check(#ORIG_CALLS == n0 + 2, "ambos pasan al manejador original (" .. (#ORIG_CALLS - n0) .. ")")
+    noErrors("pasan al original")
 end)
 
 group("8a el código no usa funciones peligrosas", function()

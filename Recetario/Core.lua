@@ -1242,6 +1242,7 @@ local function finish(sender, s, via, p)
     if #data.recipes == 0 then
         LG("ADDON: respuesta sin recetas válidas: no se muestra")
         if ns.LoadFail then pcall(ns.LoadFail, L.FAIL_TITLE, L.FAIL_NODATA:format(plain(shortName(sender), 40))) end
+        if entry.fallback then entry.fallback() end
         return
     end
     if cachedData then
@@ -1331,6 +1332,7 @@ local function onMessage(text, sender, via, nonce, srcSid)
                 sessions[skey] = nil
                 if s.p and s.p.seq == reqSeq and ns.LoadFail then
                     pcall(ns.LoadFail, L.FAIL_TITLE, L.FAIL_STALL:format(plain(shortName(sender), 40), s.count, s.n))
+                    if s.p.fallback then s.p.fallback() end
                 end
             end
         end)
@@ -1867,7 +1869,18 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
         end
         if ns.LoadStep then pcall(ns.LoadStep, L.LOAD_ADDON:format(plain(shortName(target), 40))) end
         -- sin aviso aquí: ns.Request prueba el respaldo por addon y, solo si tampoco responde, dice un único mensaje
-        ns.Request(target, hint, nil, guid, skillLine)
+        -- (v0.11.1) si el otro no responde / no tiene Recetario, se deja abrir la ventana nativa de Blizzard
+        local expectSeq = reqSeq + 1   -- ns.Request numera la petición del respaldo con reqSeq+1
+        local function nativeFallback()
+            if db and db.noNativeFallback then return end   -- solo para pruebas: dejar visible el panel de error
+            if expectSeq ~= reqSeq or not orig then return end   -- un clic nuevo o cancelar la anularon
+            LG("FALLBACK: sin datos ni addon en el otro jugador → se abre la ventana nativa de Blizzard")
+            pcall(function() if ns.HideWindow then ns.HideWindow() end end)   -- cerrar la ventana de Recetario cancela la petición
+            showNative()
+            local okc, errc = pcall(ns.SecureCall, orig, self, link, text, "LeftButton")
+            LG(("FALLBACK: manejador original llamado → ok=%s %s"):format(sf(okc), okc and "" or ("error=" .. sf(errc))))
+        end
+        ns.Request(target, hint, nativeFallback, guid, skillLine)
     end)
 end
 

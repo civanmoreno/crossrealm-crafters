@@ -1386,6 +1386,8 @@ function ns.LoadFail(title, detail)
 end
 
 function ns.LoadActive() return ld.status == "loading" end
+-- (v0.11.1) cierra la ventana de Recetario (p. ej. antes de dejar abrir la ventana nativa de Blizzard)
+function ns.HideWindow() if frame and frame:IsShown() then frame:Hide() end end
 function ns.WindowShown() return frame ~= nil and frame:IsShown() and true or false end
 function ns.LoadState()
     return { status = ld.status, target = ld.target, prof = ld.prof, step = ld.step, cur = ld.cur, total = ld.total,
