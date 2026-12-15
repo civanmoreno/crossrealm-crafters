@@ -35,7 +35,7 @@ local L = es and {
     NO_DATA = "Recetario: %s aún no ha abierto su profesión con el addon. No hay más vías para ver sus recetas.",
     NO_OWN = "Recetario: abre una de tus profesiones para guardar tus recetas.",
     SAVED = "Recetario: guardadas %d recetas de %s.",
-    HELP = "Recetario: /rec (mis recetas) · /rec ver Nombre · /rec reino [Nombre] · /rec log (registro de enlaces) · /rec canal (canal oculto) · /rec diag (diagnóstico) · /rec chat (mensajes detallados)",
+    HELP = "Recetario: /rec (mis recetas) · /rec buscar texto (buscar artesanos) · /rec ver Nombre · /rec reino [Nombre] · /rec log (registro de enlaces) · /rec canal (canal oculto) · /rec diag (diagnóstico) · /rec chat (mensajes detallados)",
     LOAD_GAME = "Pidiendo al juego…", LOAD_ADDON = "Preguntando a %s por el addon…",
     LOAD_RECV = "Recibiendo las recetas de %s…",
     FAIL_TITLE = "No se pudieron obtener las recetas",
@@ -68,7 +68,7 @@ local L = es and {
     NO_DATA = "Recetario: %s has not opened their profession with the addon yet. No other way to see their recipes.",
     NO_OWN = "Recetario: open one of your professions to save your recipes.",
     SAVED = "Recetario: saved %d recipes of %s.",
-    HELP = "Recetario: /rec (my recipes) · /rec view Name · /rec reino [Name] (home realm) · /rec diag (diagnostics) · /rec chat (verbose chat messages)",
+    HELP = "Recetario: /rec (my recipes) · /rec search text (find crafters) · /rec view Name · /rec reino [Name] (home realm) · /rec diag (diagnostics) · /rec chat (verbose chat messages)",
     LOAD_GAME = "Asking the game…", LOAD_ADDON = "Asking %s through the addon…",
     LOAD_RECV = "Receiving %s's recipes…",
     FAIL_TITLE = "Could not get the recipes",
@@ -853,6 +853,238 @@ local function handleQuery(text, sender, via, destSid, srcSid, dist)
     end)
 end
 
+--------------------------------------------------------------------------
+-- (v0.11.0) Buscador de artesanos EN VIVO.
+-- Protocolo (tipos nuevos que 0.10.x ignora sin error): por el canal oculto / hermandad / grupo, sobre
+-- N^-^GUIDorigen^nonce^S^texto  (búsqueda, destinatario «-» = todos) y la respuesta, solo de quien coincide,
+-- N^GUIDbuscador^GUIDpropio^nonce^R^skillLine^cur^max^nº^profesión^ej1~ej2~ej3.
+-- Cada addon busca SOLO en sus propias profesiones guardadas; responde tras un retraso aleatorio.
+--------------------------------------------------------------------------
+local SEARCH_MIN, SEARCH_MAXLEN = 2, 30   -- longitud mínima/máxima del texto buscado
+local SEARCH_WINDOW = 12                  -- s que se aceptan respuestas
+local SEARCH_COOLDOWN = 3                 -- s mínimos entre búsquedas propias
+local SEARCH_MAX_RESULTS = 40             -- resultados guardados/mostrados como máximo
+local SEARCH_PER_SENDER = 3               -- resultados por jugador (una por profesión)
+local SEARCH_IN_SENDER, SEARCH_IN_ALL = 6, 20   -- búsquedas de otros atendidas por minuto (por remitente / total)
+local SEARCH_MAX_TIMERS = 3               -- respuestas programadas a la vez
+local SEARCH_DELAY_MIN, SEARCH_DELAY_MAX = 0.5, 3
+local SEARCH_MAX_PROFS = 3                -- profesiones que responden por búsqueda
+local SEARCH_LOG_MAX = 100
+local searchIn = { sender = {}, all = {} }
+local searchSeen = {}                     -- [nonce] = búsqueda ya vista (llega por canal, hermandad y grupo a la vez)
+local searchTimers = 0
+local curSearch, lastSearchT = nil, -100
+
+local FOLD = { ["á"] = "a", ["é"] = "e", ["í"] = "i", ["ó"] = "o", ["ú"] = "u", ["ü"] = "u", ["ñ"] = "n",
+    ["Á"] = "a", ["É"] = "e", ["Í"] = "i", ["Ó"] = "o", ["Ú"] = "u", ["Ü"] = "u", ["Ñ"] = "n" }
+-- minúsculas y sin acentos (para comparar «encantamiento» con «Encantamiento», «capa» con «Cápa»)
+local function fold(s)
+    s = tostring(s or ""):gsub("\195[\128-\191]", function(c) return FOLD[c] end)
+    return (s:lower())
+end
+-- texto de búsqueda saneado y acotado (mismas reglas que todo lo recibido de la red)
+local function cleanSearch(s)
+    s = plain(s, SEARCH_MAXLEN):gsub("%s+", " ")
+    return (strtrim and strtrim(s) or s)
+end
+ns.CleanSearch = cleanSearch
+
+local function slog(msg)
+    msg = tostring(msg):gsub("%c", " ")
+    LG("BÚSQUEDA: " .. msg)
+    if db then
+        db.searchlog = type(db.searchlog) == "table" and db.searchlog or {}
+        db.searchlog[#db.searchlog + 1] = (date and date("%H:%M:%S") or "?") .. " " .. sf(msg):sub(1, 200)
+        while #db.searchlog > SEARCH_LOG_MAX do table.remove(db.searchlog, 1) end
+    end
+end
+
+local function searchNotify() if ns.FinderUpdate then pcall(ns.FinderUpdate) end end
+
+-- profesiones PROPIAS que coinciden con el texto q (ya plegado): { id, name, cur, max, count, ex }
+local function searchOwn(q)
+    local out = {}
+    local me = db and db.chars and db.chars[myKey()]
+    if not (me and type(me.profs) == "table") then return out end
+    for id, p in pairs(me.profs) do
+        if type(p) == "table" and type(p.recipes) == "table" and #p.recipes > 0 and type(p.name) == "string" and p.name ~= "" then
+            local count, ex = 0, {}
+            if fold(p.name):find(q, 1, true) then
+                count = #p.recipes
+            else
+                for _, r in ipairs(p.recipes) do
+                    if type(r) == "table" and fold(r.name):find(q, 1, true) then
+                        count = count + 1
+                        if #ex < 3 then ex[#ex + 1] = tostring(r.name) end
+                    end
+                end
+            end
+            if count > 0 then
+                local fresh = pickProfession(me, nil, id, true) or p   -- nivel actual
+                out[#out + 1] = { id = tonumber(fresh.id) or tonumber(id) or 0, name = p.name, cur = fresh.cur, max = fresh.max,
+                    count = count, ex = ex }
+            end
+        end
+    end
+    table.sort(out, function(a, b) if a.count ~= b.count then return a.count > b.count end return a.name < b.name end)
+    while #out > SEARCH_MAX_PROFS do table.remove(out) end
+    return out
+end
+
+local function encodeResult(r)
+    local ex = {}
+    for _, e in ipairs(r.ex) do ex[#ex + 1] = plain(e, 28) end
+    local function msg(examples)
+        return table.concat({ "R", r.id, tonumber(r.cur) or "", tonumber(r.max) or "", r.count, clean(plain(r.name, 30)), examples }, "^")
+    end
+    local m = msg(table.concat(ex, "~"))
+    if #m > 150 then m = msg("") end
+    return m
+end
+
+local function searchAllowed(sender, now)
+    local per = searchIn.sender
+    local n = 0
+    for _ in pairs(per) do n = n + 1 end
+    if n > 200 then searchIn.sender = {}; per = searchIn.sender end
+    local ls = hits(per[sender] or {}, now)
+    local la = hits(searchIn.all, now)
+    if #ls >= SEARCH_IN_SENDER or #la >= SEARCH_IN_ALL then return false end
+    ls[#ls + 1] = now; la[#la + 1] = now
+    per[sender] = ls
+    return true
+end
+
+-- búsqueda de otro jugador (por canal, hermandad o grupo). Nunca se responde a uno mismo.
+local function handleSearch(inner, sender, dist, srcSid, nonce)
+    if not db or not srcSid then return end
+    if srcSid == mySid() or shortName(sender) == UnitName("player") then return end
+    prune(searchSeen)
+    if searchSeen[nonce] then return end   -- la misma búsqueda por otra vía: ya atendida
+    searchSeen[nonce] = GetTime()
+    local q = fold(cleanSearch(split(inner, "^")[2]))
+    if #q < SEARCH_MIN then slog("búsqueda de " .. sf(sender) .. " ignorada (texto vacío o demasiado corto)"); return end
+    local now = GetTime()
+    if not searchAllowed(sender, now) then
+        slog(("búsqueda de %s ignorada (límite de %d por minuto por remitente o %d en total)"):format(sf(sender), SEARCH_IN_SENDER, SEARCH_IN_ALL))
+        return
+    end
+    if searchTimers >= SEARCH_MAX_TIMERS then slog("búsqueda de " .. sf(sender) .. " ignorada (demasiadas respuestas pendientes)"); return end
+    local res = searchOwn(q)
+    slog(("búsqueda «%s» de %s por %s: %d profesiones mías coinciden"):format(sf(q), sf(sender), dist, #res))
+    if #res == 0 then return end
+    local route = (dist ~= "CHANNEL") and dist or true
+    local delay = SEARCH_DELAY_MIN + math.random() * (SEARCH_DELAY_MAX - SEARCH_DELAY_MIN)
+    searchTimers = searchTimers + 1
+    C_Timer.After(delay, function()
+        searchTimers = math.max(0, searchTimers - 1)
+        for _, r in ipairs(res) do enqueue(envelope(srcSid, nonce, encodeResult(r)), nil, route) end
+        slog(("respuesta enviada a %s tras %.1fs: %d profesiones"):format(sf(sender), delay, #res))
+    end)
+end
+
+-- respuesta R a MI búsqueda vigente (el nonce identifica la búsqueda; sin búsqueda vigente se ignora)
+local function handleSearchResult(text, sender, nonce, srcSid)
+    local s = curSearch
+    if not (s and s.status == "searching" and nonce == s.nonce) then
+        LG("BÚSQUEDA: respuesta de " .. sf(sender) .. " ignorada (no hay búsqueda vigente con ese nonce)")
+        return
+    end
+    if #s.results >= SEARCH_MAX_RESULTS then return end
+    if shortName(sender) == UnitName("player") then return end
+    local f = split(text, "^")
+    -- números estrictos: fuera de rango = mensaje descartado (num() solo acota)
+    local function strict(v, lo, hi)
+        local n = num(v, -1e13, 1e13, nil)
+        if n and n >= lo and n <= hi then return n end
+    end
+    local id = strict(f[2], 1, 99999999)
+    local prof = plain(f[6], 30)
+    local count = strict(f[5], 1, 9999)
+    if not id or prof == "" or not count then return end
+    local cur, max = strict(f[3], 0, 100000), strict(f[4], 1, 100000)
+    if not max or not cur or cur > max then cur, max = nil, nil end
+    local ex = {}
+    for _, e in ipairs(split(f[7] or "", "~")) do
+        e = plain(e, 28)
+        if e ~= "" and #ex < 3 then ex[#ex + 1] = e end
+    end
+    local who = plain(shortName(sender), 40)
+    if who == "" then return end
+    local key = sender .. "|" .. prof:lower()
+    if s.byKey[key] or (s.perSender[sender] or 0) >= SEARCH_PER_SENDER then return end
+    s.byKey[key] = true
+    s.perSender[sender] = (s.perSender[sender] or 0) + 1
+    local guid = type(srcSid) == "string" and srcSid:match("^%d+%-%w+$") and ("Player-" .. srcSid) or nil
+    s.results[#s.results + 1] = { who = who, sender = sender, prof = prof, id = id, cur = cur, max = max, count = count, ex = ex, guid = guid }
+    slog(("resultado: %s · %s %s/%s · %d recetas"):format(who, prof, tostring(cur), tostring(max), count))
+    searchNotify()
+end
+
+-- Lanza una búsqueda. Devuelve true, o false + motivo ("short" / "cooldown")
+function ns.Search(text)
+    local q = cleanSearch(text)
+    if #fold(q) < SEARCH_MIN then return false, "short" end
+    local now = GetTime()
+    if now - lastSearchT < SEARCH_COOLDOWN then return false, "cooldown" end
+    lastSearchT = now
+    if curSearch then curSearch.status = "cancelled" end
+    local nonce = "s" .. tostring(math.random(10000, 99999))
+    local s = { nonce = nonce, text = q, t0 = now, results = {}, byKey = {}, perSender = {}, status = "searching" }
+    curSearch = s
+    local useChan = refreshChannel() > 0
+    local routes = ns.GroupRoutes()
+    if not useChan and #routes == 0 then
+        s.status = "noroute"
+        slog(("búsqueda «%s»: sin canal %s ni hermandad/grupo, no se puede enviar"):format(sf(q), CHANNEL))
+        searchNotify()
+        return true
+    end
+    local msg = "S^" .. clean(q)
+    if useChan then enqueue(envelope("-", nonce, msg), nil, true) end
+    for _, dist in ipairs(routes) do enqueue(envelope("-", nonce, msg), nil, dist) end
+    note(("Recetario: buscando «%s»…"):format(q))
+    slog(("búsqueda «%s» enviada (nonce %s) por %s%s"):format(sf(q), nonce, useChan and CHANNEL or "-",
+        #routes > 0 and (" + " .. table.concat(routes, ", ")) or ""))
+    C_Timer.After(SEARCH_WINDOW, function()
+        if curSearch == s and s.status == "searching" then
+            s.status = "done"
+            slog(("búsqueda «%s» terminada: %d resultados"):format(sf(s.text), #s.results))
+            searchNotify()
+        end
+    end)
+    searchNotify()
+    return true
+end
+
+-- Cierra la búsqueda (cerrar la ventana o una nueva): nada llegado después se acepta
+function ns.SearchCancel(why)
+    local s = curSearch
+    curSearch = nil
+    if s and s.status == "searching" then slog("búsqueda cancelada: " .. tostring(why)) end
+end
+
+function ns.SearchState()
+    local s = curSearch
+    if not s then return { status = "idle", n = 0, results = {} } end
+    return { status = s.status, text = s.text, n = #s.results, results = s.results, elapsed = GetTime() - s.t0 }
+end
+
+-- pide la lista completa de un resultado con la petición Q de siempre (abre la ventana normal de recetas)
+function ns.OpenCrafter(r)
+    if type(r) ~= "table" or type(r.sender) ~= "string" or r.sender == "" then return end
+    if ns.UserOpen then ns.UserOpen() end
+    if ns.CancelRequest then ns.CancelRequest("se abre la lista de un resultado de búsqueda") end
+    slog(("abrir lista de %s (%s)"):format(sf(r.sender), sf(r.prof)))
+    if ns.LoadStart then
+        pcall(ns.LoadStart, { target = r.sender, prof = r.prof, guid = r.guid, skillLine = r.id,
+            step = L.LOAD_ADDON:format(plain(shortName(r.sender), 40)),
+            onCancel = function() if ns.CancelRequest then ns.CancelRequest() end end,
+            onRetry = function() ns.OpenCrafter(r) end })
+    end
+    ns.Request(r.sender, r.prof, nil, r.guid, r.id)
+end
+
 -- fallback: función que abre el comportamiento normal del juego si no hay datos
 -- guid/skillLine (del enlace) permiten pedirlo también por el canal oculto.
 function ns.Request(target, hint, fallback, guid, skillLine)
@@ -1023,7 +1255,7 @@ local function finish(sender, s, via, p)
 end
 
 -- via: "WHISPER" o "CHANNEL" (en el canal, nonce identifica mi petición)
-local function onMessage(text, sender, via, nonce)
+local function onMessage(text, sender, via, nonce, srcSid)
     via = via or "WHISPER"
     if type(text) ~= "string" or type(sender) ~= "string" or sender == "" then return end
     local kind = text:sub(1, 1)
@@ -1033,6 +1265,9 @@ local function onMessage(text, sender, via, nonce)
     end
     if kind == "Q" then
         handleQuery(text, sender, via)
+    elseif kind == "R" then
+        -- (v0.11.0) respuesta del buscador de artesanos: solo por el canal/hermandad/grupo, nunca por susurro
+        if via == "CHANNEL" and nonce then handleSearchResult(text, sender, nonce, srcSid) end
     elseif kind == "E" then
         local p = pendingFor()
         -- sin petición propia no hay nada que contestar; por el canal solo vale el «sin datos» del dueño
@@ -1130,11 +1365,14 @@ local function onChannel(text, sender, dist)
     if kind == "Q" then
         LG(("CANAL RECIBIDO (%s): petición de %s (GUID %s) para GUID %s nonce=%s"):format(dist, sf(sender), sf(src), sf(dest), sf(nonce)))
         handleQuery(inner, sender, "CHANNEL", dest, src, dist)
+    elseif kind == "S" then
+        -- (v0.11.0) búsqueda de artesanos (a todos, destinatario «-»)
+        if dest == "-" then handleSearch(inner, sender, dist, src, nonce) end
     else
         seenReply[nonce] = GetTime()
         if dest == mySid() and kind ~= "A" then
             LG(("CANAL RECIBIDO (%s): %s de %s para mí (nonce=%s)"):format(dist, kind, sf(sender), sf(nonce)))
-            onMessage(inner, sender, "CHANNEL", nonce)
+            onMessage(inner, sender, "CHANNEL", nonce, src)
         end
     end
 end
@@ -1847,6 +2085,9 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
             if type(db.diag) == "table" then
                 while #db.diag > DIAG_MAX_LINES do table.remove(db.diag, 1) end
             end
+            if type(db.searchlog) == "table" then
+                while #db.searchlog > SEARCH_LOG_MAX do table.remove(db.searchlog, 1) end
+            end
             if type(db.log) == "table" then
                 while #db.log > 50 do table.remove(db.log, 1) end
             end
@@ -1939,6 +2180,11 @@ SlashCmdList.RECETARIO = function(msg)
     elseif cmd == "reino" or cmd == "realm" then
         local ok, err = pcall(ns.RealmCommand, rest)
         if not ok then say("Recetario: " .. tostring(err)) end
+    elseif cmd == "buscar" or cmd == "search" then
+        if ns.OpenFinder then
+            local ok, err = pcall(ns.OpenFinder, rest)
+            if not ok then say("Recetario: " .. tostring(err)) end
+        end
     elseif (cmd == "ver" or cmd == "view") and rest ~= "" then
         if ns.UserOpen then ns.UserOpen() end
         ns.Request(rest)

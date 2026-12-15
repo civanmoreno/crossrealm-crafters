@@ -1034,6 +1034,279 @@ group("9h la ventana abierta sí se actualiza; un clic nuevo y /rec sí la abren
     noErrors("9h permisos")
 end)
 
+--------------------------------------------------------------------------
+-- 10) Buscador de artesanos en vivo (v0.11.0)
+--------------------------------------------------------------------------
+local function searchNonce()
+    for i = #SENT, 1, -1 do
+        local n = SENT[i].text:match("^N%^%-%^[^%^]*%^(%w+)%^S%^")
+        if n then return n end
+    end
+end
+local function sentR(ch)
+    local out = {}
+    for _, m in ipairs(SENT) do
+        if (not ch or m.ch == ch) and m.text:find("^N%^[^%^]*%^[^%^]*%^[^%^]*%^R%^") then out[#out + 1] = m end
+    end
+    return out
+end
+local function ownDb(name, guid)
+    return { chars = { [name] = { name = name, class = "PRIEST", level = 70, last = 333, guid = guid, profs = {
+        [333] = { id = 333, name = "Encantamiento", cur = 300, max = 300, cats = { "Armas", "Capas" }, time = 1700000000, recipes = {
+            { id = 1, cat = 1, diff = 1, icon = 1, name = "Encantar arma: Matanza", reag = {} },
+            { id = 2, cat = 2, diff = 1, icon = 1, name = "Encantar capa: Agilidad menor", reag = {} },
+            { id = 3, cat = 2, diff = 0, icon = 1, name = "Encantar Cápa: Resistencia", reag = {} } } },
+        [171] = { id = 171, name = "Alquimia", cur = 150, max = 225, cats = { "P" }, time = 1700000000, recipes = {
+            { id = 9, cat = 1, diff = 1, icon = 1, name = "Poción de vida", reag = {} } } } } } }, cache = {} }
+end
+local function resultMsg(prof, o)
+    o = o or {}
+    return table.concat({ "R", o.id or 333, o.cur or 300, o.max or 300, o.count or 3, prof or "Encantamiento", o.ex or "Capa A~Capa B" }, "^")
+end
+local function visibleRows()
+    local n = 0
+    for _, row in ipairs(RecetarioFinder.rows) do if row.IsShown(row) and row.res then n = n + 1 end end
+    return n
+end
+
+group("10a buscar envía UN mensaje corto por el canal oculto (y hermandad/grupo si aplica); abre el panel", function()
+    boot("Bob", "Player-2-BOB")
+    IsInGuild = function() return true end
+    IsInGroup = function() return true end
+    SlashCmdList.RECETARIO("buscar capa")
+    advance(3)
+    IsInGuild, IsInGroup = nil, nil
+    local qs = {}
+    for _, m in ipairs(SENT) do if m.text:find("^N%^%-%^[^%^]*%^%w+%^S%^") then qs[#qs + 1] = m end end
+    check(#qs == 3, "1 por canal + 1 hermandad + 1 grupo (" .. #qs .. ")")
+    local ch = {}
+    for _, m in ipairs(qs) do ch[m.ch .. ""] = m end
+    check(ch.CHANNEL and ch.GUILD and ch.PARTY, "rutas CHANNEL, GUILD y PARTY")
+    check(qs[1] and qs[1].text:match("%^S%^capa$"), "texto de búsqueda en el mensaje (" .. tostring(qs[1] and qs[1].text) .. ")")
+    check(qs[1] and #qs[1].text < 80, "mensaje corto (" .. tostring(qs[1] and #qs[1].text) .. " bytes)")
+    check(qs[1] and qs[1].text:find("^N%^%-%^2%-BOB%^"), "sobre N con destinatario «-» y mi GUID de origen")
+    check(RecetarioFrame:IsShown() and RecetarioFinder:IsShown(), "ventana y panel «Buscar artesanos» abiertos")
+    check(ns.SearchState().status == "searching", "estado «buscando»")
+    check(anyText("Buscando… 0 respuestas"), "texto «Buscando… 0 respuestas»")
+    check(#CHAT == 0, "nada en el chat sin /rec chat (" .. #CHAT .. ")")
+    check(type(RecetarioDB.searchlog) == "table" and #RecetarioDB.searchlog > 0, "queda registrado en el log de búsquedas")
+    noErrors("buscar")
+end)
+
+group("10b respuestas: se listan, saneadas, sin duplicados, con topes y solo con búsqueda vigente (nonce)", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    SlashCmdList.RECETARIO("buscar capa"); advance(3)
+    local nonce = searchNonce()
+    check(nonce ~= nil, "nonce de la búsqueda")
+    TEXTS = {}
+    deliver(envelope(nonce, resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
+    local st = ns.SearchState()
+    check(st.n == 1 and st.results[1].who == "Alice" and st.results[1].prof == "Encantamiento", "primer resultado")
+    check(st.results[1].cur == 300 and st.results[1].max == 300 and st.results[1].count == 3, "nivel y nº de recetas")
+    check(#st.results[1].ex == 2 and st.results[1].guid == "Player-1-ALI", "ejemplos y GUID del que responde")
+    check(anyText("Buscando… 1 respuesta"), "«Buscando… 1 respuesta»")
+    check(visibleRows() == 1, "una fila visible")
+    -- duplicado (misma persona y profesión, p. ej. por canal y hermandad)
+    deliver(envelope(nonce, resultMsg(), "2-BOB", "1-ALI"), "GUILD", "Alice-Realm")
+    check(ns.SearchState().n == 1, "el duplicado no se repite")
+    -- nonce ajeno, sin sobre para mí, por susurro: ignorados
+    deliver(envelope("s00000", resultMsg("Otra"), "2-BOB", "3-CAR"), "CHANNEL", "Carol-Realm")
+    deliver(envelope(nonce, resultMsg("Otra"), "9-ZZZ", "3-CAR"), "CHANNEL", "Carol-Realm")
+    deliver(resultMsg("Otra"), "WHISPER", "Carol-Realm")
+    check(ns.SearchState().n == 1, "nonce ajeno / otro destinatario / susurro ignorados")
+    -- basura y formato inyectado
+    local bad = { "R", "R^", "R^^^^^^", "R^nan^1^2^3^X^", "R^0^1^2^3^X^", "R^5^1^2^0^X^", "R^5^1^2^99999999999^X^", "R^5^1^2^3^^", "R^5^1^2^1e9^X^" }
+    for i, b in ipairs(bad) do deliver(envelope(nonce, b, "2-BOB", "4-D" .. i), "CHANNEL", "Dan" .. i .. "-Realm") end
+    check(ns.SearchState().n == 1, "mensajes R malformados descartados (" .. ns.SearchState().n .. ")")
+    TEXTS = {}
+    deliver(envelope(nonce, resultMsg(EVIL, { cur = 500, max = 100, ex = EVIL .. "~" .. EVIL .. "~a~b~c~d" }), "2-BOB", "5-EVE"), "CHANNEL", "Eve-Realm")
+    st = ns.SearchState()
+    check(st.n == 2, "resultado con nombres raros se acepta saneado")
+    local r = st.results[2]
+    check(r and not hasInjection(r.prof) and not hasInjection(table.concat(r.ex, "")), "sin códigos de formato en profesión/ejemplos")
+    check(r and r.cur == nil and r.max == nil, "nivel absurdo (cur > max) descartado")
+    check(r and #r.ex <= 3, "máx. 3 ejemplos")
+    for _, t in ipairs(TEXTS) do check(not hasInjection(t), "texto pintado sin inyección") end
+    -- tope por jugador (3) y tope total (40)
+    for i = 1, 6 do deliver(envelope(nonce, resultMsg("Prof" .. i), "2-BOB", "6-F"), "CHANNEL", "Fred-Realm") end
+    check(ns.SearchState().n == 2 + 3, "máx. 3 resultados por jugador (" .. ns.SearchState().n .. ")")
+    for i = 1, 80 do deliver(envelope(nonce, resultMsg(), "2-BOB", "7-G" .. i), "CHANNEL", "Gen" .. i .. "-Realm") end
+    check(ns.SearchState().n == 40, "tope de 40 resultados (" .. ns.SearchState().n .. ")")
+    check(visibleRows() == 8, "la lista muestra 8 filas y el resto con la rueda (" .. visibleRows() .. ")")
+    RecetarioFinder.scripts.OnMouseWheel(RecetarioFinder, -3)
+    check(RecetarioFinder.rows[1].res == ns.SearchState().results[4], "la rueda desplaza la lista")
+    noErrors("respuestas")
+end)
+
+group("10c sin respuestas: «Nadie ha respondido» al terminar; respuestas tardías ignoradas; sin canal/grupo se explica", function()
+    boot("Bob", "Player-2-BOB")
+    SlashCmdList.RECETARIO("buscar nadie"); advance(3)
+    local nonce = searchNonce()
+    advance(13)
+    check(ns.SearchState().status == "done" and ns.SearchState().n == 0, "búsqueda terminada sin resultados")
+    check(anyText("Nadie ha respondido"), "mensaje claro de que nadie respondió (solo con Recetario; otro reino)")
+    deliver(envelope(nonce, resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
+    check(ns.SearchState().n == 0, "respuesta tardía (fuera de ventana) ignorada")
+    -- sin canal ni hermandad ni grupo
+    local old = GetChannelName
+    GetChannelName = function() return 0 end
+    TEXTS = {}
+    advance(4)
+    local ok = ns.Search("capa")
+    GetChannelName = old
+    check(ok and ns.SearchState().status == "noroute", "sin vías: estado noroute")
+    check(anyText("No hay por dónde preguntar"), "mensaje claro sin vías")
+    noErrors("sin respuestas")
+end)
+
+group("10d responder: solo si hay coincidencias, con retraso aleatorio, sin acentos/mayúsculas, nunca a uno mismo", function()
+    boot("Bob", "Player-2-BOB", ownDb("Bob", "Player-2-BOB"))
+    deliver(envelope("s11111", "S^capa", "-", "1-ALI"), "CHANNEL", "Alice-Realm")
+    advance(0.3)
+    check(#sentR() == 0, "no responde al instante (retraso aleatorio ≥ 0,5 s)")
+    advance(6)
+    local rs = sentR("CHANNEL")
+    check(#rs == 1, "responde por el mismo canal (" .. #rs .. ")")
+    local m = rs[1] and rs[1].text or ""
+    check(m:find("^N%^1%-ALI%^2%-BOB%^s11111%^R%^333%^%d+%^%d+%^2%^Encantamiento%^"), "sobre y campos de la respuesta (" .. m .. ")")
+    check(m:find("Encantar capa: Agilidad", 1, true) and #m < 200, "con los nombres de las primeras recetas, corto")
+    -- acentos y mayúsculas
+    deliver(envelope("s11112", "S^CÁPA", "-", "1-ALI"), "CHANNEL", "Alice-Realm"); advance(6)
+    check(#sentR("CHANNEL") == 2, "«CÁPA» coincide con «capa» (sin acentos ni mayúsculas)")
+    -- coincide por nombre de profesión → todas sus recetas
+    deliver(envelope("s11113", "S^alquimia", "-", "2-CAR"), "CHANNEL", "Carol-Realm"); advance(6)
+    local last = sentR("CHANNEL")[3]
+    check(last and last.text:find("^N%^2%-CAR%^2%-BOB%^s11113%^R%^171%^%d+%^%d+%^1%^Alquimia"), "profesión por nombre")
+    -- sin coincidencias: calla
+    local n0 = #sentR()
+    deliver(envelope("s11114", "S^zzzz", "-", "1-ALI"), "CHANNEL", "Alice-Realm"); advance(6)
+    check(#sentR() == n0, "sin coincidencias no responde")
+    -- misma búsqueda por canal y hermandad: una sola respuesta
+    deliver(envelope("s11115", "S^capa", "-", "1-ALI"), "GUILD", "Alice-Realm")
+    deliver(envelope("s11115", "S^capa", "-", "1-ALI"), "CHANNEL", "Alice-Realm"); advance(6)
+    check(#sentR() == n0 + 1 and #sentR("GUILD") == 1, "búsqueda duplicada por dos vías: una respuesta, por la primera")
+    -- nunca a uno mismo (eco del canal con mi GUID, o mi propio nombre)
+    local n1 = #sentR()
+    deliver(envelope("s11116", "S^capa", "-", "2-BOB"), "CHANNEL", "Bob-Realm"); advance(6)
+    deliver(envelope("s11117", "S^capa", "-", "9-XXX"), "CHANNEL", "Bob-Realm"); advance(6)
+    check(#sentR() == n1, "no responde a su propia búsqueda")
+    noErrors("responder")
+end)
+
+group("10e límites: por remitente y por minuto, global, respuestas pendientes a la vez, texto saneado y acotado", function()
+    boot("Bob", "Player-2-BOB", ownDb("Bob", "Player-2-BOB"))
+    for i = 1, 9 do deliver(envelope("s2000" .. i, "S^capa", "-", "3-CAR"), "CHANNEL", "Carol-Realm"); advance(3.5) end
+    advance(5)
+    check(#sentR() == 6, "máx. 6 búsquedas por minuto del mismo remitente (" .. #sentR() .. ")")
+    boot("Bob", "Player-2-BOB", ownDb("Bob", "Player-2-BOB"))
+    for i = 1, 30 do deliver(envelope("s3000" .. i, "S^capa", "-", "4-U" .. i), "CHANNEL", "User" .. i .. "-Realm"); advance(1.9) end
+    advance(8)
+    check(#sentR() == 20, "máx. 20 búsquedas por minuto en total (" .. #sentR() .. ")")
+    boot("Bob", "Player-2-BOB", ownDb("Bob", "Player-2-BOB"))
+    for i = 1, 8 do deliver(envelope("s4000" .. i, "S^capa", "-", "5-V" .. i), "CHANNEL", "Vic" .. i .. "-Realm") end
+    advance(8)
+    check(#sentR() == 3, "máx. 3 respuestas programadas a la vez (" .. #sentR() .. ")")
+    -- texto: vacío, 1 letra, enorme, con formato inyectado, caracteres de patrón de Lua
+    boot("Bob", "Player-2-BOB", ownDb("Bob", "Player-2-BOB"))
+    local texts = { "", "a", " ", ("c"):rep(500), EVIL, "%", "(((", "[", "%a+", "capa%", "^", "~" }
+    for i, t in ipairs(texts) do deliver(envelope("s5000" .. i, "S^" .. t, "-", "6-W" .. i), "CHANNEL", "W" .. i .. "-Realm"); advance(0.1) end
+    deliver("S^capa", "WHISPER", "Mallory-Realm"); deliver("S", "CHANNEL", "Mallory-Realm")
+    deliver(envelope("s50099", "S", "-", "6-X"), "CHANNEL", "X-Realm")
+    deliver(envelope("s50098", "S^capa", "7-OTRO", "6-Y"), "CHANNEL", "Y-Realm")      -- dirigida a otro: no es búsqueda
+    advance(10)
+    noErrors("texto raro")
+    for _, m in ipairs(sentR()) do check(not hasInjection(m.text), "respuesta sin inyección") end
+    -- texto propio saneado y acotado al enviar
+    boot("Bob", "Player-2-BOB")
+    local ok, why = ns.Search("a")
+    check(not ok and why == "short", "1 letra: rechazada")
+    advance(4)
+    ok = ns.Search(EVIL .. ("x"):rep(100)); advance(1)
+    local q
+    for _, m in ipairs(SENT) do q = m.text:match("%^S%^(.*)$") or q end
+    check(ok and q and #q <= 30 and not q:find("|", 1, true) and not q:find("[%c%^~]"), "texto enviado saneado y ≤ 30 bytes (" .. tostring(q) .. ")")
+    ok, why = ns.Search("capa")
+    check(not ok and why == "cooldown", "no se puede buscar sin pausa (anti-spam propio)")
+    noErrors("texto propio")
+end)
+
+group("10f clic en un resultado pide la lista con la petición Q de siempre; Susurrar abre un susurro", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    SlashCmdList.RECETARIO("buscar capa"); advance(3)
+    deliver(envelope(searchNonce(), resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
+    local row = RecetarioFinder.rows[1]
+    check(row.res and row.res.who == "Alice", "fila con el resultado")
+    ChatFrame_OpenChat = function(t) OPENED = t end
+    row.whisper.scripts.OnClick()
+    check(OPENED == "/w Alice ", "Susurrar abre /w Alice (" .. tostring(OPENED) .. ")")
+    SENT = {}
+    row.scripts.OnClick()
+    advance(1)
+    check(ns.LoadState().status == "loading" and ns.LoadState().prof == "Encantamiento", "se abre la carga de la lista completa")
+    check(not RecetarioFinder:IsShown(), "el panel de búsqueda deja paso a la ventana de recetas")
+    local q = false
+    for _, m in ipairs(SENT) do if m.text:find("^Q%^Encantamiento%^333%^%d+$") and m.ch == "WHISPER" then q = true end end
+    check(q, "petición Q por susurro")
+    check(#sentOf("Q", "CHANNEL") >= 1, "y por el canal por GUID")
+    deliverAll(mkReply({ sid = "9777", id = 333, name = "Encantamiento" }), "WHISPER", "Alice-Realm")
+    check(shown and #shown.recipes == 2, "al llegar la lista se muestran las recetas")
+    check(#CHAT == 0, "sin nada en el chat")
+    ChatFrame_OpenChat = nil
+    noErrors("clic en resultado")
+end)
+
+group("10g cerrar la ventana cierra la búsqueda: las respuestas tardías no se aceptan ni reabren la ventana", function()
+    boot("Bob", "Player-2-BOB")
+    SlashCmdList.RECETARIO("buscar capa"); advance(3)
+    local nonce = searchNonce()
+    deliver(envelope(nonce, resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
+    check(ns.SearchState().n == 1, "(un resultado antes de cerrar)")
+    closeX("escape")
+    check(ns.SearchState().status == "idle" and ns.SearchState().n == 0, "cerrar descarta la búsqueda")
+    deliver(envelope(nonce, resultMsg("Otra"), "2-BOB", "3-CAR"), "CHANNEL", "Carol-Realm")
+    deliver(envelope(nonce, resultMsg(), "2-BOB", "1-ALI"), "GUILD", "Alice-Realm")
+    advance(20)
+    check(ns.SearchState().n == 0, "respuestas tardías ignoradas")
+    check(not RecetarioFrame:IsShown() and not RecetarioFinder:IsShown(), "no se vuelve a abrir nada")
+    -- X con el panel abierto
+    SlashCmdList.RECETARIO("buscar capa"); advance(4)
+    local n2 = searchNonce()
+    closeX("X")
+    deliver(envelope(n2, resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
+    check(ns.SearchState().n == 0 and not RecetarioFrame:IsShown(), "también con la X")
+    -- una búsqueda nueva sustituye a la anterior: el nonce viejo ya no vale
+    SlashCmdList.RECETARIO("buscar capa"); advance(4)
+    local n3 = searchNonce()
+    check(n3 ~= nil, "búsqueda nueva")
+    ns.Search("espada"); advance(4)
+    deliver(envelope(n3, resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
+    check(ns.SearchState().n == 0, "el nonce de la búsqueda anterior ya no vale")
+    noErrors("cerrar")
+end)
+
+group("10h con /rec chat se avisa en el chat; si no, nada (solo registro); el botón del pie abre el panel", function()
+    boot("Bob", "Player-2-BOB")
+    SlashCmdList.RECETARIO("buscar capa"); advance(3)
+    deliver(envelope(searchNonce(), resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
+    check(#CHAT == 0, "silencio en el chat por defecto")
+    advance(13)
+    check(#CHAT == 0, "y al terminar")
+    SlashCmdList.RECETARIO("chat"); CHAT = {}
+    advance(4)
+    SlashCmdList.RECETARIO("buscar espada"); advance(3)
+    check(chatHas("buscando"), "con /rec chat sí avisa")
+    allChatClean()
+    -- botón «Buscar artesanos» del pie
+    closeX("X")
+    ns.ShowData("Alice", { owner = "Alice", name = "Alquimia", cats = { "C" }, recipes = { { id = 1, cat = 1, diff = 1, icon = 1, name = "R", reag = {} } } })
+    ns.UserOpen(); ns.ShowData("Alice", { owner = "Alice", name = "Alquimia", cats = { "C" }, recipes = { { id = 1, cat = 1, diff = 1, icon = 1, name = "R", reag = {} } } })
+    RecetarioFrame.findBtn.scripts.OnClick()
+    check(RecetarioFinder:IsShown(), "el botón del pie abre el buscador")
+    SlashCmdList.RECETARIO("buscar")
+    check(RecetarioFinder:IsShown(), "/rec buscar sin texto abre el panel")
+    noErrors("chat y botón")
+end)
+
 group("8a el código no usa funciones peligrosas", function()
     local banned = { "loadstring", "loadfile", "dofile", "RunScript", "setfenv", "getfenv", "require", "os%.execute", "io%.", "os%.remove",
         "SendChatMessage", "RunMacro", "RunMacroText", "ConsoleExec", "SetCVar", "ReloadUI", "Logout", "Quit", "CreateMacro", "EditMacro",

@@ -11,6 +11,15 @@ local T = es and {
     DIFF = { [0] = "Óptima", "Media", "Fácil", "Trivial" },
     LOADING = "Cargando recetas", WAITING = "Esperando respuesta… %d s", CHUNKS = "Trozos recibidos: %d de %d",
     CANCEL = "Cancelar", RETRY = "Reintentar", CLOSE = "Cerrar",
+    FIND = "Buscar artesanos", FTITLE = "Buscar artesanos",
+    FSUB = "Escribe una profesión o un objeto («encantamiento», «capa»). Se pregunta en vivo a los jugadores conectados con Recetario.",
+    FPLACE = "Profesión, objeto o receta", FGO = "Buscar", FBACK = "Volver a las recetas",
+    FSEARCHING = "Buscando… %d respuestas", FSEARCHING1 = "Buscando… 1 respuesta", FFOUND = "%d artesanos encontrados",
+    FFOUND1 = "1 artesano encontrado", FIDLE = "Escribe al menos 2 letras y pulsa Intro.",
+    FSHORT = "Escribe al menos 2 letras.", FCOOL = "Espera unos segundos entre búsquedas.",
+    FNOBODY = "Nadie ha respondido.\n\nSolo responden jugadores conectados que tengan Recetario y alguna profesión con coincidencias. Puede que la búsqueda no llegue a jugadores de otro reino de origen.",
+    FNOROUTE = "No hay por dónde preguntar.\n\nLa búsqueda usa el canal oculto de Recetario, la hermandad y el grupo, y ahora no hay ninguno disponible. Prueba de nuevo en unos segundos.",
+    FRECIPES = "%d recetas", FHINT = "Clic en un resultado para ver su lista completa · rueda del ratón para ver más",
 } or {
     SEARCH = "Search recipe, category or reagent", ALL = "All", RECIPES = "%d of %d recipes", REAGENTS = "Reagents", WHISPER = "Whisper",
     LEVEL = "Level %d", EMPTY = "No results", INFO = "Information", NREAG = "%d reagents", ONEREAG = "1 reagent",
@@ -18,6 +27,15 @@ local T = es and {
     DIFF = { [0] = "Optimal", "Medium", "Easy", "Trivial" },
     LOADING = "Loading recipes", WAITING = "Waiting for a reply… %d s", CHUNKS = "Chunks received: %d of %d",
     CANCEL = "Cancel", RETRY = "Retry", CLOSE = "Close",
+    FIND = "Find crafters", FTITLE = "Find crafters",
+    FSUB = "Type a profession or an item (\"enchanting\", \"cloak\"). Players online with Recetario are asked live.",
+    FPLACE = "Profession, item or recipe", FGO = "Search", FBACK = "Back to recipes",
+    FSEARCHING = "Searching… %d replies", FSEARCHING1 = "Searching… 1 reply", FFOUND = "%d crafters found",
+    FFOUND1 = "1 crafter found", FIDLE = "Type at least 2 letters and press Enter.",
+    FSHORT = "Type at least 2 letters.", FCOOL = "Wait a few seconds between searches.",
+    FNOBODY = "Nobody replied.\n\nOnly online players running Recetario with a matching profession answer. The search may not reach players from another home realm.",
+    FNOROUTE = "Nowhere to ask.\n\nThe search uses Recetario's hidden channel, your guild and your group, and none is available right now. Try again in a few seconds.",
+    FRECIPES = "%d recipes", FHINT = "Click a result to see their full list · mouse wheel for more",
 }
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
@@ -991,12 +1009,188 @@ local function createFrame()
         rebuildList()
     end)
     frame.collapseBtn = collapse
+    local findBtn = makeButton(frame, 132, 28, T.FIND, false)
+    findBtn:SetPoint("RIGHT", collapse, "LEFT", -8, 0)
+    findBtn:SetScript("OnClick", function() ns.OpenFinder("") end)
+    frame.findBtn = findBtn
     -- aviso de datos de caché / antiguos (naranja, entre el contador y los botones)
     frame.notice = fs(frame, 12, { 1, 0.65, 0.2 })
     frame.notice:SetPoint("LEFT", frame.count, "RIGHT", 24, 0)
-    frame.notice:SetPoint("RIGHT", collapse, "LEFT", -14, 0)
+    frame.notice:SetPoint("RIGHT", findBtn, "LEFT", -14, 0)
     frame.notice:SetJustifyH("LEFT")
     frame.notice:SetWordWrap(false)
+end
+
+--------------------------------------------------------------------------
+-- Buscador de artesanos (v0.11.0): panel que cubre la ventana. Core.lua hace la búsqueda en vivo
+-- (ns.Search / ns.SearchState / ns.OpenCrafter) y avisa con ns.FinderUpdate cada vez que cambia algo.
+--------------------------------------------------------------------------
+local finder
+local FROWS, FROW_H = 8, 46
+local fOffset = 0
+
+local function whisperName(name)
+    -- solo un nombre de jugador (sin espacios, barras ni códigos): nunca se arma un comando con texto ajeno
+    local who = tostring(name or ""):gsub("[%c%s|/]", "")
+    if who ~= "" then ChatFrame_OpenChat("/w " .. who .. " ") end
+end
+
+local function renderFinder(msgOverride)
+    if not finder then return end
+    local st = ns.SearchState()
+    local n = st.n or 0
+    local msg
+    if msgOverride then msg = msgOverride
+    elseif st.status == "searching" then msg = (n == 1) and T.FSEARCHING1 or T.FSEARCHING:format(n)
+    elseif st.status == "done" or st.status == "noroute" then
+        msg = (n == 1) and T.FFOUND1 or (n > 1 and T.FFOUND:format(n) or "")
+    else msg = T.FIDLE end
+    finder.status:SetText(msg)
+    if st.status == "searching" then finder.status:SetTextColor(GOLD_HI[1], GOLD_HI[2], GOLD_HI[3])
+    else finder.status:SetTextColor(MUTED[1], MUTED[2], MUTED[3]) end
+    local maxOff = math.max(0, n - FROWS)
+    fOffset = math.max(0, math.min(maxOff, fOffset))
+    for i = 1, FROWS do
+        local row, r = finder.rows[i], st.results[fOffset + i]
+        row.res = r
+        row:SetShown(r ~= nil)
+        if r then
+            row.name:SetText(r.who)
+            row.prof:SetText(r.prof)
+            local lv = (r.cur and r.max) and (r.cur .. " / " .. r.max .. "  ·  ") or ""
+            local ex = (#r.ex > 0) and ("  ·  " .. table.concat(r.ex, ", ")) or ""
+            row.info:SetText(lv .. T.FRECIPES:format(r.count) .. ex)
+        end
+    end
+    -- sin resultados al terminar: explicación clara; sin canal ni grupo: otra
+    local empty = (n == 0) and ((st.status == "done" and T.FNOBODY) or (st.status == "noroute" and T.FNOROUTE)) or ""
+    finder.empty:SetText(empty or "")
+    finder.hint:SetShown(n > 0)
+end
+
+local function runSearch()
+    local ok, why = ns.Search(finder.edit:GetText() or "")
+    if not ok then renderFinder(why == "cooldown" and T.FCOOL or T.FSHORT) else fOffset = 0; renderFinder() end
+end
+
+local function createFinder()
+    if not frame then createFrame() end
+    finder = CreateFrame("Frame", "RecetarioFinder", frame)
+    finder:SetPoint("TOPLEFT", 1, -1)
+    finder:SetPoint("BOTTOMRIGHT", -1, 1)
+    finder:SetFrameLevel(frame:GetFrameLevel() + 50)
+    finder:EnableMouse(true)
+    finder:EnableMouseWheel(true)
+    local bg = rect(finder, "BACKGROUND", 0.055, 0.055, 0.067, 1)
+    bg:SetAllPoints()
+    local head = grad(finder:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { 1, 1, 1, 0.045 }, { 1, 1, 1, 0 })
+    head:SetPoint("TOPLEFT"); head:SetPoint("TOPRIGHT"); head:SetHeight(HEAD_H - 1)
+    local accent = rect(finder, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.9)
+    accent:SetSize(3, 44); accent:SetPoint("TOPLEFT", 17, -17)
+    finder.title = fs(finder, 21, { 1, 1, 1 })
+    finder.title:SetPoint("TOPLEFT", 31, -16)
+    finder.title:SetText(T.FTITLE)
+    finder.sub = fs(finder, 12, MUTED)
+    finder.sub:SetPoint("TOPLEFT", finder.title, "BOTTOMLEFT", 0, -8)
+    finder.sub:SetWidth(W - 260)
+    finder.sub:SetWordWrap(false)
+    finder.sub:SetText(T.FSUB)
+    local top = grad(finder:CreateTexture(nil, "ARTWORK"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.45 }, { GOLD[1], GOLD[2], GOLD[3], 0.05 })
+    top:SetPoint("TOPLEFT", 0, -HEAD_H); top:SetPoint("TOPRIGHT", 0, -HEAD_H); top:SetHeight(1)
+
+    local close = makeButton(finder, 28, 28, "×", false)
+    close:SetPoint("TOPRIGHT", -10, -10)
+    close:SetScript("OnClick", function() frame:Hide() end)
+    finder.back = makeButton(finder, 150, 28, T.FBACK, false)
+    finder.back:SetPoint("RIGHT", close, "LEFT", -8, 0)
+    finder.back:SetScript("OnClick", function() finder:Hide() end)
+
+    -- campo de texto (mismo estilo que el buscador de recetas) y botón Buscar
+    local edit = CreateFrame("EditBox", "RecetarioFinderBox", finder)
+    edit:SetSize(W - 64 - 130, 34)
+    edit:SetPoint("TOPLEFT", 32, -(HEAD_H + 18))
+    edit:SetAutoFocus(false)
+    edit:SetFont(FONT, 14, "")
+    edit:SetTextColor(TEXT[1], TEXT[2], TEXT[3])
+    edit:SetTextInsets(14, 14, 0, 0)
+    edit:SetMaxLetters(30)
+    edit.bg = grad(edit:CreateTexture(nil, "BACKGROUND"), "VERTICAL", { 1, 1, 1, 0.075 }, { 1, 1, 1, 0.03 })
+    edit.bg:SetAllPoints()
+    edit.edge = border(edit, 1, 1, 1, 0.10)
+    edit.placeholder = fs(edit, 14, MUTED)
+    edit.placeholder:SetPoint("LEFT", 14, 0)
+    edit.placeholder:SetText(T.FPLACE)
+    edit:SetScript("OnTextChanged", function(self) self.placeholder:SetShown((self:GetText() or "") == "") end)
+    edit:SetScript("OnEnterPressed", function(self) self:ClearFocus(); runSearch() end)
+    edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    edit:SetScript("OnEditFocusGained", function(self) setBorder(self.edge, GOLD[1], GOLD[2], GOLD[3], 0.50) end)
+    edit:SetScript("OnEditFocusLost", function(self) setBorder(self.edge, 1, 1, 1, 0.10) end)
+    finder.edit = edit
+    finder.go = makeButton(finder, 112, 34, T.FGO, true)
+    finder.go:SetPoint("LEFT", edit, "RIGHT", 10, 0)
+    finder.go:SetScript("OnClick", runSearch)
+
+    finder.status = fs(finder, 13, MUTED)
+    finder.status:SetPoint("TOPLEFT", edit, "BOTTOMLEFT", 2, -14)
+
+    -- lista de resultados (se va llenando); rueda del ratón para ver más
+    finder.rows = {}
+    local listTop = HEAD_H + 18 + 34 + 44
+    for i = 1, FROWS do
+        local row = CreateFrame("Button", nil, finder)
+        row:SetSize(W - 64 - 2, FROW_H - 4)
+        row:SetPoint("TOPLEFT", 32, -(listTop + (i - 1) * FROW_H))
+        row.bg = rect(row, "BACKGROUND", 1, 1, 1, 0.035); row.bg:SetAllPoints()
+        row.edge = border(row, 1, 1, 1, 0.07)
+        row.hl = rect(row, "HIGHLIGHT", GOLD[1], GOLD[2], GOLD[3], 0.10); row.hl:SetAllPoints()
+        row.bar = rect(row, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.8)
+        row.bar:SetSize(2, FROW_H - 12); row.bar:SetPoint("LEFT", 0, 0)
+        row.name = fs(row, 14, { 1, 1, 1 })
+        row.name:SetPoint("TOPLEFT", 16, -7)
+        row.prof = fs(row, 13, GOLD_HI)
+        row.prof:SetPoint("LEFT", row.name, "RIGHT", 14, 0)
+        row.info = fs(row, 11, MUTED)
+        row.info:SetPoint("BOTTOMLEFT", 16, 7)
+        row.info:SetWidth(W - 64 - 160)
+        row.info:SetWordWrap(false)
+        row.whisper = makeButton(row, 96, 26, T.WHISPER, false)
+        row.whisper:SetPoint("RIGHT", -10, 0)
+        row.whisper:SetScript("OnClick", function() if row.res then whisperName(row.res.who) end end)
+        -- clic en la fila: lista completa con la petición de siempre (abre la ventana normal de recetas)
+        row:SetScript("OnClick", function() if row.res then ns.OpenCrafter(row.res) end end)
+        row:Hide()
+        finder.rows[i] = row
+    end
+    finder.empty = fs(finder, 14, MUTED, "CENTER")
+    finder.empty:SetPoint("TOP", finder, "TOP", 0, -(listTop + 90))
+    finder.empty:SetWidth(560)
+    finder.empty:SetWordWrap(true)
+    finder.hint = fs(finder, 11, MUTED)
+    finder.hint:SetPoint("BOTTOMLEFT", 32, 14)
+    finder.hint:SetText(T.FHINT)
+    finder:SetScript("OnMouseWheel", function(_, delta) fOffset = fOffset - delta; renderFinder() end)
+    finder:Hide()
+end
+
+function ns.FinderUpdate() if finder and finder:IsShown() then renderFinder() end end
+function ns.FinderHide() if finder then finder:Hide() end end
+function ns.FinderShown() return finder ~= nil and finder:IsShown() and true or false end
+
+-- /rec buscar [texto] y el botón «Buscar artesanos»: abre el panel y, si hay texto, busca
+function ns.OpenFinder(text)
+    ns.UserOpen()
+    if not frame then createFrame() end
+    ns.InstallHide()
+    if not finder then createFinder() end
+    -- si hay una carga en curso, el panel la cubre sin cancelarla
+    finder.back:SetEnabled(state.data ~= nil)
+    if (text or "") ~= "" then finder.edit:SetText(ns.CleanSearch and ns.CleanSearch(text) or "") end
+    finder:Show()
+    frame:Show()
+    frame:Raise()
+    fOffset = 0
+    renderFinder()
+    if (text or "") ~= "" then runSearch() end
 end
 
 --------------------------------------------------------------------------
@@ -1081,6 +1275,9 @@ function ns.InstallHide()
     if not frame then return end
     frame:SetScript("OnHide", function()
         openUntil = 0
+        -- (v0.11.0) cerrar la ventana cierra el buscador: las respuestas que lleguen después se ignoran
+        if ns.SearchCancel then pcall(ns.SearchCancel, "ventana cerrada (X o Escape)") end
+        if finder then finder:Hide() end
         local wasLoading = ld.status == "loading"
         ns.LoadCancel()
         if loader then stopLoad() end
@@ -1142,6 +1339,7 @@ function ns.LoadStart(info)
     ld = { status = "loading", target = plain(info.target, 64), prof = plain(info.prof, 60), step = info.step or "",
         t0 = GetTime(), onCancel = info.onCancel, onRetry = info.onRetry }
     state.data = nil
+    if finder then finder:Hide() end
     local class
     if info.guid and GetPlayerInfoByGUID then
         local okc, _, _, eng = pcall(GetPlayerInfoByGUID, info.guid)
@@ -1201,6 +1399,7 @@ function ns.ShowData(sender, data)
     -- las recetas sustituyen a la carga en la misma ventana (sin cerrarla ni volver a abrirla)
     if ld.status then ld.status = nil end
     if loader then loader:Hide() end
+    if finder then finder:Hide() end
     -- el nombre del jugador y los textos que se pintan nunca llevan «|» (colores, enlaces |H, texturas |T)
     local plain = ns.Plain or function(s) return (tostring(s or ""):gsub("|", "")) end
     local owner = plain(data.owner or sender, 64)
