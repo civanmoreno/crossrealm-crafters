@@ -1,15 +1,20 @@
 # Changelog
 
+## 1.0.1
+- Renamed the addon from "Recetario" to "Crafter Finder" (folder, .toc, texts, globals, addon-message prefix and hidden channel).
+- Commands: `/cf` and `/crafterfinder` (`/rec` kept as an alias).
+- Saved data is migrated automatically from `RecetarioDB` to `CrafterFinderDB`.
+
 ## 1.0.0
 First public release.
-- Clicking a profession link in chat opens Recetario's own window with that player's recipes (no need to open the native profession window).
+- Clicking a profession link in chat opens Crafter Finder's own window with that player's recipes (no need to open the native profession window).
 - Your own recipes are saved automatically for every profession, with a tab per profession.
 - Crafter search: find players who can craft something, with profession filter and "view recipes".
-- Minimap button (left click: crafter search, right click: your recipes, drag to move, `/rec minimapa` to hide).
+- Minimap button (left click: crafter search, right click: your recipes, drag to move, `/cf minimapa` to hide).
 - Cache of other players' recipes, shown with a notice and date when the owner is offline.
-- Players from other home realms: reached through hidden addon messages (the other player needs Recetario).
+- Players from other home realms: reached through hidden addon messages (the other player needs Crafter Finder).
 - Safety limits on incoming messages, searches, replies and saved data.
-- Removed all debug/diagnostic code (`/rec log`, `/rec diag`, detailed logs).
+- Removed all debug/diagnostic code (`/cf log`, `/cf diag`, detailed logs).
 
 ## 0.12.x
 - 0.12.3: tabs for all your professions, safer saving, search limits raised to 6.

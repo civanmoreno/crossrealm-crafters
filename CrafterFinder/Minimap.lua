@@ -1,7 +1,7 @@
--- Recetario: botón del minimapa. Sin librerías externas.
+-- Crafter Finder: botón del minimapa. Sin librerías externas.
 -- Clic izquierdo: abre/cierra el buscador de artesanos. Clic derecho: abre/cierra la ventana principal.
--- Arrastrar: mueve el botón alrededor del minimapa (ángulo guardado en RecetarioDB.minimap.angle).
--- /rec minimapa: muestra u oculta el botón (RecetarioDB.minimap.hide). Entrada también en el menú de addons si existe.
+-- Arrastrar: mueve el botón alrededor del minimapa (ángulo guardado en CrafterFinderDB.minimap.angle).
+-- /cf minimapa: muestra u oculta el botón (CrafterFinderDB.minimap.hide). Entrada también en el menú de addons si existe.
 local ADDON, ns = ...
 
 local es = false
@@ -10,21 +10,21 @@ do
     es = ok and (loc == "esES" or loc == "esMX")
 end
 local T = es and {
-    TITLE = "Recetario",
+    TITLE = "Crafter Finder",
     LEFT = "Clic izquierdo: buscar artesanos",
     RIGHT = "Clic derecho: mis recetas (ventana principal)",
     DRAG = "Arrastrar: mover el botón",
-    HIDE = "/rec minimapa: ocultar este botón",
-    HIDDEN = "Recetario: botón del minimapa oculto (/rec minimapa para mostrarlo)",
-    SHOWN = "Recetario: botón del minimapa visible",
+    HIDE = "/cf minimapa: ocultar este botón",
+    HIDDEN = "Crafter Finder: botón del minimapa oculto (/cf minimapa para mostrarlo)",
+    SHOWN = "Crafter Finder: botón del minimapa visible",
 } or {
-    TITLE = "Recetario",
+    TITLE = "Crafter Finder",
     LEFT = "Left-click: find crafters",
     RIGHT = "Right-click: my recipes (main window)",
     DRAG = "Drag: move the button",
-    HIDE = "/rec minimap: hide this button",
-    HIDDEN = "Recetario: minimap button hidden (/rec minimap to show it)",
-    SHOWN = "Recetario: minimap button shown",
+    HIDE = "/cf minimap: hide this button",
+    HIDDEN = "Crafter Finder: minimap button hidden (/cf minimap to show it)",
+    SHOWN = "Crafter Finder: minimap button shown",
 }
 
 local ICON = "Interface\\Icons\\Trade_BlackSmithing" -- martillo y yunque; mismo icono en el menú de addons
@@ -32,9 +32,9 @@ local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
 local button
 
 local function cfg()
-    if type(RecetarioDB) ~= "table" then return nil end
-    if type(RecetarioDB.minimap) ~= "table" then RecetarioDB.minimap = {} end
-    local m = RecetarioDB.minimap
+    if type(CrafterFinderDB) ~= "table" then return nil end
+    if type(CrafterFinderDB.minimap) ~= "table" then CrafterFinderDB.minimap = {} end
+    local m = CrafterFinderDB.minimap
     if type(m.angle) ~= "number" then m.angle = 225 end
     return m
 end
@@ -90,7 +90,7 @@ ns.MinimapClick = click
 
 local function create()
     if button or not Minimap then return end
-    button = CreateFrame("Button", "RecetarioMinimapButton", Minimap)
+    button = CreateFrame("Button", "CrafterFinderMinimapButton", Minimap)
     button:SetSize(31, 31)
     button:SetFrameStrata("MEDIUM")
     button:SetFrameLevel(8)
@@ -129,7 +129,7 @@ function ns.MinimapRefresh()
     end
 end
 
--- /rec minimapa
+-- /cf minimapa
 function ns.MinimapToggle()
     local m = cfg()
     if not m then return nil end

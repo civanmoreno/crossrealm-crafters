@@ -1,8 +1,8 @@
--- Recetario: datos, captura de recetas propias y protocolo por mensajes ocultos de addon.
+-- Crafter Finder: datos, captura de recetas propias y protocolo por mensajes ocultos de addon.
 local ADDON, ns = ...
-_G.RecetarioNS = ns
+_G.CrafterFinderNS = ns
 
-ns.PREFIX = "Recetario"
+ns.PREFIX = "CrafterFinder"
 local PAYLOAD = 225      -- bytes de datos por mensaje (límite 255 incluyendo el prefijo)
 local SEND_INTERVAL = 0.3   -- ~3,3 mensajes/s (≈750 B/s): por debajo del límite de ChatThrottleLib (800 B/s)
 local REPLY_TIMEOUT = 5
@@ -22,70 +22,70 @@ local MAX_CACHE_TIMERS = 3    -- respuestas de caché programadas a la vez
 
 local es = (GetLocale() or ""):sub(1, 2) == "es"
 local L = es and {
-    LOADING = "Recetario: recibiendo recetas de %s… (%d/%d)",
-    LOADED = "Recetario: recibidas %d recetas de %s.",
-    LOADED_CACHE = "Recetario: recibidas %d recetas de %s DE CACHÉ (las envió %s; datos del %s, puede que ya no estén al día).",
+    LOADING = "Crafter Finder: recibiendo recetas de %s… (%d/%d)",
+    LOADED = "Crafter Finder: recibidas %d recetas de %s.",
+    LOADED_CACHE = "Crafter Finder: recibidas %d recetas de %s DE CACHÉ (las envió %s; datos del %s, puede que ya no estén al día).",
     NOTICE_CACHE = "DATOS DE CACHÉ: los envió %s (no el dueño). Guardados el %s; pueden no estar al día.",
     NOTICE_OLD = "DATOS ANTIGUOS: guardados el %s de una consulta anterior; pueden no estar al día.",
-    NO_ADDON = "Recetario: no se pudieron obtener las recetas de %s (el servidor no devolvió datos y no tiene Recetario). Inténtalo de nuevo.",
-    API_ASK = "Recetario: pidiendo al juego las recetas de %s…",
-    API_OK = "Recetario: el juego devolvió %d recetas de %s (sin necesitar su addon).",
-    API_FAIL = "Recetario: el servidor no devolvió datos de la profesión de %s. Probando el respaldo por mensajes de addon (solo funciona si tiene Recetario).",
-    NO_DATA = "Recetario: %s aún no ha abierto su profesión con el addon. No hay más vías para ver sus recetas.",
-    NO_OWN = "Recetario: abre una de tus profesiones para guardar tus recetas.",
-    SAVED = "Recetario: guardadas %d recetas de %s.",
-    HELP = "Recetario: /rec (mis recetas) · /rec buscar texto (buscar artesanos) · /rec minimapa (botón del minimapa) · /rec ver Nombre · /rec reino [Nombre] · /rec canal (canal oculto) · /rec chat (mensajes detallados)",
+    NO_ADDON = "Crafter Finder: no se pudieron obtener las recetas de %s (el servidor no devolvió datos y no tiene Crafter Finder). Inténtalo de nuevo.",
+    API_ASK = "Crafter Finder: pidiendo al juego las recetas de %s…",
+    API_OK = "Crafter Finder: el juego devolvió %d recetas de %s (sin necesitar su addon).",
+    API_FAIL = "Crafter Finder: el servidor no devolvió datos de la profesión de %s. Probando el respaldo por mensajes de addon (solo funciona si tiene Crafter Finder).",
+    NO_DATA = "Crafter Finder: %s aún no ha abierto su profesión con el addon. No hay más vías para ver sus recetas.",
+    NO_OWN = "Crafter Finder: abre una de tus profesiones para guardar tus recetas.",
+    SAVED = "Crafter Finder: guardadas %d recetas de %s.",
+    HELP = "Crafter Finder: /cf (mis recetas) · /cf buscar texto (buscar artesanos) · /cf minimapa (botón del minimapa) · /cf ver Nombre · /cf reino [Nombre] · /cf canal (canal oculto) · /cf chat (mensajes detallados)",
     LOAD_GAME = "Pidiendo al juego…", LOAD_ADDON = "Preguntando a %s por el addon…",
     LOAD_RECV = "Recibiendo las recetas de %s…",
     FAIL_TITLE = "No se pudieron obtener las recetas",
-    FAIL_NOADDON = "El servidor no devolvió datos de %s y no respondió por el addon.\n\nQué puedes hacer: pídele que instale Recetario (y abra su profesión una vez), o haz grupo o hermandad con %s y pulsa Reintentar.",
-    FAIL_NODATA = "%s tiene Recetario, pero aún no ha abierto esa profesión con el addon.\n\nQué puedes hacer: pídele que abra su profesión una vez y pulsa Reintentar.",
+    FAIL_NOADDON = "El servidor no devolvió datos de %s y no respondió por el addon.\n\nQué puedes hacer: pídele que instale Crafter Finder (y abra su profesión una vez), o haz grupo o hermandad con %s y pulsa Reintentar.",
+    FAIL_NODATA = "%s tiene Crafter Finder, pero aún no ha abierto esa profesión con el addon.\n\nQué puedes hacer: pídele que abra su profesión una vez y pulsa Reintentar.",
     FAIL_STALL = "La respuesta de %s se interrumpió (llegaron %d de %d trozos).\n\nQué puedes hacer: pulsa Reintentar; si se repite, haz grupo o hermandad con esa persona.",
     REALM_WORD = "reino de origen", REALM_WORD_SHORT = "Reino de origen",
     REALM_SAME_SHORT = "igual que el tuyo", REALM_DIFF_SHORT = "distinto del tuyo (%s)",
     REALM_SAME_NOTE = "mismo reino de origen que el tuyo", REALM_DIFF_NOTE = "otro reino de origen (el tuyo es %s)",
-    REALM_NOTICE = "Recetario: %s: %s%s.",
-    REALM_OWN = "Recetario: tu %s.",
-    REALM_NO_OWN = "Recetario: no se pudo leer tu GUID.",
-    REALM_HINT = "Recetario: selecciona a un jugador o escribe /rec reino Nombre.",
-    REALM_UNKNOWN = "Recetario: no conozco el GUID de %s (necesito verlo en el chat, el grupo, como objetivo o haber abierto su enlace).",
-    REALM_SELF = "Recetario: ese eres tú.",
-    REALM_OTHER = "Recetario: %s: %s — %s",
+    REALM_NOTICE = "Crafter Finder: %s: %s%s.",
+    REALM_OWN = "Crafter Finder: tu %s.",
+    REALM_NO_OWN = "Crafter Finder: no se pudo leer tu GUID.",
+    REALM_HINT = "Crafter Finder: selecciona a un jugador o escribe /cf reino Nombre.",
+    REALM_UNKNOWN = "Crafter Finder: no conozco el GUID de %s (necesito verlo en el chat, el grupo, como objetivo o haber abierto su enlace).",
+    REALM_SELF = "Crafter Finder: ese eres tú.",
+    REALM_OTHER = "Crafter Finder: %s: %s — %s",
     REALM_SAME_FULL = "mismo reino de origen: el enlace normal debería abrir",
-    REALM_DIFF_FULL = "otro reino de origen: solo funciona si tiene Recetario",
+    REALM_DIFF_FULL = "otro reino de origen: solo funciona si tiene Crafter Finder",
     REALM_TIP = "Reino de origen %s",
 } or {
-    LOADING = "Recetario: receiving recipes from %s… (%d/%d)",
-    LOADED = "Recetario: received %d recipes from %s.",
-    LOADED_CACHE = "Recetario: received %d recipes of %s FROM CACHE (sent by %s; data from %s, may be outdated).",
+    LOADING = "Crafter Finder: receiving recipes from %s… (%d/%d)",
+    LOADED = "Crafter Finder: received %d recipes from %s.",
+    LOADED_CACHE = "Crafter Finder: received %d recipes of %s FROM CACHE (sent by %s; data from %s, may be outdated).",
     NOTICE_CACHE = "CACHED DATA: sent by %s (not the owner). Saved %s; may be outdated.",
     NOTICE_OLD = "OLD DATA: saved %s from an earlier lookup; may be outdated.",
-    NO_ADDON = "Recetario: could not get %s's recipes (the server returned no data and they don't run Recetario). Try again.",
-    API_ASK = "Recetario: asking the game for %s's recipes…",
-    API_OK = "Recetario: the game returned %d recipes of %s (no addon needed).",
-    API_FAIL = "Recetario: the server returned no profession data for %s. Trying the addon-message fallback (only works if they run Recetario).",
-    NO_DATA = "Recetario: %s has not opened their profession with the addon yet. No other way to see their recipes.",
-    NO_OWN = "Recetario: open one of your professions to save your recipes.",
-    SAVED = "Recetario: saved %d recipes of %s.",
-    HELP = "Recetario: /rec (my recipes) · /rec search text (find crafters) · /rec view Name · /rec reino [Name] (home realm) · /rec chat (verbose chat messages)",
+    NO_ADDON = "Crafter Finder: could not get %s's recipes (the server returned no data and they don't run Crafter Finder). Try again.",
+    API_ASK = "Crafter Finder: asking the game for %s's recipes…",
+    API_OK = "Crafter Finder: the game returned %d recipes of %s (no addon needed).",
+    API_FAIL = "Crafter Finder: the server returned no profession data for %s. Trying the addon-message fallback (only works if they run Crafter Finder).",
+    NO_DATA = "Crafter Finder: %s has not opened their profession with the addon yet. No other way to see their recipes.",
+    NO_OWN = "Crafter Finder: open one of your professions to save your recipes.",
+    SAVED = "Crafter Finder: saved %d recipes of %s.",
+    HELP = "Crafter Finder: /cf (my recipes) · /cf search text (find crafters) · /cf view Name · /cf reino [Name] (home realm) · /cf chat (verbose chat messages)",
     LOAD_GAME = "Asking the game…", LOAD_ADDON = "Asking %s through the addon…",
     LOAD_RECV = "Receiving %s's recipes…",
     FAIL_TITLE = "Could not get the recipes",
-    FAIL_NOADDON = "The server returned no data for %s and they did not answer through the addon.\n\nWhat you can do: ask them to install Recetario (and open their profession once), or group up or join a guild with %s and press Retry.",
-    FAIL_NODATA = "%s runs Recetario but has not opened that profession with the addon yet.\n\nWhat you can do: ask them to open their profession once and press Retry.",
+    FAIL_NOADDON = "The server returned no data for %s and they did not answer through the addon.\n\nWhat you can do: ask them to install Crafter Finder (and open their profession once), or group up or join a guild with %s and press Retry.",
+    FAIL_NODATA = "%s runs Crafter Finder but has not opened that profession with the addon yet.\n\nWhat you can do: ask them to open their profession once and press Retry.",
     FAIL_STALL = "%s's reply was interrupted (%d of %d chunks arrived).\n\nWhat you can do: press Retry; if it keeps happening, group up or join a guild with them.",
     REALM_WORD = "home realm", REALM_WORD_SHORT = "Home realm",
     REALM_SAME_SHORT = "same as yours", REALM_DIFF_SHORT = "different from yours (%s)",
     REALM_SAME_NOTE = "same home realm as yours", REALM_DIFF_NOTE = "other home realm (yours is %s)",
-    REALM_NOTICE = "Recetario: %s: %s%s.",
-    REALM_OWN = "Recetario: your %s.",
-    REALM_NO_OWN = "Recetario: could not read your GUID.",
-    REALM_HINT = "Recetario: target a player or type /rec reino Name.",
-    REALM_UNKNOWN = "Recetario: I don't know %s's GUID (I need to see them in chat, group, as target, or have opened their link).",
-    REALM_SELF = "Recetario: that is you.",
-    REALM_OTHER = "Recetario: %s: %s — %s",
+    REALM_NOTICE = "Crafter Finder: %s: %s%s.",
+    REALM_OWN = "Crafter Finder: your %s.",
+    REALM_NO_OWN = "Crafter Finder: could not read your GUID.",
+    REALM_HINT = "Crafter Finder: target a player or type /cf reino Name.",
+    REALM_UNKNOWN = "Crafter Finder: I don't know %s's GUID (I need to see them in chat, group, as target, or have opened their link).",
+    REALM_SELF = "Crafter Finder: that is you.",
+    REALM_OTHER = "Crafter Finder: %s: %s — %s",
     REALM_SAME_FULL = "same home realm: the normal link should open",
-    REALM_DIFF_FULL = "other home realm: only works if they run Recetario",
+    REALM_DIFF_FULL = "other home realm: only works if they run Crafter Finder",
 }
 ns.L = L
 
@@ -99,12 +99,12 @@ end
 ns.Say = say
 
 -- Avisos de progreso: por defecto NO van al chat (ya se ven en la ventana de carga); solo al registro.
--- Con «/rec chat» (db.chat) se muestran completos. Un fallo definitivo con la ventana cerrada deja una línea gris discreta.
+-- Con «/cf chat» (db.chat) se muestran completos. Un fallo definitivo con la ventana cerrada deja una línea gris discreta.
 local function note(msg)
-    if RecetarioDB and RecetarioDB.chat then say(msg)  end
+    if CrafterFinderDB and CrafterFinderDB.chat then say(msg)  end
 end
 local function quiet(msg)
-    if RecetarioDB and RecetarioDB.chat then say(msg); return end
+    if CrafterFinderDB and CrafterFinderDB.chat then say(msg); return end
     msg = tostring(msg):gsub("%c", " "):gsub("|", "||")
     local shown = ns.WindowShown and ns.WindowShown()
     if not shown then DEFAULT_CHAT_FRAME:AddMessage("|cff808080Rec ›|r |cff9a9a9a" .. msg .. "|r") end
@@ -536,7 +536,7 @@ local function fmtDate(t)
 end
 
 -- canal oculto compartido (respaldo cuando el susurro de addon no llega entre reinos)
-local CHANNEL = "RecetarioNet"
+local CHANNEL = "CrafterFinderNet"
 local CHAN_PAYLOAD = 180      -- bytes de datos por mensaje de canal (el sobre N^dest^src^nonce^ ocupa ~40)
 local CHAN_TIMEOUT = 10       -- espera total si se usa el canal (las cachés responden con retraso)
 local CACHE_DELAY = 2         -- los que responden desde caché esperan 2-4 s por si responde el dueño
@@ -987,7 +987,7 @@ function ns.Search(text)
     local msg = "S^" .. clean(q)
     if useChan then enqueue(envelope("-", nonce, msg), nil, true) end
     for _, dist in ipairs(routes) do enqueue(envelope("-", nonce, msg), nil, dist) end
-    note(("Recetario: buscando «%s»…"):format(q))
+    note(("Crafter Finder: buscando «%s»…"):format(q))
     C_Timer.After(SEARCH_WINDOW, function()
         if curSearch == s and s.status == "searching" then
             s.status = "done"
@@ -1666,7 +1666,7 @@ local function finishApi(try, reason)
     return false
 end
 
--- Devuelve true si el clic queda atendido por Recetario.
+-- Devuelve true si el clic queda atendido por Crafter Finder.
 local function startApi(link, text, target, hint, guid, skillLine, orig, self)
     local try = { target = target, hint = hint, guid = guid, skillLine = skillLine, link = link, t = GetTime() }
     try.spellID = tonumber(tostring(link):match("^trade:[^:]+:(%d+)"))
@@ -1720,12 +1720,12 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
         end
         if ns.LoadStep then pcall(ns.LoadStep, L.LOAD_ADDON:format(plain(shortName(target), 40))) end
         -- sin aviso aquí: ns.Request prueba el respaldo por addon y, solo si tampoco responde, dice un único mensaje
-        -- si el otro no responde / no tiene Recetario, se deja abrir la ventana nativa de Blizzard
+        -- si el otro no responde / no tiene Crafter Finder, se deja abrir la ventana nativa de Blizzard
         local expectSeq = reqSeq + 1   -- ns.Request numera la petición del respaldo con reqSeq+1
         local function nativeFallback()
             if db and db.noNativeFallback then return end   -- solo para pruebas: dejar visible el panel de error
             if expectSeq ~= reqSeq or not orig then return end   -- un clic nuevo o cancelar la anularon
-            pcall(function() if ns.HideWindow then ns.HideWindow() end end)   -- cerrar la ventana de Recetario cancela la petición
+            pcall(function() if ns.HideWindow then ns.HideWindow() end end)   -- cerrar la ventana de Crafter Finder cancela la petición
             showNative()
             local okc, errc = pcall(ns.SecureCall, orig, self, link, text, "LeftButton")
         end
@@ -1745,7 +1745,7 @@ function ns.OnApiEvent(event)
         end
     end
 end
--- true si el clic queda atendido por Recetario (no se llama al original)
+-- true si el clic queda atendido por Crafter Finder (no se llama al original)
 local function handleTradeLink(link, text, button, orig, self)
     if type(link) ~= "string" or not link:find("^trade:") then return false end
     local target, hint, guid, skillLine, spellID = parseTradeLink(link, text)
@@ -1768,10 +1768,10 @@ local function handleTradeLink(link, text, button, orig, self)
     return true
 end
 local function wrapChatFrame(cf)
-    if not cf or cf.recetarioWrapped or not cf.GetScript then return end
+    if not cf or cf.crafterFinderWrapped or not cf.GetScript then return end
     local orig = cf:GetScript("OnHyperlinkClick")
     if not orig then return end
-    cf.recetarioWrapped = true
+    cf.crafterFinderWrapped = true
     cf:SetScript("OnHyperlinkClick", function(self, link, text, button, ...)
         -- cualquier enlace que no sea un «trade:» en texto normal (también valores secretos de Midnight) pasa
         -- directo al manejador de Blizzard, sin leerlo
@@ -1814,8 +1814,13 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
     end
     if event == "ADDON_LOADED" then
         if a1 == ADDON then
-            RecetarioDB = RecetarioDB or {}
-            db = RecetarioDB
+            -- migración desde el nombre antiguo del addon (RecetarioDB): solo si aún no hay datos nuevos
+            if CrafterFinderDB == nil then
+                local old = rawget(_G, "RecetarioDB")
+                if type(old) == "table" then CrafterFinderDB = old end
+            end
+            CrafterFinderDB = CrafterFinderDB or {}
+            db = CrafterFinderDB
             db.chars = db.chars or {}
             db.cache = db.cache or {}
             ns.db = db
@@ -1838,7 +1843,7 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         reg(ns.PREFIX)
         local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
         ns.version = (getMeta and getMeta(ADDON, "Version")) or "?"
-        note("Recetario v" .. ns.version .. " cargado")
+        note("Crafter Finder v" .. ns.version .. " cargado")
         C_Timer.After(6, ns.QueueScrape)
         wrapAllChatFrames()
         if hooksecurefunc and FCF_OpenTemporaryWindow then
@@ -1876,26 +1881,27 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
     end
 end)
 
-SLASH_RECETARIO1 = "/recetario"
-SLASH_RECETARIO2 = "/rec"
-SlashCmdList.RECETARIO = function(msg)
+SLASH_CRAFTERFINDER1 = "/crafterfinder"
+SLASH_CRAFTERFINDER2 = "/cf"
+SLASH_CRAFTERFINDER3 = "/rec"   -- alias de la costumbre anterior
+SlashCmdList.CRAFTERFINDER = function(msg)
     msg = strtrim(msg or "")
     local cmd, rest = msg:match("^(%S+)%s*(.-)$")
     cmd = cmd and cmd:lower()
     if not cmd then
         ns.ShowOwn()
     elseif cmd == "chat" then
-        if RecetarioDB then RecetarioDB.chat = not RecetarioDB.chat end
-        say(RecetarioDB and RecetarioDB.chat and "Recetario: mensajes detallados en el chat ACTIVADOS (/rec chat para quitarlos)"
-            or "Recetario: mensajes detallados en el chat desactivados (el progreso se ve en la ventana de carga)")
+        if CrafterFinderDB then CrafterFinderDB.chat = not CrafterFinderDB.chat end
+        say(CrafterFinderDB and CrafterFinderDB.chat and "Crafter Finder: mensajes detallados en el chat ACTIVADOS (/cf chat para quitarlos)"
+            or "Crafter Finder: mensajes detallados en el chat desactivados (el progreso se ve en la ventana de carga)")
     elseif cmd == "canal" or cmd == "channel" then
         ns.JoinChannel()
         C_Timer.After(3, function()
-            say(("Recetario: canal oculto %s → número %s (0 = no unido)"):format("RecetarioNet", tostring(ns.ChannelId())))
+            say(("Crafter Finder: canal oculto %s → número %s (0 = no unido)"):format("CrafterFinderNet", tostring(ns.ChannelId())))
         end)
     elseif cmd == "reino" or cmd == "realm" then
         local ok, err = pcall(ns.RealmCommand, rest)
-        if not ok then say("Recetario: " .. tostring(err)) end
+        if not ok then say("Crafter Finder: " .. tostring(err)) end
     elseif cmd == "minimapa" or cmd == "minimap" then
         if ns.MinimapToggle then
             local vis = ns.MinimapToggle()
@@ -1904,7 +1910,7 @@ SlashCmdList.RECETARIO = function(msg)
     elseif cmd == "buscar" or cmd == "search" then
         if ns.OpenFinder then
             local ok, err = pcall(ns.OpenFinder, rest)
-            if not ok then say("Recetario: " .. tostring(err)) end
+            if not ok then say("Crafter Finder: " .. tostring(err)) end
         end
     elseif (cmd == "ver" or cmd == "view") and rest ~= "" then
         if ns.UserOpen then ns.UserOpen() end
@@ -1963,7 +1969,7 @@ function ns.OwnTabs()
 end
 
 function ns.ShowOwn(hint, skillLine)
-    -- abrir lo propio (/rec o clic en el enlace propio) es una acción del usuario: sustituye a cualquier petición
+    -- abrir lo propio (/cf o clic en el enlace propio) es una acción del usuario: sustituye a cualquier petición
     if ns.CancelRequest then ns.CancelRequest("se abre tu propia profesión") end
     if ns.UserOpen then ns.UserOpen() end
     local me = db.chars[myKey()]

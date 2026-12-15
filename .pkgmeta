@@ -1,4 +1,4 @@
-package-as: Recetario
+package-as: CrafterFinder
 
 ignore:
   - tests

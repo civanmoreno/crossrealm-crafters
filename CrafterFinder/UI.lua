@@ -1,4 +1,4 @@
--- Recetario: ventana de recetas. Estilo minimalista oscuro (fondo SÓLIDO) con acentos dorados suaves.
+-- Crafter Finder: ventana de recetas. Estilo minimalista oscuro (fondo SÓLIDO) con acentos dorados suaves.
 -- Todo dibujado con texturas de color (sin marcos de Blizzard); lista con ScrollBox.
 -- Estructura: cabecera (jugador | profesión) · columna izquierda (buscador, filtros, lista)
 -- · panel derecho (tarjeta del objeto, información, reactivos) · pie (contador y acciones).
@@ -12,13 +12,13 @@ local T = es and {
     LOADING = "Cargando recetas", WAITING = "Esperando respuesta… %d s", CHUNKS = "Trozos recibidos: %d de %d",
     CANCEL = "Cancelar", RETRY = "Reintentar", CLOSE = "Cerrar",
     FIND = "Buscar artesanos", FTITLE = "Buscar artesanos",
-    FSUB = "Escribe una profesión o un objeto («encantamiento», «capa»). Se pregunta en vivo a los jugadores conectados con Recetario.",
+    FSUB = "Escribe una profesión o un objeto («encantamiento», «capa»). Se pregunta en vivo a los jugadores conectados con Crafter Finder.",
     FPLACE = "Profesión, objeto o receta", FGO = "Buscar", FBACK = "Volver a las recetas",
     FSEARCHING = "Buscando… %d respuestas", FSEARCHING1 = "Buscando… 1 respuesta", FFOUND = "%d artesanos encontrados",
     FFOUND1 = "1 artesano encontrado", FIDLE = "Escribe al menos 2 letras y pulsa Intro.",
     FSHORT = "Escribe al menos 2 letras.", FCOOL = "Espera unos segundos entre búsquedas.",
-    FNOBODY = "Nadie ha respondido.\n\nSolo responden jugadores conectados que tengan Recetario y alguna profesión con coincidencias. Puede que la búsqueda no llegue a jugadores de otro reino de origen.",
-    FNOROUTE = "No hay por dónde preguntar.\n\nLa búsqueda usa el canal oculto de Recetario, la hermandad y el grupo, y ahora no hay ninguno disponible. Prueba de nuevo en unos segundos.",
+    FNOBODY = "Nadie ha respondido.\n\nSolo responden jugadores conectados que tengan Crafter Finder y alguna profesión con coincidencias. Puede que la búsqueda no llegue a jugadores de otro reino de origen.",
+    FNOROUTE = "No hay por dónde preguntar.\n\nLa búsqueda usa el canal oculto de Crafter Finder, la hermandad y el grupo, y ahora no hay ninguno disponible. Prueba de nuevo en unos segundos.",
     FRECIPES = "%d recetas", FHINT = "Clic en un resultado o en «Ver recetas» para abrir su profesión · rueda del ratón para ver más",
     FCLEAR = "Limpiar", FVIEW = "Ver recetas", FFOUNDF = "%d de %d artesanos (filtrados por profesión)",
     FNOFILTER = "Ningún artesano de esa profesión.\n\nElige «Todas» para ver el resto de resultados.",
@@ -31,13 +31,13 @@ local T = es and {
     LOADING = "Loading recipes", WAITING = "Waiting for a reply… %d s", CHUNKS = "Chunks received: %d of %d",
     CANCEL = "Cancel", RETRY = "Retry", CLOSE = "Close",
     FIND = "Find crafters", FTITLE = "Find crafters",
-    FSUB = "Type a profession or an item (\"enchanting\", \"cloak\"). Players online with Recetario are asked live.",
+    FSUB = "Type a profession or an item (\"enchanting\", \"cloak\"). Players online with Crafter Finder are asked live.",
     FPLACE = "Profession, item or recipe", FGO = "Search", FBACK = "Back to recipes",
     FSEARCHING = "Searching… %d replies", FSEARCHING1 = "Searching… 1 reply", FFOUND = "%d crafters found",
     FFOUND1 = "1 crafter found", FIDLE = "Type at least 2 letters and press Enter.",
     FSHORT = "Type at least 2 letters.", FCOOL = "Wait a few seconds between searches.",
-    FNOBODY = "Nobody replied.\n\nOnly online players running Recetario with a matching profession answer. The search may not reach players from another home realm.",
-    FNOROUTE = "Nowhere to ask.\n\nThe search uses Recetario's hidden channel, your guild and your group, and none is available right now. Try again in a few seconds.",
+    FNOBODY = "Nobody replied.\n\nOnly online players running Crafter Finder with a matching profession answer. The search may not reach players from another home realm.",
+    FNOROUTE = "Nowhere to ask.\n\nThe search uses Crafter Finder's hidden channel, your guild and your group, and none is available right now. Try again in a few seconds.",
     FRECIPES = "%d recipes", FHINT = "Click a result or \"View recipes\" to open their profession · mouse wheel for more",
     FCLEAR = "Clear", FVIEW = "View recipes", FFOUNDF = "%d of %d crafters (filtered by profession)",
     FNOFILTER = "No crafters with that profession.\n\nPick \"All\" to see the other results.",
@@ -108,14 +108,14 @@ end
 -- Respaldo: GameTooltip oculto y lectura de sus líneas.
 local function linesFromTooltip(setter)
     if not scanTip then
-        scanTip = CreateFrame("GameTooltip", "RecetarioScanTooltip", UIParent, "GameTooltipTemplate")
+        scanTip = CreateFrame("GameTooltip", "CrafterFinderScanTooltip", UIParent, "GameTooltipTemplate")
     end
     scanTip:SetOwner(UIParent, "ANCHOR_NONE")
     scanTip:ClearLines()
     if not pcall(setter, scanTip) then return nil end
     local out = {}
     for i = 1, scanTip:NumLines() do
-        local L, R = _G["RecetarioScanTooltipTextLeft" .. i], _G["RecetarioScanTooltipTextRight" .. i]
+        local L, R = _G["CrafterFinderScanTooltipTextLeft" .. i], _G["CrafterFinderScanTooltipTextRight" .. i]
         local l = L and L:GetText()
         local r = R and R:GetText()
         if r == "" then r = nil end
@@ -660,7 +660,7 @@ end
 function ns.TabsState() return tabsInfo end
 
 local function createFrame()
-    frame = CreateFrame("Frame", "RecetarioFrame", UIParent)
+    frame = CreateFrame("Frame", "CrafterFinderFrame", UIParent)
     frame:SetSize(W, H)
     frame:SetPoint("CENTER")
     frame:SetFrameStrata("HIGH")
@@ -670,7 +670,7 @@ local function createFrame()
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-    tinsert(UISpecialFrames, "RecetarioFrame")
+    tinsert(UISpecialFrames, "CrafterFinderFrame")
 
     -- fondo sólido, borde dorado discreto y un segundo filete interior casi invisible
     local bg = rect(frame, "BACKGROUND", 0.055, 0.055, 0.067, 1)
@@ -788,7 +788,7 @@ local function createFrame()
     sh2:SetPoint("BOTTOMLEFT", 1, FOOT_H + 1); sh2:SetPoint("BOTTOMRIGHT", -1, FOOT_H + 1); sh2:SetHeight(8)
 
     ---------------- buscador ----------------
-    local search = CreateFrame("EditBox", "RecetarioSearchBox", frame)
+    local search = CreateFrame("EditBox", "CrafterFinderSearchBox", frame)
     search:SetSize(324, 32)
     search:SetPoint("TOPLEFT", 14, -(HEAD_H + 14))
     search:SetAutoFocus(false)
@@ -1192,7 +1192,7 @@ end
 
 local function createFinder()
     if not frame then createFrame() end
-    finder = CreateFrame("Frame", "RecetarioFinder", frame)
+    finder = CreateFrame("Frame", "CrafterFinderFinder", frame)
     finder:SetPoint("TOPLEFT", 1, -1)
     finder:SetPoint("BOTTOMRIGHT", -1, 1)
     finder:SetFrameLevel(frame:GetFrameLevel() + 50)
@@ -1223,7 +1223,7 @@ local function createFinder()
     finder.back:SetScript("OnClick", function() finder:Hide() end)
 
     -- campo de texto (mismo estilo que el buscador de recetas) y botón Buscar
-    local edit = CreateFrame("EditBox", "RecetarioFinderBox", finder)
+    local edit = CreateFrame("EditBox", "CrafterFinderFinderBox", finder)
     edit:SetSize(W - 64 - 112 - 90 - 20, 34)
     edit:SetPoint("TOPLEFT", 32, -(HEAD_H + 18))
     edit:SetAutoFocus(false)
@@ -1348,7 +1348,7 @@ function ns.FinderUpdate() if finder and finder:IsShown() then renderFinder() en
 function ns.FinderHide() if finder then finder:Hide() end end
 function ns.FinderShown() return finder ~= nil and finder:IsShown() and true or false end
 
--- /rec buscar [texto] y el botón «Buscar artesanos»: abre el panel y, si hay texto, busca
+-- /cf buscar [texto] y el botón «Buscar artesanos»: abre el panel y, si hay texto, busca
 function ns.OpenFinder(text)
     ns.UserOpen()
     if not frame then createFrame() end
@@ -1385,8 +1385,8 @@ local ld = {}            -- { status = "loading"|"error"|nil, target, prof, step
 local loader
 
 -- Regla: si el usuario cierra la ventana (X o Escape), NADA puede volver a abrirla salvo un clic nuevo
--- en un enlace o /rec. Respuestas tardías, duplicadas, reintentos y temporizadores solo pueden ACTUALIZAR una
--- ventana ya visible. Un permiso de apertura (ns.UserOpen) lo dan el clic, /rec y «Reintentar»; se retira al cerrar.
+-- en un enlace o /cf. Respuestas tardías, duplicadas, reintentos y temporizadores solo pueden ACTUALIZAR una
+-- ventana ya visible. Un permiso de apertura (ns.UserOpen) lo dan el clic, /cf y «Reintentar»; se retira al cerrar.
 local OPEN_GRACE = 40
 local openUntil = 0
 function ns.UserOpen() openUntil = GetTime() + OPEN_GRACE end
@@ -1449,7 +1449,7 @@ end
 
 -- Cerrar la ventana (X o Escape) cancela la petición en curso, con la carga o con datos ya mostrados: sus
 -- temporizadores y respuestas quedan invalidados. Se instala SIEMPRE (también si la ventana se abrió sin carga,
--- p. ej. /rec ver con datos en caché).
+-- p. ej. /cf ver con datos en caché).
 function ns.InstallHide()
     if not frame then return end
     frame:SetScript("OnHide", function()
@@ -1465,7 +1465,7 @@ function ns.InstallHide()
 end
 
 local function createLoader()
-    loader = CreateFrame("Frame", "RecetarioLoader", frame)
+    loader = CreateFrame("Frame", "CrafterFinderLoader", frame)
     loader:SetPoint("TOPLEFT", 1, -HEAD_H - 1)
     loader:SetPoint("BOTTOMRIGHT", -1, 1)
     loader:SetFrameLevel(frame:GetFrameLevel() + 40)
@@ -1566,7 +1566,7 @@ function ns.LoadFail(title, detail)
 end
 
 function ns.LoadActive() return ld.status == "loading" end
--- cierra la ventana de Recetario (p. ej. antes de dejar abrir la ventana nativa de Blizzard)
+-- cierra la ventana de Crafter Finder (p. ej. antes de dejar abrir la ventana nativa de Blizzard)
 function ns.HideWindow() if frame and frame:IsShown() then frame:Hide() end end
 function ns.WindowShown() return frame ~= nil and frame:IsShown() and true or false end
 function ns.LoadState()
@@ -1591,7 +1591,7 @@ function ns.ShowData(sender, data)
     state.collapsed = {}
     state.diff = nil
     if frame.updateChips then frame.updateChips() end
-    RecetarioSearchBox:SetText("")
+    CrafterFinderSearchBox:SetText("")
     state.query = ""
     state.selected = data.recipes[1]
     local color = data.class and C_ClassColor and C_ClassColor.GetClassColor(data.class)

@@ -5,7 +5,7 @@ import sys, os
 sys.path.insert(0, sys.argv[1])
 from lupa import LuaRuntime
 
-root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Recetario")
+root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "CrafterFinder")
 lua = LuaRuntime(unpack_returned_tuples=True)
 lua.globals().ROOT = root
 
@@ -84,22 +84,22 @@ SENT = sent
 
 local function load(name)
   local fn = assert(loadfile(ROOT .. "/" .. name))
-  fn("Recetario", RecetarioNS or {})
+  fn("CrafterFinder", CrafterFinderNS or {})
 end
-RecetarioNS = {}
-local ns = RecetarioNS
+CrafterFinderNS = {}
+local ns = CrafterFinderNS
 date = os.date
-for _, n in ipairs({"Core.lua", "UI.lua", "Minimap.lua"}) do assert(loadfile(ROOT .. "/" .. n))("Recetario", ns) end
+for _, n in ipairs({"Core.lua", "UI.lua", "Minimap.lua"}) do assert(loadfile(ROOT .. "/" .. n))("CrafterFinder", ns) end
 local ev = handlers[1]
-ev(nil, "ADDON_LOADED", "Recetario")
+ev(nil, "ADDON_LOADED", "CrafterFinder")
 ev(nil, "PLAYER_LOGIN")
 ev(nil, "TRADE_SKILL_SHOW")
 for _, t in ipairs(timers) do t() end; for i = #timers, 1, -1 do timers[i] = nil end
-local me = RecetarioDB.chars.Alice
+local me = CrafterFinderDB.chars.Alice
 assert(me and me.profs[171] and #me.profs[171].recipes == 40, "captura")
 
 -- Alice responde a una petición de Bob
-ev(nil, "CHAT_MSG_ADDON", "Recetario", "Q^Alquimia", "WHISPER", "Bob-Realm")
+ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", "Q^Alquimia", "WHISPER", "Bob-Realm")
 local guard = 0
 while #TIMERS > 0 and guard < 500 do
   guard = guard + 1
@@ -114,13 +114,22 @@ print("mensajes enviados:", #msgs)
 
 -- Bob (otro jugador) recibe todo, desordenado
 CURRENT = "Bob"
-RecetarioDB = {chars = {}, cache = {}}
-ev(nil, "ADDON_LOADED", "Recetario")
+-- migración del nombre antiguo: RecetarioDB -> CrafterFinderDB (solo si no hay datos nuevos)
+CrafterFinderDB = nil
+RecetarioDB = {chars = {Zed = {profs = {}}}, cache = {}, chat = true}
+ev(nil, "ADDON_LOADED", "CrafterFinder")
+assert(CrafterFinderDB and CrafterFinderDB.chars.Zed and CrafterFinderDB.chat == true, "migración RecetarioDB -> CrafterFinderDB")
+CrafterFinderDB = {chars = {Nuevo = {profs = {}}}, cache = {}}
+ev(nil, "ADDON_LOADED", "CrafterFinder")
+assert(CrafterFinderDB.chars.Nuevo and not CrafterFinderDB.chars.Zed, "con datos nuevos no se pisan con los antiguos")
+RecetarioDB = nil
+CrafterFinderDB = {chars = {}, cache = {}}
+ev(nil, "ADDON_LOADED", "CrafterFinder")
 ns.Request("Alice-Realm", "Alquimia")   -- sin petición vigente la respuesta se descarta
 for i = #msgs, 2, -1 do msgs[i], msgs[i-1] = msgs[i-1], msgs[i] end -- cabecera al final no sirve: la ponemos primero
 table.sort(msgs, function(a, b) return (a:sub(1,1) == "H") and (b:sub(1,1) ~= "H") end)
-for _, m in ipairs(msgs) do ev(nil, "CHAT_MSG_ADDON", "Recetario", m, "WHISPER", "Alice-Realm") end
-local got = RecetarioDB.cache["Alice|alquimia"]
+for _, m in ipairs(msgs) do ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", m, "WHISPER", "Alice-Realm") end
+local got = CrafterFinderDB.cache["Alice|alquimia"]
 assert(got, "sin datos recibidos")
 assert(#got.recipes == 40, "recetas recibidas: " .. #got.recipes)
 assert(got.recipes[1].name:find("Receta") and got.recipes[1].reag[1][2] == 2, "contenido")
@@ -128,7 +137,7 @@ assert(got.cur == 412 and got.max == 450 and #got.cats == 3, "cabecera")
 assert(DP and #DP > 40, "lista de la ventana: " .. tostring(DP and #DP))
 print("recetas:", #got.recipes, "filas visibles:", #DP)
 do -- filtro del buscador (nombre, categoría) y de dificultad
-    local sb = RecetarioSearchBox
+    local sb = CrafterFinderSearchBox
     local function filt(txt)
         sb:SetText(txt)
         local f = sb.scripts and sb.scripts.OnTextChanged or (sb.GetScript and sb:GetScript("OnTextChanged"))
@@ -155,7 +164,7 @@ scripts.OnHyperlinkClick = function(_, link) origCalls[#origCalls+1] = link; if 
 function GetPlayerInfoByGUID(g) return nil, nil, nil, nil, nil, (g == "Player-1-AAA") and "Bob" or "Alice", "" end
 ev(nil, "PLAYER_LOGIN")
 local click = scripts.OnHyperlinkClick
-assert(click ~= nil and ChatFrame1.recetarioWrapped, "no se envolvió el chat")
+assert(click ~= nil and ChatFrame1.crafterFinderWrapped, "no se envolvió el chat")
 local function drain() for i = #TIMERS, 1, -1 do local t = table.remove(TIMERS, i); t() end end
 LINKED = false
 C_TradeSkillUI.IsTradeSkillLinked = function() return LINKED end
@@ -164,7 +173,7 @@ C_TradeSkillUI.CloseTradeSkill = function() CLOSED = true end
 click(ChatFrame1, "item:123", "[x]", "LeftButton")
 assert(origCalls[#origCalls] == "item:123", "enlaces normales intactos")
 -- vía API: el juego (orig) abre el enlace y la API devuelve la profesión del otro jugador
-RecetarioDB.cache = {}
+CrafterFinderDB.cache = {}
 local n0 = #SENT
 CHAT_N = #CHAT
 -- el original simulado marca la profesión como enlazada
@@ -172,32 +181,32 @@ ORIG_SET = function() LINKED = true end
 click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 drain()
-assert(RecetarioDB.cache["Alice|alquimia"] and #RecetarioDB.cache["Alice|alquimia"].recipes == 40, "vía API sin addon")
+assert(CrafterFinderDB.cache["Alice|alquimia"] and #CrafterFinderDB.cache["Alice|alquimia"].recipes == 40, "vía API sin addon")
 assert(CLOSED, "se cierra la ventana nativa")
 assert(#SENT == n0, "con la API no se envían mensajes de addon")
 -- la API no devuelve nada: aviso claro y respaldo por mensajes de addon
 LINKED = false; ORIG_SET = nil
-RecetarioDB.cache = {}
-RecetarioDB.chat = true   -- (v0.10.4) los avisos detallados van al registro salvo con /rec chat
+CrafterFinderDB.cache = {}
+CrafterFinderDB.chat = true   -- (v0.10.4) los avisos detallados van al registro salvo con /cf chat
 click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
 drain(); drain()
 local sawFail, sawQ = false, false
 local nMsg = 0
-for i = CHAT_N, #CHAT do if CHAT[i] and CHAT[i]:find("Recetario: no se pudieron") then nMsg = nMsg + 1 end end
+for i = CHAT_N, #CHAT do if CHAT[i] and CHAT[i]:find("Crafter Finder: no se pudieron") then nMsg = nMsg + 1 end end
 assert(nMsg == 1, "un solo mensaje de error, hubo " .. nMsg)
 for i = CHAT_N, #CHAT do if CHAT[i] and (CHAT[i]:find("Probando el respaldo") or CHAT[i]:find("no responde")) then error("mensaje antiguo: " .. CHAT[i]) end end
 for i = CHAT_N, #CHAT do if CHAT[i] and CHAT[i]:find("no se pudieron obtener") then sawFail = true end end
 for i = n0 + 1, #SENT do if SENT[i][1]:sub(1, 1) == "Q" then sawQ = true end end
 assert(sawFail and sawQ, "respaldo por addon tras fallo de la API")
 -- (v0.5.3) enlace ajeno con la ventana aún en la profesión PROPIA (no enlazada): no se muestra nada propio
-RecetarioDB.cache = {}
+CrafterFinderDB.cache = {}
 LINKED = false; ORIG_SET = nil
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Peletería]", "LeftButton")
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 ev(nil, "TRADE_SKILL_DATA_SOURCE_CHANGED")
 drain()
-assert(next(RecetarioDB.cache) == nil, "no se guardan/muestran datos propios para un enlace ajeno")
+assert(next(CrafterFinderDB.cache) == nil, "no se guardan/muestran datos propios para un enlace ajeno")
 -- enlace con datos: se lee en el propio evento (antes de que el juego cierre) y se identifica por skillLine
 C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = id == 333 and "Peletería" or "Encantamiento", skillLevel = 300, maxSkillLevel = 375} end
 C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 0, professionName = "", skillLevel = 0, maxSkillLevel = 0} end
@@ -210,7 +219,7 @@ ev(nil, "TRADE_SKILL_LIST_UPDATE")
 LINKED = false -- el juego vuelve a la propia justo después
 drain()
 LINKRECS = linkA
-local pel = RecetarioDB.cache["Alice|peletería"]
+local pel = CrafterFinderDB.cache["Alice|peletería"]
 assert(pel and pel.id == 333 and pel.name == "Peletería" and pel.cur == 300 and pel.max == 375 and #pel.recipes == 40, "nivel de la API del enlace (no propio)")
 -- (v0.9.4) si coincide con el propio, GetProfessionInfoBySkillLineID con el enlace activo sigue valiendo (es del dueño)
 GetProfessions = function() return 1 end
@@ -252,9 +261,9 @@ C_TradeSkillUI.GetAllRecipeIDs = realRecs
 LINKED = false; ORIG_SET = nil
 -- guardado propio con id 0 / sin nombre: se descarta; con skillLine real se guarda por separado
 ORIG_SET = nil; LINKED = false
-RecetarioDB.chars[CURRENT] = nil
+CrafterFinderDB.chars[CURRENT] = nil
 ns.Scrape()
-assert(not (RecetarioDB.chars[CURRENT] and RecetarioDB.chars[CURRENT].profs[0]), "no se guarda la profesión con id 0")
+assert(not (CrafterFinderDB.chars[CURRENT] and CrafterFinderDB.chars[CURRENT].profs[0]), "no se guarda la profesión con id 0")
 C_TradeSkillUI.GetChildProfessionInfo = function() return {professionID = 333, professionName = "Peletería"} end
 ns.Scrape()
 C_TradeSkillUI.GetChildProfessionInfo = function() return {professionID = 333 + 1, professionName = "Encantamiento"} end
@@ -265,7 +274,7 @@ for i = 1, math.floor(#allRecs / 2) do otherRecs[i] = allRecs[i] end
 C_TradeSkillUI.GetAllRecipeIDs = function() return otherRecs end
 ns.Scrape()
 C_TradeSkillUI.GetAllRecipeIDs = realRecs
-local pr = RecetarioDB.chars[CURRENT].profs
+local pr = CrafterFinderDB.chars[CURRENT].profs
 assert(pr[333] and pr[333].name == "Peletería" and pr[334] and pr[334].name == "Encantamiento" and not pr[0], "varias profesiones por separado")
 -- (v0.5.5) secuencia: propia -> peletería ajena -> encantamiento ajeno -> propia; cada vez la lista correcta
 do
@@ -277,7 +286,7 @@ do
   ns.ShowData = function(t, d) shown = { t = t, n = #d.recipes, name = d.name, first = d.recipes[1].id, owner = d.owner }; return old(t, d) end
   C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = id == 333 and "Peletería" or "Encantamiento", skillLevel = 300, maxSkillLevel = 375} end
   C_TradeSkillUI.GetChildProfessionInfo = nil
-  local ownFirst = RecetarioDB.chars[CURRENT].profs[333].recipes[1].id
+  local ownFirst = CrafterFinderDB.chars[CURRENT].profs[333].recipes[1].id
   -- 1) propia
   LINKED = false
   click(ChatFrame1, "trade:Player-1-AAA:171:333", "[Peletería]", "LeftButton")
@@ -304,7 +313,7 @@ do
   -- el juego vuelve a la propia; el guardado tardío no debe guardar la lista ajena como propia
   LINKED = false
   ev(nil, "TRADE_SKILL_LIST_UPDATE"); drain()
-  assert(RecetarioDB.chars[CURRENT].profs[333].recipes[1].id == ownFirst and #RecetarioDB.chars[CURRENT].profs[333].recipes == 40, "propias intactas")
+  assert(CrafterFinderDB.chars[CURRENT].profs[333].recipes[1].id == ownFirst and #CrafterFinderDB.chars[CURRENT].profs[333].recipes == 40, "propias intactas")
   -- 4) propia otra vez
   shown = {}
   click(ChatFrame1, "trade:Player-1-AAA:171:333", "[Peletería]", "LeftButton")
@@ -332,7 +341,7 @@ do
   -- otro jugador, misma lista, sin eventos (el juego no refresca)
   ORIG_SET = function() end
   CHAT_N = #CHAT
-  RecetarioDB.cache = {}
+  CrafterFinderDB.cache = {}
   click(ChatFrame1, "trade:Player-1-BBB:3538:334", "[Encantamiento]", "LeftButton")
   drain(); drain()
   assert(shown == nil, "(v0.6.2) lista idéntica sin eventos: NO se muestra, es de otro enlace")
@@ -384,16 +393,16 @@ end
 C_TradeSkillUI.GetChildProfessionInfo = nil
 C_TradeSkillUI.GetProfessionInfoBySkillLineID = nil
 C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 171, professionName = "Alquimia", skillLevel = 412, maxSkillLevel = 450} end
-RecetarioDB.cache = {}
--- la ventana de Recetario se abre por la API del juego
-RecetarioDB.cache = {}
+CrafterFinderDB.cache = {}
+-- la ventana de Crafter Finder se abre por la API del juego
+CrafterFinderDB.cache = {}
 LINKED = false; ORIG_SET = function() LINKED = true end
 LINKRECS = linkB
 click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 drain()
-assert(RecetarioDB.cache["Alice|alquimia"] and #RecetarioDB.cache["Alice|alquimia"].recipes == 40, "Recetario se abre por la API")
-assert(SlashCmdList.RECETARIO and RecetarioDB.diag == nil and RecetarioDB.log == nil, "sin registros de depuración")
+assert(CrafterFinderDB.cache["Alice|alquimia"] and #CrafterFinderDB.cache["Alice|alquimia"].recipes == 40, "Crafter Finder se abre por la API")
+assert(SlashCmdList.CRAFTERFINDER and CrafterFinderDB.diag == nil and CrafterFinderDB.log == nil, "sin registros de depuración")
 print("interceptación OK")
 -- información del objeto: datos aún no en caché y luego disponibles
 local loaded = false
@@ -424,7 +433,7 @@ do
   local GUIDS = {Alice = "Player-1-ALI", Bob = "Player-2-BOB", Carol = "Player-3-CAR", Dave = "Player-4-DAV", Erin = "Player-5-ERI"}
   function UnitGUID() return GUIDS[CURRENT] or "Player-1-AAA" end
   function GetTime() return 1000 end
-  GetChannelName = function(n) if n == "RecetarioNet" then return 5, n end return 0 end
+  GetChannelName = function(n) if n == "CrafterFinderNet" then return 5, n end return 0 end
   local DBS = {}
   -- la API en vivo coincide con lo guardado de Alice (Alquimia 300/375); el nivel propio se renueva al usarlo
   C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 171, professionName = "Alquimia", skillLevel = 300, maxSkillLevel = 375} end
@@ -432,10 +441,10 @@ do
   for i = 1, 30 do arecs[i] = {id = i, cat = (i % 2) + 1, diff = i % 4, icon = 100 + i, name = "Receta " .. i, reag = {{900 + i, 2}}} end
   DBS.Alice = {chars = {Alice = {name = "Alice", class = "PRIEST", level = 70, last = 171,
     profs = {[171] = {id = 171, name = "Alquimia", cur = 300, max = 375, cats = {"Cat1", "Cat2"}, recipes = arecs, time = 1700000000}}}}, cache = {}}
-  local function become(n) CURRENT = n; DBS[n] = DBS[n] or {chars = {}, cache = {}}; RecetarioDB = DBS[n]; ev(nil, "ADDON_LOADED", "Recetario") end
+  local function become(n) CURRENT = n; DBS[n] = DBS[n] or {chars = {}, cache = {}}; CrafterFinderDB = DBS[n]; ev(nil, "ADDON_LOADED", "CrafterFinder") end
   local function pumpAll() for i = 1, 400 do TICKER() end end
   local function since(n) local out = {}; for i = n + 1, #SENT do out[#out + 1] = SENT[i] end; return out end
-  local function deliver(msgs, ch, from) for _, m in ipairs(msgs) do ev(nil, "CHAT_MSG_ADDON", "Recetario", m[1], ch, from) end end
+  local function deliver(msgs, ch, from) for _, m in ipairs(msgs) do ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", m[1], ch, from) end end
   local shown
   local oldShow = ns.ShowData
   ns.ShowData = function(s, d) shown = d; return oldShow(s, d) end
@@ -559,7 +568,7 @@ do
   become("Bob")
   ns.Request("Alice-Realm", "Alquimia", nil, "Player-7-XYZ", 171)
   shown = nil
-  for _, m in ipairs(wr) do if m[3] == "WHISPER" then ev(nil, "CHAT_MSG_ADDON", "Recetario", m[1], "WHISPER", "Alice-Realm") end end
+  for _, m in ipairs(wr) do if m[3] == "WHISPER" then ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", m[1], "WHISPER", "Alice-Realm") end end
   assert(shown == nil, "datos de otro GUID descartados")
 
   -- 5) datos antiguos (caché local) siempre con aviso
@@ -567,8 +576,8 @@ do
   ns.Request("Alice-Realm", "Alquimia")
   assert(shown and shown.notice and shown.notice:find("ANTIGUOS", 1, true), "caché local con aviso")
   -- un sobre de canal ajeno o con formato raro no rompe nada
-  ev(nil, "CHAT_MSG_ADDON", "Recetario", "N^x", "CHANNEL", "Zed-Realm")
-  ev(nil, "CHAT_MSG_ADDON", "Recetario", "N^9-ZZZ^8-YYY^1^D^1^1^x", "CHANNEL", "Zed-Realm")
+  ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", "N^x", "CHANNEL", "Zed-Realm")
+  ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", "N^9-ZZZ^8-YYY^1^D^1^1^x", "CHANNEL", "Zed-Realm")
   ns.ShowData = oldShow
   become("Bob")
   print("canal y caché OK")
@@ -627,13 +636,13 @@ do
   GetRealmInfoByID = nil
   print("reino de otro reino con GetPlayerInfoByGUID vacío OK")
 end
--- (v0.8.0) reino de origen: /rec reino, cabecera, aviso y tooltip
+-- (v0.8.0) reino de origen: /cf reino, cabecera, aviso y tooltip
 do
-  CURRENT = "Bob"; RecetarioDB = {chars = {}, cache = {}}; ev(nil, "ADDON_LOADED", "Recetario")
+  CURRENT = "Bob"; CrafterFinderDB = {chars = {}, cache = {}}; ev(nil, "ADDON_LOADED", "CrafterFinder")
   GetPlayerInfoByGUID = function(g) return nil, nil, nil, nil, nil, "Alice", "" end
   local say0 = #CHAT
   local function lastChat(n0) local t = {}; for i = n0 + 1, #CHAT do t[#t + 1] = CHAT[i] end; return table.concat(t, "\n") end
-  SlashCmdList.RECETARIO("reino")
+  SlashCmdList.CRAFTERFINDER("reino")
   local o = lastChat(say0)
   assert(o:find("reino de origen 2", 1, true), "reino propio: " .. o)
   assert(o:find("selecciona", 1, true), "sin objetivo ni nombre: pista")
@@ -644,25 +653,25 @@ do
   local realG = UnitGUID
   UnitGUID = function(u) if u == "target" then return "Player-2-ZOE" end return realG(u) end
   local n1 = #CHAT
-  SlashCmdList.RECETARIO("reino")
+  SlashCmdList.CRAFTERFINDER("reino")
   o = lastChat(n1)
   assert(o:find("Zoe: reino de origen 2", 1, true) and o:find("mismo reino de origen: el enlace normal debería abrir", 1, true), "mismo reino: " .. o)
   -- objetivo de otro reino
   UnitGUID = function(u) if u == "target" then return "Player-6922-ZOE" end return realG(u) end
   local n2 = #CHAT
-  SlashCmdList.RECETARIO("reino")
+  SlashCmdList.CRAFTERFINDER("reino")
   o = lastChat(n2)
-  assert(o:find("reino de origen 6922", 1, true) and o:find("otro reino de origen: solo funciona si tiene Recetario", 1, true), "otro reino: " .. o)
+  assert(o:find("reino de origen 6922", 1, true) and o:find("otro reino de origen: solo funciona si tiene Crafter Finder", 1, true), "otro reino: " .. o)
   -- por nombre, conocido por el chat, con nombre de reino
   UnitExists = function() return false end
   ev(nil, "CHAT_MSG_SAY", "hola", "Kai-Zul'jin", "", "", "", "", "", 0, "", "", 91, "Player-6934-KAI")
   local n3 = #CHAT
-  SlashCmdList.RECETARIO("reino Kai")
+  SlashCmdList.CRAFTERFINDER("reino Kai")
   o = lastChat(n3)
   assert(o:find("reino de origen 6934 (Zul'jin)", 1, true) and o:find("otro reino de origen", 1, true), "por nombre: " .. o)
   -- nombre desconocido
   local n4 = #CHAT
-  SlashCmdList.RECETARIO("reino Nadie")
+  SlashCmdList.CRAFTERFINDER("reino Nadie")
   assert(lastChat(n4):find("no conozco el GUID de Nadie", 1, true), "desconocido")
   -- cabecera y aviso
   assert(ns.HomeRealmShort("Player-6934-KAI"):find("Reino de origen 6934", 1, true), "texto corto")
@@ -682,7 +691,7 @@ do
   print("reino de origen OK")
 end
 -- mensaje de "sin datos" y comando
-ev(nil, "CHAT_MSG_ADDON", "Recetario", "E^nodata", "WHISPER", "Zed")
-SlashCmdList.RECETARIO("ayuda")
+ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", "E^nodata", "WHISPER", "Zed")
+SlashCmdList.CRAFTERFINDER("ayuda")
 print("OK")
 ''')

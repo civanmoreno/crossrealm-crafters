@@ -1,7 +1,7 @@
--- Pruebas de seguridad de Recetario con la API de WoW simulada (lua5.1).
--- Uso: lua5.1 tests/security.lua <carpeta Recetario>     (sale con código 1 si algo falla)
--- Todo lo que llega por la red (susurro o canal RecetarioNet) se trata como no confiable.
-local ROOT = arg and arg[1] or "Recetario"
+-- Pruebas de seguridad de Crafter Finder con la API de WoW simulada (lua5.1).
+-- Uso: lua5.1 tests/security.lua <carpeta Crafter Finder>     (sale con código 1 si algo falla)
+-- Todo lo que llega por la red (susurro o canal CrafterFinderNet) se trata como no confiable.
+local ROOT = arg and arg[1] or "CrafterFinder"
 local FILES = { "Core.lua", "UI.lua", "Minimap.lua" }
 
 --------------------------------------------------------------------------
@@ -121,7 +121,7 @@ C_TradeSkillUI = {
 }
 Enum = { CraftingReagentType = { Basic = 1 }, TooltipDataType = { Unit = 2 } }
 TooltipDataProcessor = { AddTooltipPostCall = function() end }
-GetChannelName = function(n) if n == "RecetarioNet" then return 5, n end return 0 end
+GetChannelName = function(n) if n == "CrafterFinderNet" then return 5, n end return 0 end
 C_ChatInfo = {
     RegisterAddonMessagePrefix = function() end,
     SendAddonMessage = function(prefix, text, ch, target)
@@ -153,12 +153,12 @@ local function boot(name, guid, db)
     SEND_RESULT = 0
     CURRENT, MYGUID = name, guid
     NOW = NOW + 1000      -- cada grupo empieza lejos de los anteriores (ventanas de límites)
-    RecetarioDB = db or {}
+    CrafterFinderDB = db or {}
     ChatFrame1 = mkChat()
     ns = {}
-    for _, f in ipairs(FILES) do assert(loadfile(ROOT .. "/" .. f))("Recetario", ns) end
+    for _, f in ipairs(FILES) do assert(loadfile(ROOT .. "/" .. f))("CrafterFinder", ns) end
     ev = HANDLERS[1]
-    ev(nil, "ADDON_LOADED", "Recetario")
+    ev(nil, "ADDON_LOADED", "CrafterFinder")
     ev(nil, "PLAYER_LOGIN")
     advance(9)
     shown, shownN = nil, 0
@@ -166,7 +166,7 @@ local function boot(name, guid, db)
     ns.ShowData = function(s, d) shown = d; shownN = shownN + 1; return real(s, d) end
     CHAT, ERRS = {}, {}
 end
-local function deliver(text, ch, from) ev(nil, "CHAT_MSG_ADDON", "Recetario", text, ch or "WHISPER", from or "Alice-Realm") end
+local function deliver(text, ch, from) ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", text, ch or "WHISPER", from or "Alice-Realm") end
 
 --------------------------------------------------------------------------
 -- Utilidades de prueba
@@ -262,20 +262,20 @@ group("1a mensajes malformados sin petición (todos ignorados, sin errores)", fu
         "\0\1\2\3", ("^"):rep(250), ("~"):rep(250), "H\t^\t^\t", "|cff123456|Hevil|h|T", }
     for _, j in ipairs(junk) do deliver(j, "WHISPER", "Mallory-Realm"); deliver(j, "CHANNEL", "Mallory-Realm") end
     -- tipos raros y valores secretos en los argumentos del evento
-    ev(nil, "CHAT_MSG_ADDON", "Recetario", nil, "WHISPER", "X-Y")
-    ev(nil, "CHAT_MSG_ADDON", "Recetario", 12345, "WHISPER", "X-Y")
-    ev(nil, "CHAT_MSG_ADDON", "Recetario", {}, "WHISPER", "X-Y")
-    ev(nil, "CHAT_MSG_ADDON", "Recetario", "H^1^1^1", nil, "X-Y")
-    ev(nil, "CHAT_MSG_ADDON", "Recetario", "H^1^1^1", "WHISPER", nil)
-    ev(nil, "CHAT_MSG_ADDON", "Recetario", "H^1^1^1", "WHISPER", "")
-    ev(nil, "CHAT_MSG_ADDON", "Recetario", SECRET, "WHISPER", "X-Y")
-    ev(nil, "CHAT_MSG_ADDON", "Recetario", "Q^a", "WHISPER", SECRET)
+    ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", nil, "WHISPER", "X-Y")
+    ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", 12345, "WHISPER", "X-Y")
+    ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", {}, "WHISPER", "X-Y")
+    ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", "H^1^1^1", nil, "X-Y")
+    ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", "H^1^1^1", "WHISPER", nil)
+    ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", "H^1^1^1", "WHISPER", "")
+    ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", SECRET, "WHISPER", "X-Y")
+    ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", "Q^a", "WHISPER", SECRET)
     ev(nil, "CHAT_MSG_ADDON", SECRET, "Q^a", "WHISPER", "X-Y")
-    ev(nil, "CHAT_MSG_ADDON", "Recetario", ("x"):rep(256), "WHISPER", "X-Y")
+    ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", ("x"):rep(256), "WHISPER", "X-Y")
     ev(nil, "CHAT_MSG_ADDON", "OtroAddon", "H^1^1^1", "WHISPER", "X-Y")
     noErrors("mensajes basura")
     check(shownN == 0, "no se muestra nada")
-    check(count(RecetarioDB.cache) == 0, "la caché sigue vacía")
+    check(count(CrafterFinderDB.cache) == 0, "la caché sigue vacía")
     check(#CHAT == 0, "ningún aviso en el chat por mensajes no pedidos (" .. #CHAT .. ")")
 end)
 
@@ -286,7 +286,7 @@ group("1b respuestas no pedidas (H/D/E sin petición) no crean sesiones ni aviso
     deliverAll(mkReply(), "CHANNEL", "Alice-Realm")
     deliverAll({ envelope("12345", mkReply()[1]), envelope("12345", mkReply()[2]) }, "CHANNEL", "Alice-Realm")
     noErrors("no pedidas")
-    check(shownN == 0 and count(RecetarioDB.cache) == 0, "nada mostrado ni guardado")
+    check(shownN == 0 and count(CrafterFinderDB.cache) == 0, "nada mostrado ni guardado")
     check(#CHAT == 0, "sin avisos (" .. #CHAT .. ")")
 end)
 
@@ -304,7 +304,7 @@ group("2a cabeceras con miles de trozos o números raros se rechazan", function(
         deliver("H^" .. sid .. "^1^171^Alquimia^1^2^70^PRIEST^2^1-ALI^0^0^Alice", "WHISPER", "Alice-Realm")
     end
     noErrors("cabeceras malas")
-    check(shownN == 0 and count(RecetarioDB.cache) == 0, "ninguna respuesta aceptada")
+    check(shownN == 0 and count(CrafterFinderDB.cache) == 0, "ninguna respuesta aceptada")
     -- 600 trozos exactos sí son el máximo admitido; 601 no: la memoria queda acotada
     deliver("H^8888^600^171^Alquimia^1^2^70^PRIEST^2^1-ALI^0^0^Alice", "WHISPER", "Alice-Realm")
     for i = 1, 600 do deliver("D^8888^" .. i .. "^" .. ("x"):rep(225), "WHISPER", "Alice-Realm") end
@@ -413,7 +413,7 @@ group("3b respuesta con miles de recetas: recortada a 600", function()
     noErrors("miles de recetas")
     check(shown and #shown.recipes <= 600, "≤ 600 recetas (" .. tostring(shown and #shown.recipes) .. ")")
     local m = 0
-    for _, c in pairs(RecetarioDB.cache) do m = m + #c.recipes end
+    for _, c in pairs(CrafterFinderDB.cache) do m = m + #c.recipes end
     check(m <= 600, "caché acotada")
 end)
 
@@ -432,10 +432,10 @@ group("3c texto del enlace y nombres con códigos de formato (enlace trade: host
     local okc, line = allChatClean()
     check(okc, "avisos sin formato: " .. tostring(line))
     for _, l in ipairs(CHAT) do check(not hasInjection((l:gsub("||", ""))), "aviso sin código inyectado: " .. l) end
-    -- nombre «raro» con /rec ver
-    SlashCmdList.RECETARIO("ver Mal|cff123456Name|Hevil|h")
+    -- nombre «raro» con /cf ver
+    SlashCmdList.CRAFTERFINDER("ver Mal|cff123456Name|Hevil|h")
     advance(30)
-    for _, l in ipairs(CHAT) do check(not hasInjection((l:gsub("||", ""))), "aviso de /rec ver sin código inyectado: " .. l) end
+    for _, l in ipairs(CHAT) do check(not hasInjection((l:gsub("||", ""))), "aviso de /cf ver sin código inyectado: " .. l) end
     check(chatClean(CHAT[#CHAT] or ""), "último aviso limpio")
 end)
 
@@ -445,11 +445,11 @@ end)
 group("4a GUID ajeno o ausente en la cabecera: respuesta descartada", function()
     boot("Bob", "Player-2-BOB"); request()
     deliverAll(mkReply({ ownerSid = "9-EVIL", sid = "1001" }))
-    check(shownN == 0 and count(RecetarioDB.cache) == 0, "datos de otro GUID descartados")
+    check(shownN == 0 and count(CrafterFinderDB.cache) == 0, "datos de otro GUID descartados")
     deliverAll(mkReply({ ownerSid = "", sid = "1002" }))
-    check(shownN == 0 and count(RecetarioDB.cache) == 0, "cabecera sin GUID descartada cuando se pidió uno concreto")
+    check(shownN == 0 and count(CrafterFinderDB.cache) == 0, "cabecera sin GUID descartada cuando se pidió uno concreto")
     deliverAll(mkReply({ ownerSid = "1-ALI|cff123456", sid = "1003" }))
-    check(shownN == 0 and count(RecetarioDB.cache) == 0, "GUID con formato inválido descartado")
+    check(shownN == 0 and count(CrafterFinderDB.cache) == 0, "GUID con formato inválido descartado")
     deliverAll(mkReply({ sid = "1004" }))
     check(shownN == 1 and shown.guid == "Player-1-ALI", "la respuesta correcta sí se acepta")
     noErrors("suplantación GUID")
@@ -517,12 +517,12 @@ group("4d lo recibido de caché de otro nunca se reenvía; sin GUID propio no se
     check(pendingTimers() == t0, "no responde con una caché que a su vez era de caché")
     deliver(envelope("55556", "Q^Alquimia^171^55556", "4-DAV", "9-ASK"), "CHANNEL", "Dave-Realm")
     check(pendingTimers() == t0 + 1, "sí responde con datos obtenidos del juego o del dueño")
-    -- /rec ver: sin GUID conocido el dato guardado no lleva GUID aunque la cabecera diga otro
+    -- /cf ver: sin GUID conocido el dato guardado no lleva GUID aunque la cabecera diga otro
     boot("Bob", "Player-2-BOB")
     ns.Request("Alice-Realm", "Alquimia")
     deliverAll(mkReply({ ownerSid = "9-EVIL", sid = "4001" }))
-    local c = RecetarioDB.cache["Alice|alquimia"]
-    check(c ~= nil and c.guid == nil, "caché de /rec ver sin GUID (no se reparte en nombre de nadie)")
+    local c = CrafterFinderDB.cache["Alice|alquimia"]
+    check(c ~= nil and c.guid == nil, "caché de /cf ver sin GUID (no se reparte en nombre de nadie)")
     check(shown == nil or shown.guid == nil, "ventana sin GUID")
     noErrors("caché")
 end)
@@ -629,7 +629,7 @@ group("5e el envío respeta la velocidad y tolera el límite (throttle) sin perd
 end)
 
 --------------------------------------------------------------------------
--- 6) Crecimiento sin límite de RecetarioDB
+-- 6) Crecimiento sin límite de CrafterFinderDB
 --------------------------------------------------------------------------
 group("6a caché acotada (30 entradas, se pierden las más antiguas)", function()
     boot("Bob", "Player-2-BOB")
@@ -638,9 +638,9 @@ group("6a caché acotada (30 entradas, se pierden las más antiguas)", function(
         ns.Request(name .. "-Realm", "Alquimia", nil, guid, 171)
         deliverAll(mkReply({ ownerSid = "1-P" .. i, ownerName = name, sid = tostring(1000 + i) }), "WHISPER", name .. "-Realm")
     end
-    local n = count(RecetarioDB.cache)
+    local n = count(CrafterFinderDB.cache)
     check(n <= 30, "≤ 30 entradas en la caché (" .. n .. ")")
-    check(RecetarioDB.cache["P80|alquimia"] ~= nil and RecetarioDB.cache["P1|alquimia"] == nil, "se conservan las nuevas y se pierden las viejas")
+    check(CrafterFinderDB.cache["P80|alquimia"] ~= nil and CrafterFinderDB.cache["P1|alquimia"] == nil, "se conservan las nuevas y se pierden las viejas")
     noErrors("caché")
 end)
 
@@ -653,10 +653,10 @@ group("6b SavedVariables inflados se recortan al cargar", function()
     for i = 1, 3000 do db.diag[i] = "linea " .. i end
     for i = 1, 300 do db.log[i] = { n = i, lines = {} } end
     boot("Bob", "Player-2-BOB", db)
-    check(count(RecetarioDB.cache) <= 30, "caché recortada a 30 (" .. count(RecetarioDB.cache) .. ")")
-    check(RecetarioDB.cache["J200|x"] ~= nil and RecetarioDB.cache["J1|x"] == nil, "se quedan las más recientes")
-    check(RecetarioDB.cache["Malo1|x"] == nil and RecetarioDB.cache["Malo2|x"] == nil, "entradas sin forma de receta eliminadas")
-    check(RecetarioDB.diag == nil and RecetarioDB.log == nil, "restos de registros antiguos eliminados")
+    check(count(CrafterFinderDB.cache) <= 30, "caché recortada a 30 (" .. count(CrafterFinderDB.cache) .. ")")
+    check(CrafterFinderDB.cache["J200|x"] ~= nil and CrafterFinderDB.cache["J1|x"] == nil, "se quedan las más recientes")
+    check(CrafterFinderDB.cache["Malo1|x"] == nil and CrafterFinderDB.cache["Malo2|x"] == nil, "entradas sin forma de receta eliminadas")
+    check(CrafterFinderDB.diag == nil and CrafterFinderDB.log == nil, "restos de registros antiguos eliminados")
     noErrors("carga")
 end)
 
@@ -790,7 +790,7 @@ group("9d fallo: el error se ve dentro de la ventana (qué pasó y qué hacer) y
     local st = ns.LoadState()
     check(st.status == "error", "estado = error (" .. tostring(st.status) .. ")")
     check(st.title == ns.L.FAIL_TITLE, "título del error")
-    check(st.detail:find("Alice", 1, true) and st.detail:find("instale Recetario", 1, true) and st.detail:find("grupo o hermandad", 1, true),
+    check(st.detail:find("Alice", 1, true) and st.detail:find("instale Crafter Finder", 1, true) and st.detail:find("grupo o hermandad", 1, true),
         "explica qué pasó y qué puede hacer el usuario")
     check(not chatHas("no se pudieron obtener"), "con la ventana visible el fallo NO sale en el chat")
     check(shownN == 0, "no se muestra nada")
@@ -803,11 +803,11 @@ group("9d fallo: el error se ve dentro de la ventana (qué pasó y qué hacer) y
     advance(40)
     check(#SENT > sent0, "se repite la petición por addon")
     check(ns.LoadState().status == "error", "y vuelve a fallar con su error")
-    -- el otro tiene Recetario pero sin datos de esa profesión (E)
+    -- el otro tiene Crafter Finder pero sin datos de esa profesión (E)
     clickLink(LINK_ALICE); advance(5)
     deliver(envelope(chanNonce(), "E^nodata"), "CHANNEL", "Alice-Realm")   -- (por susurro con el reino desconocido se ignora)
     st = ns.LoadState()
-    check(st.status == "error" and st.detail:find("tiene Recetario", 1, true), "«sin datos» (E) también se explica en la ventana")
+    check(st.status == "error" and st.detail:find("tiene Crafter Finder", 1, true), "«sin datos» (E) también se explica en la ventana")
     -- respuesta interrumpida
     clickLink(LINK_ALICE); advance(5)
     local msgs = mkReply({ recs = { "1^1^2^100^Receta 1^900:2", "2^1^1^101^Receta 2^901:1" }, size = 20, sid = "9002" })
@@ -817,23 +817,23 @@ group("9d fallo: el error se ve dentro de la ventana (qué pasó y qué hacer) y
     noErrors("fallo")
 end)
 
-group("9g avisos de progreso fuera del chat salvo /rec chat (v0.10.4)", function()
+group("9g avisos de progreso fuera del chat salvo /cf chat (v0.10.4)", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
     CHAT = {}
     clickLink(LINK_ALICE); advance(5)
     deliverAll(mkReply({ sid = "9200" }), "WHISPER", "Alice-Realm")
     advance(5)
     local noisy = false
-    for _, l in ipairs(CHAT) do if l:find("Recetario", 1, true) then noisy = true end end
-    check(not noisy, "sin /rec chat no hay avisos de Recetario en el chat: " .. table.concat(CHAT, " | "))
-    check(not RecetarioDB.chat, "/rec chat desactivado por defecto")
-    SlashCmdList.RECETARIO("chat")
-    check(RecetarioDB.chat == true, "/rec chat lo activa")
+    for _, l in ipairs(CHAT) do if l:find("CrafterFinder", 1, true) then noisy = true end end
+    check(not noisy, "sin /cf chat no hay avisos de Crafter Finder en el chat: " .. table.concat(CHAT, " | "))
+    check(not CrafterFinderDB.chat, "/cf chat desactivado por defecto")
+    SlashCmdList.CRAFTERFINDER("chat")
+    check(CrafterFinderDB.chat == true, "/cf chat lo activa")
     CHAT = {}
     clickLink(LINK_ALICE); advance(5)
-    check(chatHas("Recetario:"), "con /rec chat vuelven los mensajes detallados")
-    SlashCmdList.RECETARIO("chat")
-    check(not RecetarioDB.chat, "/rec chat lo desactiva")
+    check(chatHas("Crafter Finder:"), "con /cf chat vuelven los mensajes detallados")
+    SlashCmdList.CRAFTERFINDER("chat")
+    check(not CrafterFinderDB.chat, "/cf chat lo desactiva")
     -- fallo definitivo con la ventana cerrada: una sola línea gris discreta
     ns.Quiet("prueba de fallo")
     local gray = 0
@@ -850,12 +850,12 @@ group("9e cancelar (botón, X o Escape) cierra y nada llega después", function(
     check(ns.LoadState().status == nil, "Cancelar termina la carga")
     deliverAll(mkReply({ sid = "9100" }), "WHISPER", "Alice-Realm")
     advance(40)
-    check(shownN == 0 and count(RecetarioDB.cache) == 0, "una respuesta tardía no abre ni guarda nada")
+    check(shownN == 0 and count(CrafterFinderDB.cache) == 0, "una respuesta tardía no abre ni guarda nada")
     check(not chatHas("no se pudieron obtener"), "ni sale el aviso de error de la petición cancelada")
     -- X / Escape ocultan la ventana: OnHide cancela
     clickLink(LINK_ALICE)
     check(ns.LoadState().status == "loading", "otra carga")
-    RecetarioFrame.scripts.OnHide()
+    CrafterFinderFrame.scripts.OnHide()
     check(ns.LoadState().status == nil, "cerrar con X/Escape cancela")
     deliverAll(mkReply({ sid = "9101" }), "WHISPER", "Alice-Realm")
     advance(40)
@@ -864,7 +864,7 @@ group("9e cancelar (botón, X o Escape) cierra y nada llega después", function(
     -- cancelar en pleno error no falla
     clickLink(LINK_ALICE); advance(40)
     check(ns.LoadState().status == "error", "error mostrado")
-    RecetarioFrame.scripts.OnHide()
+    CrafterFinderFrame.scripts.OnHide()
     check(ns.LoadState().status == nil, "cerrar el error lo limpia")
     noErrors("cancelar")
 end)
@@ -892,9 +892,9 @@ group("9f un clic nuevo durante la carga sustituye a la anterior", function()
     noErrors("clic nuevo")
 end)
 
--- 9h (v0.10.5): cerrada la ventana con X o Escape, NADA la reabre salvo un clic nuevo o /rec
+-- 9h (v0.10.5): cerrada la ventana con X o Escape, NADA la reabre salvo un clic nuevo o /cf
 local function escapeKey() for _, n in ipairs(UISpecialFrames) do local f = _G[n]; if f and f:IsShown() then f:Hide() end end end
-local function closeX(how) if how == "escape" then escapeKey() else RecetarioFrame:Hide() end end
+local function closeX(how) if how == "escape" then escapeKey() else CrafterFinderFrame:Hide() end end
 -- todo lo que puede llegar tarde: respuestas por susurro/canal/hermandad/grupo (duplicadas), eventos de la profesión
 -- propia, datos de objeto, guardado diferido y cachés que responden en nombre de otro
 local function lateStuff(sidBase)
@@ -927,11 +927,11 @@ for _, how in ipairs({ "X", "escape" }) do
     group("9h cerrar con " .. how .. " DURANTE la carga: nada de lo que llega después reabre la ventana", function()
         boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
         clickLink(LINK_ALICE)
-        check(RecetarioFrame:IsShown(), "el clic abre la ventana de carga")
+        check(CrafterFinderFrame:IsShown(), "el clic abre la ventana de carga")
         closeX(how)
-        check(not RecetarioFrame:IsShown(), "cerrada")
+        check(not CrafterFinderFrame:IsShown(), "cerrada")
         lateStuff("90")
-        check(not RecetarioFrame:IsShown(), "sigue cerrada tras respuestas tardías, duplicadas y eventos")
+        check(not CrafterFinderFrame:IsShown(), "sigue cerrada tras respuestas tardías, duplicadas y eventos")
         check(ns.LoadState().status == nil, "sin carga activa")
         noErrors("9h durante")
     end)
@@ -939,10 +939,10 @@ for _, how in ipairs({ "X", "escape" }) do
     group("9h cerrar con " .. how .. " DURANTE la carga por addon (tras 4 s de API)", function()
         boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
         clickLink(LINK_ALICE); advance(4.5)
-        check(ns.LoadState().status == "loading" and RecetarioFrame:IsShown(), "cargando por addon")
+        check(ns.LoadState().status == "loading" and CrafterFinderFrame:IsShown(), "cargando por addon")
         closeX(how)
         lateStuff("91")
-        check(not RecetarioFrame:IsShown(), "sigue cerrada")
+        check(not CrafterFinderFrame:IsShown(), "sigue cerrada")
         noErrors("9h addon")
     end)
 
@@ -950,13 +950,13 @@ for _, how in ipairs({ "X", "escape" }) do
         boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
         seedData()
         escapeKey()
-        ns.UserOpen()                                    -- /rec ver Alice: muestra la caché y pide datos nuevos
+        ns.UserOpen()                                    -- /cf ver Alice: muestra la caché y pide datos nuevos
         ns.Request("Alice-Realm", "Alquimia", nil, "Player-1-ALI", 171)
-        check(RecetarioFrame:IsShown(), "se muestra la caché antigua")
+        check(CrafterFinderFrame:IsShown(), "se muestra la caché antigua")
         closeX(how)
-        check(not RecetarioFrame:IsShown(), "cerrada con datos")
+        check(not CrafterFinderFrame:IsShown(), "cerrada con datos")
         lateStuff("92")
-        check(not RecetarioFrame:IsShown(), "la respuesta nueva no la reabre")
+        check(not CrafterFinderFrame:IsShown(), "la respuesta nueva no la reabre")
         noErrors("9h después")
     end)
 
@@ -969,10 +969,10 @@ for _, how in ipairs({ "X", "escape" }) do
         C_TradeSkillUI.GetRecipeSchematic = function() return { reagentSlotSchematics = {} } end
         clickLink(LINK_ALICE)
         LINKED = true; ev(nil, "TRADE_SKILL_LIST_UPDATE"); advance(1); LINKED = false
-        check(RecetarioFrame:IsShown() and shownN == 1, "datos mostrados")
+        check(CrafterFinderFrame:IsShown() and shownN == 1, "datos mostrados")
         closeX(how)
         lateStuff("93")
-        check(not RecetarioFrame:IsShown(), "cerrada y sigue cerrada")
+        check(not CrafterFinderFrame:IsShown(), "cerrada y sigue cerrada")
         C_TradeSkillUI.GetAllRecipeIDs = function() return {} end
         noErrors("9h API")
     end)
@@ -987,29 +987,29 @@ group("9h responder a peticiones de otros jugadores nunca abre la ventana; sin c
         deliver(envelope("6000" .. i, "Q^Alquimia^171^6000" .. i, "1-ALI", "3-CAR"), "CHANNEL", "Carol-Realm")
     end
     advance(60)
-    check(not RecetarioFrame:IsShown(), "las respuestas a otros no abren la ventana")
+    check(not CrafterFinderFrame:IsShown(), "las respuestas a otros no abren la ventana")
     check(#SENT > 0, "(sí se respondió)")
     noErrors("9h otros")
 end)
 
-group("9h la ventana abierta sí se actualiza; un clic nuevo y /rec sí la abren tras cerrar; ShowData directo se ignora y se registra", function()
+group("9h la ventana abierta sí se actualiza; un clic nuevo y /cf sí la abren tras cerrar; ShowData directo se ignora y se registra", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
     clickLink(LINK_ALICE); advance(5)
     deliverAll(mkReply({ sid = "9500" }), "WHISPER", "Alice-Realm")
-    check(RecetarioFrame:IsShown() and shown and #shown.recipes == 2, "con la ventana visible la respuesta se muestra")
+    check(CrafterFinderFrame:IsShown() and shown and #shown.recipes == 2, "con la ventana visible la respuesta se muestra")
     for _, h in ipairs(HANDLERS) do h(nil, "GET_ITEM_INFO_RECEIVED", 900, true) end   -- refresco con la ventana visible
-    check(RecetarioFrame:IsShown(), "el refresco de objetos mantiene la ventana")
+    check(CrafterFinderFrame:IsShown(), "el refresco de objetos mantiene la ventana")
     closeX("X")
     ns.ShowData("Alice", { owner = "Alice", name = "Alquimia", cats = { "C" }, recipes = { { id = 1, cat = 1, diff = 1, icon = 1, name = "R", reag = {} } } })
-    check(not RecetarioFrame:IsShown(), "ShowData con la ventana cerrada y sin permiso no la abre")
+    check(not CrafterFinderFrame:IsShown(), "ShowData con la ventana cerrada y sin permiso no la abre")
     clickLink(LINK_ALICE)
-    check(RecetarioFrame:IsShown() and ns.LoadState().status == "loading", "un clic nuevo en un enlace la abre")
+    check(CrafterFinderFrame:IsShown() and ns.LoadState().status == "loading", "un clic nuevo en un enlace la abre")
     closeX("escape")
-    SlashCmdList.RECETARIO("ver Alice-Realm")                   -- /rec (pedido explícito): la respuesta sí se muestra
+    SlashCmdList.CRAFTERFINDER("ver Alice-Realm")                   -- /cf (pedido explícito): la respuesta sí se muestra
     NAMES["Player-1-ALI"] = "Alice"
     local msgs = mkReply({ sid = "9501" })
     deliverAll(msgs, "WHISPER", "Alice-Realm")
-    check(RecetarioFrame:IsShown(), "/rec ver abre la ventana cuando llega la respuesta pedida")
+    check(CrafterFinderFrame:IsShown(), "/cf ver abre la ventana cuando llega la respuesta pedida")
     noErrors("9h permisos")
 end)
 
@@ -1044,7 +1044,7 @@ local function resultMsg(prof, o)
 end
 local function visibleRows()
     local n = 0
-    for _, row in ipairs(RecetarioFinder.rows) do if row.IsShown(row) and row.res then n = n + 1 end end
+    for _, row in ipairs(CrafterFinderFinder.rows) do if row.IsShown(row) and row.res then n = n + 1 end end
     return n
 end
 
@@ -1052,7 +1052,7 @@ group("10a buscar envía UN mensaje corto por el canal oculto (y hermandad/grupo
     boot("Bob", "Player-2-BOB")
     IsInGuild = function() return true end
     IsInGroup = function() return true end
-    SlashCmdList.RECETARIO("buscar capa")
+    SlashCmdList.CRAFTERFINDER("buscar capa")
     advance(3)
     IsInGuild, IsInGroup = nil, nil
     local qs = {}
@@ -1064,16 +1064,16 @@ group("10a buscar envía UN mensaje corto por el canal oculto (y hermandad/grupo
     check(qs[1] and qs[1].text:match("%^S%^capa$"), "texto de búsqueda en el mensaje (" .. tostring(qs[1] and qs[1].text) .. ")")
     check(qs[1] and #qs[1].text < 80, "mensaje corto (" .. tostring(qs[1] and #qs[1].text) .. " bytes)")
     check(qs[1] and qs[1].text:find("^N%^%-%^2%-BOB%^"), "sobre N con destinatario «-» y mi GUID de origen")
-    check(RecetarioFrame:IsShown() and RecetarioFinder:IsShown(), "ventana y panel «Buscar artesanos» abiertos")
+    check(CrafterFinderFrame:IsShown() and CrafterFinderFinder:IsShown(), "ventana y panel «Buscar artesanos» abiertos")
     check(ns.SearchState().status == "searching", "estado «buscando»")
     check(anyText("Buscando… 0 respuestas"), "texto «Buscando… 0 respuestas»")
-    check(#CHAT == 0, "nada en el chat sin /rec chat (" .. #CHAT .. ")")
+    check(#CHAT == 0, "nada en el chat sin /cf chat (" .. #CHAT .. ")")
     noErrors("buscar")
 end)
 
 group("10b respuestas: se listan, saneadas, sin duplicados, con topes y solo con búsqueda vigente (nonce)", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
-    SlashCmdList.RECETARIO("buscar capa"); advance(3)
+    SlashCmdList.CRAFTERFINDER("buscar capa"); advance(3)
     local nonce = searchNonce()
     check(nonce ~= nil, "nonce de la búsqueda")
     TEXTS = {}
@@ -1111,18 +1111,18 @@ group("10b respuestas: se listan, saneadas, sin duplicados, con topes y solo con
     for i = 1, 80 do deliver(envelope(nonce, resultMsg(), "2-BOB", "7-G" .. i), "CHANNEL", "Gen" .. i .. "-Realm") end
     check(ns.SearchState().n == 40, "tope de 40 resultados (" .. ns.SearchState().n .. ")")
     check(visibleRows() == 8, "la lista muestra 8 filas y el resto con la rueda (" .. visibleRows() .. ")")
-    RecetarioFinder.scripts.OnMouseWheel(RecetarioFinder, -3)
-    check(RecetarioFinder.rows[1].res == ns.SearchState().results[4], "la rueda desplaza la lista")
+    CrafterFinderFinder.scripts.OnMouseWheel(CrafterFinderFinder, -3)
+    check(CrafterFinderFinder.rows[1].res == ns.SearchState().results[4], "la rueda desplaza la lista")
     noErrors("respuestas")
 end)
 
 group("10c sin respuestas: «Nadie ha respondido» al terminar; respuestas tardías ignoradas; sin canal/grupo se explica", function()
     boot("Bob", "Player-2-BOB")
-    SlashCmdList.RECETARIO("buscar nadie"); advance(3)
+    SlashCmdList.CRAFTERFINDER("buscar nadie"); advance(3)
     local nonce = searchNonce()
     advance(13)
     check(ns.SearchState().status == "done" and ns.SearchState().n == 0, "búsqueda terminada sin resultados")
-    check(anyText("Nadie ha respondido"), "mensaje claro de que nadie respondió (solo con Recetario; otro reino)")
+    check(anyText("Nadie ha respondido"), "mensaje claro de que nadie respondió (solo con Crafter Finder; otro reino)")
     deliver(envelope(nonce, resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
     check(ns.SearchState().n == 0, "respuesta tardía (fuera de ventana) ignorada")
     -- sin canal ni hermandad ni grupo
@@ -1210,9 +1210,9 @@ end)
 
 group("10f clic en un resultado pide la lista con la petición Q de siempre; Susurrar abre un susurro", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
-    SlashCmdList.RECETARIO("buscar capa"); advance(3)
+    SlashCmdList.CRAFTERFINDER("buscar capa"); advance(3)
     deliver(envelope(searchNonce(), resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
-    local row = RecetarioFinder.rows[1]
+    local row = CrafterFinderFinder.rows[1]
     check(row.res and row.res.who == "Alice", "fila con el resultado")
     ChatFrame_OpenChat = function(t) OPENED = t end
     row.whisper.scripts.OnClick()
@@ -1221,7 +1221,7 @@ group("10f clic en un resultado pide la lista con la petición Q de siempre; Sus
     row.scripts.OnClick()
     advance(1)
     check(ns.LoadState().status == "loading" and ns.LoadState().prof == "Encantamiento", "se abre la carga de la lista completa")
-    check(not RecetarioFinder:IsShown(), "el panel de búsqueda deja paso a la ventana de recetas")
+    check(not CrafterFinderFinder:IsShown(), "el panel de búsqueda deja paso a la ventana de recetas")
     local q = false
     for _, m in ipairs(SENT) do if m.text:find("^Q%^Encantamiento%^333%^%d+$") and m.ch == "WHISPER" then q = true end end
     check(q, "petición Q por susurro")
@@ -1235,7 +1235,7 @@ end)
 
 group("10g cerrar la ventana cierra la búsqueda: las respuestas tardías no se aceptan ni reabren la ventana", function()
     boot("Bob", "Player-2-BOB")
-    SlashCmdList.RECETARIO("buscar capa"); advance(3)
+    SlashCmdList.CRAFTERFINDER("buscar capa"); advance(3)
     local nonce = searchNonce()
     deliver(envelope(nonce, resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
     check(ns.SearchState().n == 1, "(un resultado antes de cerrar)")
@@ -1245,15 +1245,15 @@ group("10g cerrar la ventana cierra la búsqueda: las respuestas tardías no se 
     deliver(envelope(nonce, resultMsg(), "2-BOB", "1-ALI"), "GUILD", "Alice-Realm")
     advance(20)
     check(ns.SearchState().n == 0, "respuestas tardías ignoradas")
-    check(not RecetarioFrame:IsShown() and not RecetarioFinder:IsShown(), "no se vuelve a abrir nada")
+    check(not CrafterFinderFrame:IsShown() and not CrafterFinderFinder:IsShown(), "no se vuelve a abrir nada")
     -- X con el panel abierto
-    SlashCmdList.RECETARIO("buscar capa"); advance(4)
+    SlashCmdList.CRAFTERFINDER("buscar capa"); advance(4)
     local n2 = searchNonce()
     closeX("X")
     deliver(envelope(n2, resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
-    check(ns.SearchState().n == 0 and not RecetarioFrame:IsShown(), "también con la X")
+    check(ns.SearchState().n == 0 and not CrafterFinderFrame:IsShown(), "también con la X")
     -- una búsqueda nueva sustituye a la anterior: el nonce viejo ya no vale
-    SlashCmdList.RECETARIO("buscar capa"); advance(4)
+    SlashCmdList.CRAFTERFINDER("buscar capa"); advance(4)
     local n3 = searchNonce()
     check(n3 ~= nil, "búsqueda nueva")
     ns.Search("espada"); advance(4)
@@ -1262,38 +1262,38 @@ group("10g cerrar la ventana cierra la búsqueda: las respuestas tardías no se 
     noErrors("cerrar")
 end)
 
-group("10h con /rec chat se avisa en el chat; si no, nada (solo registro); el botón del pie abre el panel", function()
+group("10h con /cf chat se avisa en el chat; si no, nada (solo registro); el botón del pie abre el panel", function()
     boot("Bob", "Player-2-BOB")
-    SlashCmdList.RECETARIO("buscar capa"); advance(3)
+    SlashCmdList.CRAFTERFINDER("buscar capa"); advance(3)
     deliver(envelope(searchNonce(), resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
     check(#CHAT == 0, "silencio en el chat por defecto")
     advance(13)
     check(#CHAT == 0, "y al terminar")
-    SlashCmdList.RECETARIO("chat"); CHAT = {}
+    SlashCmdList.CRAFTERFINDER("chat"); CHAT = {}
     advance(4)
-    SlashCmdList.RECETARIO("buscar espada"); advance(3)
-    check(chatHas("buscando"), "con /rec chat sí avisa")
+    SlashCmdList.CRAFTERFINDER("buscar espada"); advance(3)
+    check(chatHas("buscando"), "con /cf chat sí avisa")
     allChatClean()
     -- botón «Buscar artesanos» del pie
     closeX("X")
     ns.ShowData("Alice", { owner = "Alice", name = "Alquimia", cats = { "C" }, recipes = { { id = 1, cat = 1, diff = 1, icon = 1, name = "R", reag = {} } } })
     ns.UserOpen(); ns.ShowData("Alice", { owner = "Alice", name = "Alquimia", cats = { "C" }, recipes = { { id = 1, cat = 1, diff = 1, icon = 1, name = "R", reag = {} } } })
-    RecetarioFrame.findBtn.scripts.OnClick()
-    check(RecetarioFinder:IsShown(), "el botón del pie abre el buscador")
-    SlashCmdList.RECETARIO("buscar")
-    check(RecetarioFinder:IsShown(), "/rec buscar sin texto abre el panel")
+    CrafterFinderFrame.findBtn.scripts.OnClick()
+    check(CrafterFinderFinder:IsShown(), "el botón del pie abre el buscador")
+    SlashCmdList.CRAFTERFINDER("buscar")
+    check(CrafterFinderFinder:IsShown(), "/cf buscar sin texto abre el panel")
     noErrors("chat y botón")
 end)
 
 -- 12) (v0.12.0) panel gráfico: filtro por profesión, Intro, Limpiar, «Ver recetas», barra de scroll
 group("12a Intro busca; el filtro de profesión, Limpiar, «Ver recetas» y la barra de scroll funcionan", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
-    SlashCmdList.RECETARIO("buscar")
-    check(RecetarioFinder:IsShown() and ns.SearchState().status == "idle", "/rec buscar sin texto: panel abierto sin buscar")
-    check(RecetarioFinder.clear and RecetarioFinder.go and #RecetarioFinder.chips >= 2, "hay botones Buscar, Limpiar y chips de profesión")
+    SlashCmdList.CRAFTERFINDER("buscar")
+    check(CrafterFinderFinder:IsShown() and ns.SearchState().status == "idle", "/cf buscar sin texto: panel abierto sin buscar")
+    check(CrafterFinderFinder.clear and CrafterFinderFinder.go and #CrafterFinderFinder.chips >= 2, "hay botones Buscar, Limpiar y chips de profesión")
     -- Intro en el cuadro de texto lanza la búsqueda
-    RecetarioFinder.edit:SetText("capa")
-    RecetarioFinder.edit.scripts.OnEnterPressed(RecetarioFinder.edit)
+    CrafterFinderFinder.edit:SetText("capa")
+    CrafterFinderFinder.edit.scripts.OnEnterPressed(CrafterFinderFinder.edit)
     advance(3)
     check(ns.SearchState().status == "searching" and ns.SearchState().text == "capa", "Intro inicia la búsqueda")
     local nonce = searchNonce()
@@ -1301,19 +1301,19 @@ group("12a Intro busca; el filtro de profesión, Limpiar, «Ver recetas» y la b
     deliver(envelope(nonce, resultMsg("Alquimia", { id = 171 }), "2-BOB", "3-CAR"), "CHANNEL", "Carol-Realm")
     deliver(envelope(nonce, resultMsg("Encantamiento"), "2-BOB", "4-DAN"), "CHANNEL", "Dan-Realm")
     check(visibleRows() == 3, "la lista se llena en vivo (3 filas)")
-    check(RecetarioFinder.chips[1]:IsShown() and RecetarioFinder.chips[2]:IsShown() and RecetarioFinder.chips[3]:IsShown()
-        and not RecetarioFinder.chips[4]:IsShown(), "chips: Todas + 2 profesiones")
+    check(CrafterFinderFinder.chips[1]:IsShown() and CrafterFinderFinder.chips[2]:IsShown() and CrafterFinderFinder.chips[3]:IsShown()
+        and not CrafterFinderFinder.chips[4]:IsShown(), "chips: Todas + 2 profesiones")
     -- filtro por profesión
     local alq
-    for _, ch in ipairs(RecetarioFinder.chips) do if ch:IsShown() and ch.def and ch.def.name == "Alquimia" then alq = ch end end
+    for _, ch in ipairs(CrafterFinderFinder.chips) do if ch:IsShown() and ch.def and ch.def.name == "Alquimia" then alq = ch end end
     check(alq ~= nil, "chip «Alquimia»")
     alq.scripts.OnClick(alq)
-    check(visibleRows() == 1 and RecetarioFinder.rows[1].res.prof == "Alquimia", "el filtro deja solo Alquimia")
-    RecetarioFinder.chips[1].scripts.OnClick(RecetarioFinder.chips[1])
+    check(visibleRows() == 1 and CrafterFinderFinder.rows[1].res.prof == "Alquimia", "el filtro deja solo Alquimia")
+    CrafterFinderFinder.chips[1].scripts.OnClick(CrafterFinderFinder.chips[1])
     check(visibleRows() == 3, "«Todas» quita el filtro")
     -- Ver recetas = abre la profesión (misma carga que el clic en la fila)
     ChatFrame_OpenChat = function(t) OPENED = t end
-    local row = RecetarioFinder.rows[1]
+    local row = CrafterFinderFinder.rows[1]
     row.whisper.scripts.OnClick()
     check(OPENED == "/w " .. row.res.who .. " ", "Susurrar")
     row.view.scripts.OnClick()
@@ -1321,11 +1321,11 @@ group("12a Intro busca; el filtro de profesión, Limpiar, «Ver recetas» y la b
     check(ns.LoadState().status == "loading" and ns.LoadState().prof == row.res.prof, "«Ver recetas» abre la profesión")
     ChatFrame_OpenChat = nil
     -- volver al panel y limpiar
-    SlashCmdList.RECETARIO("buscar")
+    SlashCmdList.CRAFTERFINDER("buscar")
     check(visibleRows() == 3, "el panel conserva los resultados al reabrirlo")
-    RecetarioFinder.clear.scripts.OnClick()
+    CrafterFinderFinder.clear.scripts.OnClick()
     check(ns.SearchState().status == "idle" and ns.SearchState().n == 0 and visibleRows() == 0, "Limpiar vacía los resultados")
-    check((RecetarioFinder.edit:GetText() or "") == "", "Limpiar vacía el texto")
+    check((CrafterFinderFinder.edit:GetText() or "") == "", "Limpiar vacía el texto")
     deliver(envelope(nonce, resultMsg("Encantamiento"), "2-BOB", "5-EVE"), "CHANNEL", "Eve-Realm")
     check(ns.SearchState().n == 0, "tras Limpiar las respuestas tardías se ignoran")
     -- scroll: con 20 resultados la barra aparece
@@ -1333,14 +1333,14 @@ group("12a Intro busca; el filtro de profesión, Limpiar, «Ver recetas» y la b
     ns.Search("capa"); advance(1)
     local n2 = searchNonce()
     for i = 1, 20 do deliver(envelope(n2, resultMsg(), "2-BOB", "7-G" .. i), "CHANNEL", "Gen" .. i .. "-Realm") end
-    check(RecetarioFinder.track:IsShown(), "barra de scroll visible con más resultados que filas")
-    RecetarioFinder.track.scripts.OnClick(RecetarioFinder.track)
-    check(RecetarioFinder.rows[1].res ~= ns.SearchState().results[1], "clic en la barra desplaza la lista")
+    check(CrafterFinderFinder.track:IsShown(), "barra de scroll visible con más resultados que filas")
+    CrafterFinderFinder.track.scripts.OnClick(CrafterFinderFinder.track)
+    check(CrafterFinderFinder.rows[1].res ~= ns.SearchState().results[1], "clic en la barra desplaza la lista")
     check(#CHAT == 0, "nada en el chat")
     noErrors("panel gráfico")
 end)
 
--- 11) (v0.11.1) fallback: el otro no tiene Recetario / no responde → se abre la ventana NATIVA de Blizzard
+-- 11) (v0.11.1) fallback: el otro no tiene Crafter Finder / no responde → se abre la ventana NATIVA de Blizzard
 local function origTradeCalls()
     local n = 0
     for _, c in ipairs(ORIG_CALLS) do if c.link == LINK_ALICE and c.button == "LeftButton" then n = n + 1 end end
@@ -1360,12 +1360,12 @@ group("11a sin respuesta del otro jugador: se llama de nuevo al manejador origin
     advance(40)
     check(origTradeCalls() == 2, "sin respuesta: segunda llamada al original (ventana nativa) = " .. origTradeCalls())
     check(alpha == 1 and mouse == true, "la ventana nativa vuelve a ser visible y clicable")
-    check(ns.WindowShown() == false, "la ventana de Recetario se cierra para no tapar la nativa")
+    check(ns.WindowShown() == false, "la ventana de Crafter Finder se cierra para no tapar la nativa")
     check(shownN == 0, "no se muestran datos falsos")
     noErrors("fallback nativo")
     ProfessionsFrame = nil
 end)
-group("11b el otro tiene Recetario pero responde «sin datos» (E): también se abre la ventana nativa", function()
+group("11b el otro tiene Crafter Finder pero responde «sin datos» (E): también se abre la ventana nativa", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
     clickLink(LINK_ALICE); advance(5)
     local c0 = origTradeCalls()
@@ -1414,47 +1414,47 @@ group("8a el código no usa funciones peligrosas", function()
     end
 end)
 
-group("8b no se filtran globales (solo Recetario*, SLASH_RECETARIO*, SlashCmdList.RECETARIO)", function()
+group("8b no se filtran globales (solo CrafterFinder*, SLASH_CRAFTERFINDER*, SlashCmdList.CRAFTERFINDER)", function()
     local before = {}
     for k in pairs(_G) do before[k] = true end
     boot("Bob", "Player-2-BOB")
-    SlashCmdList.RECETARIO("diag"); SlashCmdList.RECETARIO("log"); SlashCmdList.RECETARIO("reino"); SlashCmdList.RECETARIO("canal")
-    SlashCmdList.RECETARIO(""); SlashCmdList.RECETARIO("ver Alice"); advance(30)
+    SlashCmdList.CRAFTERFINDER("diag"); SlashCmdList.CRAFTERFINDER("log"); SlashCmdList.CRAFTERFINDER("reino"); SlashCmdList.CRAFTERFINDER("canal")
+    SlashCmdList.CRAFTERFINDER(""); SlashCmdList.CRAFTERFINDER("ver Alice"); advance(30)
     local extra = {}
     for k in pairs(_G) do
         local ks = tostring(k)
-        if not before[k] and not ks:find("^Recetario") and not ks:find("^SLASH_RECETARIO") then extra[#extra + 1] = ks end
+        if not before[k] and not ks:find("^CrafterFinder") and not ks:find("^SLASH_CRAFTERFINDER") then extra[#extra + 1] = ks end
     end
     check(#extra == 0, "globales nuevos no permitidos: " .. table.concat(extra, ", "))
-    check(_G.RecetarioNS == ns, "RecetarioNS es el único espacio del addon")
+    check(_G.CrafterFinderNS == ns, "CrafterFinderNS es el único espacio del addon")
     noErrors("comandos")
 end)
 
 -- 13) (v0.12.1) botón del minimapa
-group("13a botón del minimapa: clics, arrastre, tooltip, ocultar con /rec minimapa y menú de addons", function()
+group("13a botón del minimapa: clics, arrastre, tooltip, ocultar con /cf minimapa y menú de addons", function()
     GetCursorPosition = function() return CURSOR[1], CURSOR[2] end   -- solo en este grupo (12a usa otra ruta si no existe)
     boot("Bob", "Player-2-BOB")
-    local b = RecetarioMinimapButton
+    local b = CrafterFinderMinimapButton
     check(b ~= nil and b:IsShown(), "el botón existe y se ve por defecto")
     check(b.scripts.OnClick and b.scripts.OnEnter and b.scripts.OnDragStart, "tiene clic, tooltip y arrastre")
     -- tooltip
     b.scripts.OnEnter(b)
     check(TIP.shown and #TIP.lines >= 3, "el tooltip explica el uso")
     local tip = table.concat(TIP.lines, "|")
-    check(tip:find("izquierdo", 1, true) and tip:find("derecho", 1, true) and tip:find("/rec minimapa", 1, true), "el tooltip habla de clic izquierdo, derecho y /rec minimapa")
+    check(tip:find("izquierdo", 1, true) and tip:find("derecho", 1, true) and tip:find("/cf minimapa", 1, true), "el tooltip habla de clic izquierdo, derecho y /cf minimapa")
     b.scripts.OnLeave(b)
     check(not TIP.shown, "el tooltip se oculta al salir")
     -- clic izquierdo: abre el buscador; otra vez: lo cierra
     b.scripts.OnClick(b, "LeftButton")
-    check(RecetarioFinder and RecetarioFinder:IsShown() and ns.FinderShown(), "clic izquierdo abre el panel de buscar artesanos")
-    check(RecetarioFrame:IsShown(), "…y la ventana de Recetario")
+    check(CrafterFinderFinder and CrafterFinderFinder:IsShown() and ns.FinderShown(), "clic izquierdo abre el panel de buscar artesanos")
+    check(CrafterFinderFrame:IsShown(), "…y la ventana de Crafter Finder")
     b.scripts.OnClick(b, "LeftButton")
-    check(not RecetarioFrame:IsShown() and not RecetarioFinder:IsShown(), "segundo clic izquierdo lo cierra")
+    check(not CrafterFinderFrame:IsShown() and not CrafterFinderFinder:IsShown(), "segundo clic izquierdo lo cierra")
     check(ns.SearchState().status == "idle", "cerrar no deja búsquedas en curso")
     -- clic derecho: ventana principal (hay recetas propias guardadas?) sin errores y sin abrir el buscador
     b.scripts.OnClick(b, "LeftButton")
     b.scripts.OnClick(b, "RightButton")
-    check(not RecetarioFinder:IsShown(), "clic derecho quita el panel de buscar")
+    check(not CrafterFinderFinder:IsShown(), "clic derecho quita el panel de buscar")
     noErrors("clics")
     -- arrastre: cursor a la derecha del centro → ángulo 0; arriba → 90
     local pts = {}
@@ -1462,29 +1462,29 @@ group("13a botón del minimapa: clics, arrastre, tooltip, ocultar con /rec minim
     b.scripts.OnDragStart(b)
     check(b.scripts.OnUpdate ~= nil, "arrastrar activa OnUpdate")
     CURSOR = { 600, 500 }; b.scripts.OnUpdate()
-    check(math.abs(RecetarioDB.minimap.angle - 0) < 0.01, "ángulo 0° con el cursor a la derecha")
+    check(math.abs(CrafterFinderDB.minimap.angle - 0) < 0.01, "ángulo 0° con el cursor a la derecha")
     CURSOR = { 500, 600 }; b.scripts.OnUpdate()
-    check(math.abs(RecetarioDB.minimap.angle - 90) < 0.01, "ángulo 90° con el cursor arriba, guardado en RecetarioDB")
+    check(math.abs(CrafterFinderDB.minimap.angle - 90) < 0.01, "ángulo 90° con el cursor arriba, guardado en CrafterFinderDB")
     local last = pts[#pts]
     check(last and last[1] == "CENTER" and math.abs(last[4]) < 0.01 and math.abs(last[5] - 75) < 0.01, "el botón se recoloca sobre el borde (radio 75)")
     b.scripts.OnDragStop(b)
     check(b.scripts.OnUpdate == nil, "soltar desactiva OnUpdate")
     -- la posición se conserva al recargar
-    local saved = RecetarioDB
+    local saved = CrafterFinderDB
     boot("Bob", "Player-2-BOB", saved)
-    check(RecetarioDB.minimap.angle == 90, "el ángulo guardado se mantiene tras recargar")
-    -- /rec minimapa
-    SlashCmdList.RECETARIO("minimapa")
-    check(RecetarioDB.minimap.hide == true and not RecetarioMinimapButton:IsShown(), "/rec minimapa oculta el botón")
+    check(CrafterFinderDB.minimap.angle == 90, "el ángulo guardado se mantiene tras recargar")
+    -- /cf minimapa
+    SlashCmdList.CRAFTERFINDER("minimapa")
+    check(CrafterFinderDB.minimap.hide == true and not CrafterFinderMinimapButton:IsShown(), "/cf minimapa oculta el botón")
     check(CHAT[#CHAT] and CHAT[#CHAT]:find("oculto", 1, true), "avisa de que está oculto")
-    boot("Bob", "Player-2-BOB", RecetarioDB)
-    check(RecetarioDB.minimap.hide == true and (RecetarioMinimapButton == nil or not RecetarioMinimapButton:IsShown()), "oculto se recuerda al recargar")
-    SlashCmdList.RECETARIO("minimapa")
-    check(RecetarioDB.minimap.hide == false and RecetarioMinimapButton:IsShown(), "/rec minimapa lo vuelve a mostrar")
+    boot("Bob", "Player-2-BOB", CrafterFinderDB)
+    check(CrafterFinderDB.minimap.hide == true and (CrafterFinderMinimapButton == nil or not CrafterFinderMinimapButton:IsShown()), "oculto se recuerda al recargar")
+    SlashCmdList.CRAFTERFINDER("minimapa")
+    check(CrafterFinderDB.minimap.hide == false and CrafterFinderMinimapButton:IsShown(), "/cf minimapa lo vuelve a mostrar")
     -- menú de addons
-    check(COMPARTMENT and COMPARTMENT.text == "Recetario" and type(COMPARTMENT.func) == "function", "registrado en el menú de addons")
+    check(COMPARTMENT and COMPARTMENT.text == "Crafter Finder" and type(COMPARTMENT.func) == "function", "registrado en el menú de addons")
     COMPARTMENT.func(nil, { buttonName = "LeftButton" })
-    check(RecetarioFinder:IsShown(), "el menú de addons abre el buscador")
+    check(CrafterFinderFinder:IsShown(), "el menú de addons abre el buscador")
     noErrors("minimapa")
     GetCursorPosition = nil
 end)
@@ -1511,7 +1511,7 @@ group("14a personaje con DOS profesiones (+ cocina sin abrir): guardado separado
     check(ns.Scrape() == 3, "se guarda Alquimia")
     cur = { sl = 164, name = "Herrería", ids = { 11, 12, 13, 14 } }
     check(ns.Scrape() == 4, "se guarda Herrería")
-    local profs = RecetarioDB.chars.Bob.profs
+    local profs = CrafterFinderDB.chars.Bob.profs
     check(profs[171] and #profs[171].recipes == 3 and profs[164] and #profs[164].recipes == 4, "las dos profesiones guardadas por separado (3 y 4 recetas)")
     check(profs[171].recipes[1].name == "Receta 1" and profs[164].recipes[1].name == "Receta 11", "cada una conserva sus propias recetas")
     -- el juego aún tiene cargada la lista de Herrería al «abrir» Cocina: no se guarda como Cocina
@@ -1524,7 +1524,7 @@ group("14a personaje con DOS profesiones (+ cocina sin abrir): guardado separado
     check(profs[164] == nil and profs[2823] and #profs[2823].recipes == 5, "misma profesión con otro id no se duplica")
     local n = 0; for _ in pairs(profs) do n = n + 1 end
     check(n == 2, "sigue habiendo 2 profesiones guardadas (" .. n .. ")")
-    check(RecetarioDB.chars.Bob.profs[171] == profs[171], "Alquimia intacta")
+    check(CrafterFinderDB.chars.Bob.profs[171] == profs[171], "Alquimia intacta")
     -- ventana: pestañas con las dos profesiones y la cocina sin cargar
     ns.ShowOwn()
     local tabs = ns.TabsState()
@@ -1532,11 +1532,11 @@ group("14a personaje con DOS profesiones (+ cocina sin abrir): guardado separado
     check(tabs[1].scanned and tabs[2].scanned and not tabs[3].scanned, "Cocina marcada como aún sin cargar")
     check(shown and shown.name == "Herrería" and tabs[2].active, "se abre la última profesión guardada (Herrería) y su pestaña está activa")
     -- cambiar de pestaña
-    local tb = RecetarioFrame.tabs
+    local tb = CrafterFinderFrame.tabs
     tb[1].scripts.OnClick(tb[1])
     check(shown.name == "Alquimia" and #shown.recipes == 3, "clic en la pestaña de Alquimia muestra sus 3 recetas")
     check(ns.TabsState()[1].active and not ns.TabsState()[2].active, "la pestaña activa cambia")
-    check(RecetarioDB.lastTab and RecetarioDB.lastTab.name == "Alquimia", "se recuerda la última elegida")
+    check(CrafterFinderDB.lastTab and CrafterFinderDB.lastTab.name == "Alquimia", "se recuerda la última elegida")
     -- profesión aún no escaneada: aviso
     TEXTS = {}
     tb[3].scripts.OnClick(tb[3])
@@ -1546,7 +1546,7 @@ group("14a personaje con DOS profesiones (+ cocina sin abrir): guardado separado
     check(warned, "aviso «abre esta profesión una vez para cargar sus recetas»")
     -- recordar tras recargar la interfaz
     tb[2].scripts.OnClick(tb[2])
-    local saved = RecetarioDB
+    local saved = CrafterFinderDB
     boot("Bob", "Player-2-BOB", saved)
     ns.ShowOwn()
     check(shown and shown.name == "Herrería", "tras recargar abre la última elegida (Herrería)")
