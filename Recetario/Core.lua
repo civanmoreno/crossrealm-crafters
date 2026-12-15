@@ -35,7 +35,7 @@ local L = es and {
     NO_DATA = "Recetario: %s aún no ha abierto su profesión con el addon. No hay más vías para ver sus recetas.",
     NO_OWN = "Recetario: abre una de tus profesiones para guardar tus recetas.",
     SAVED = "Recetario: guardadas %d recetas de %s.",
-    HELP = "Recetario: /rec (mis recetas) · /rec buscar texto (buscar artesanos) · /rec ver Nombre · /rec reino [Nombre] · /rec log (registro de enlaces) · /rec canal (canal oculto) · /rec diag (diagnóstico) · /rec chat (mensajes detallados)",
+    HELP = "Recetario: /rec (mis recetas) · /rec buscar texto (buscar artesanos) · /rec minimapa (botón del minimapa) · /rec ver Nombre · /rec reino [Nombre] · /rec log (registro de enlaces) · /rec canal (canal oculto) · /rec diag (diagnóstico) · /rec chat (mensajes detallados)",
     LOAD_GAME = "Pidiendo al juego…", LOAD_ADDON = "Preguntando a %s por el addon…",
     LOAD_RECV = "Recibiendo las recetas de %s…",
     FAIL_TITLE = "No se pudieron obtener las recetas",
@@ -2124,6 +2124,7 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
             end
         end
         C_Timer.After(8, ns.JoinChannel)
+        if ns.MinimapInit then xpcall(ns.MinimapInit, geterrorhandler()) end
     elseif event == "CHAT_MSG_CHANNEL_NOTICE" then
         C_Timer.After(0.5, ns.HideChannel)
     elseif event == "CHAT_MSG_SYSTEM" then
@@ -2193,6 +2194,11 @@ SlashCmdList.RECETARIO = function(msg)
     elseif cmd == "reino" or cmd == "realm" then
         local ok, err = pcall(ns.RealmCommand, rest)
         if not ok then say("Recetario: " .. tostring(err)) end
+    elseif cmd == "minimapa" or cmd == "minimap" then
+        if ns.MinimapToggle then
+            local vis = ns.MinimapToggle()
+            if vis ~= nil then say(ns.MinimapMessage(vis)) end
+        end
     elseif cmd == "buscar" or cmd == "search" then
         if ns.OpenFinder then
             local ok, err = pcall(ns.OpenFinder, rest)

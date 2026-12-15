@@ -3,9 +3,11 @@
 ## Notes: Guarda tus recetas de profesión y abre su propia ventana con las recetas de cualquier jugador al hacer clic en su enlace de profesión (sin que tenga el addon).
 ## Notes-enUS: Saves your profession recipes and opens its own window with any player's recipes when you click their profession link (they do not need the addon).
 ## Author: Recetario
-## Version: 0.12.0
+## Version: 0.12.1
+## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## SavedVariables: RecetarioDB
 
 Core.lua
 Log.lua
 UI.lua
+Minimap.lua

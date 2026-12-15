@@ -89,7 +89,7 @@ end
 RecetarioNS = {}
 local ns = RecetarioNS
 date = os.date
-for _, n in ipairs({"Core.lua", "Log.lua", "UI.lua"}) do assert(loadfile(ROOT .. "/" .. n))("Recetario", ns) end
+for _, n in ipairs({"Core.lua", "Log.lua", "UI.lua", "Minimap.lua"}) do assert(loadfile(ROOT .. "/" .. n))("Recetario", ns) end
 local ev = handlers[1]
 ev(nil, "ADDON_LOADED", "Recetario")
 ev(nil, "PLAYER_LOGIN")

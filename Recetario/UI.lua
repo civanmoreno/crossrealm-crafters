@@ -1314,6 +1314,16 @@ function ns.OpenFinder(text)
     if (text or "") ~= "" then runSearch() end
 end
 
+-- (v0.12.1) botón del minimapa: clic izquierdo = buscador abierto/cerrado; clic derecho = ventana principal
+function ns.ToggleFinder()
+    if frame and frame:IsShown() and finder and finder:IsShown() then frame:Hide() else ns.OpenFinder() end
+end
+function ns.ToggleMain()
+    if frame and frame:IsShown() and not (finder and finder:IsShown()) then frame:Hide(); return end
+    if finder then finder:Hide() end
+    ns.ShowOwn()
+end
+
 --------------------------------------------------------------------------
 -- Estado de carga (v0.10.3): la ventana se abre al instante del clic con un indicador animado,
 -- el paso actual, el progreso real de los trozos y, si falla, el error con «Reintentar».

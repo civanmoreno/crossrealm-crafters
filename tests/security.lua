@@ -2,7 +2,7 @@
 -- Uso: lua5.1 tests/security.lua <carpeta Recetario>     (sale con código 1 si algo falla)
 -- Todo lo que llega por la red (susurro o canal RecetarioNet) se trata como no confiable.
 local ROOT = arg and arg[1] or "Recetario"
-local FILES = { "Core.lua", "Log.lua", "UI.lua" }
+local FILES = { "Core.lua", "Log.lua", "UI.lua", "Minimap.lua" }
 
 --------------------------------------------------------------------------
 -- API simulada
@@ -100,6 +100,17 @@ function GetItemInfo(id) return "Objeto" .. id end
 function GetItemIcon() return 1 end
 LOCALIZED_CLASS_NAMES_MALE = { PRIEST = "Sacerdote" }
 SlashCmdList = {}
+-- minimapa, tooltip y menú de addons simulados (v0.12.1)
+Minimap = { GetWidth = function() return 140 end, GetCenter = function() return 500, 500 end,
+    GetEffectiveScale = function() return 1 end }
+CURSOR = { 500, 600 }
+TIP = { lines = {}, shown = false }
+GameTooltip = { SetOwner = function() TIP.lines = {}; TIP.shown = false end,
+    SetText = function(_, t) TIP.lines[#TIP.lines + 1] = t end,
+    AddLine = function(_, t) TIP.lines[#TIP.lines + 1] = t end,
+    Show = function() TIP.shown = true end, Hide = function() TIP.shown = false end }
+COMPARTMENT = nil
+AddonCompartmentFrame = { RegisterAddon = function(_, info) COMPARTMENT = info end }
 LINKED = false
 C_TradeSkillUI = {
     GetAllRecipeIDs = function() return {} end,
@@ -1452,6 +1463,65 @@ group("8b no se filtran globales (solo Recetario*, SLASH_RECETARIO*, SlashCmdLis
     check(#extra == 0, "globales nuevos no permitidos: " .. table.concat(extra, ", "))
     check(_G.RecetarioNS == ns, "RecetarioNS es el único espacio del addon")
     noErrors("comandos")
+end)
+
+-- 13) (v0.12.1) botón del minimapa
+group("13a botón del minimapa: clics, arrastre, tooltip, ocultar con /rec minimapa y menú de addons", function()
+    GetCursorPosition = function() return CURSOR[1], CURSOR[2] end   -- solo en este grupo (12a usa otra ruta si no existe)
+    boot("Bob", "Player-2-BOB")
+    local b = RecetarioMinimapButton
+    check(b ~= nil and b:IsShown(), "el botón existe y se ve por defecto")
+    check(b.scripts.OnClick and b.scripts.OnEnter and b.scripts.OnDragStart, "tiene clic, tooltip y arrastre")
+    -- tooltip
+    b.scripts.OnEnter(b)
+    check(TIP.shown and #TIP.lines >= 3, "el tooltip explica el uso")
+    local tip = table.concat(TIP.lines, "|")
+    check(tip:find("izquierdo", 1, true) and tip:find("derecho", 1, true) and tip:find("/rec minimapa", 1, true), "el tooltip habla de clic izquierdo, derecho y /rec minimapa")
+    b.scripts.OnLeave(b)
+    check(not TIP.shown, "el tooltip se oculta al salir")
+    -- clic izquierdo: abre el buscador; otra vez: lo cierra
+    b.scripts.OnClick(b, "LeftButton")
+    check(RecetarioFinder and RecetarioFinder:IsShown() and ns.FinderShown(), "clic izquierdo abre el panel de buscar artesanos")
+    check(RecetarioFrame:IsShown(), "…y la ventana de Recetario")
+    b.scripts.OnClick(b, "LeftButton")
+    check(not RecetarioFrame:IsShown() and not RecetarioFinder:IsShown(), "segundo clic izquierdo lo cierra")
+    check(ns.SearchState().status == "idle", "cerrar no deja búsquedas en curso")
+    -- clic derecho: ventana principal (hay recetas propias guardadas?) sin errores y sin abrir el buscador
+    b.scripts.OnClick(b, "LeftButton")
+    b.scripts.OnClick(b, "RightButton")
+    check(not RecetarioFinder:IsShown(), "clic derecho quita el panel de buscar")
+    noErrors("clics")
+    -- arrastre: cursor a la derecha del centro → ángulo 0; arriba → 90
+    local pts = {}
+    b.SetPoint = function(_, ...) pts[#pts + 1] = { ... } end
+    b.scripts.OnDragStart(b)
+    check(b.scripts.OnUpdate ~= nil, "arrastrar activa OnUpdate")
+    CURSOR = { 600, 500 }; b.scripts.OnUpdate()
+    check(math.abs(RecetarioDB.minimap.angle - 0) < 0.01, "ángulo 0° con el cursor a la derecha")
+    CURSOR = { 500, 600 }; b.scripts.OnUpdate()
+    check(math.abs(RecetarioDB.minimap.angle - 90) < 0.01, "ángulo 90° con el cursor arriba, guardado en RecetarioDB")
+    local last = pts[#pts]
+    check(last and last[1] == "CENTER" and math.abs(last[4]) < 0.01 and math.abs(last[5] - 75) < 0.01, "el botón se recoloca sobre el borde (radio 75)")
+    b.scripts.OnDragStop(b)
+    check(b.scripts.OnUpdate == nil, "soltar desactiva OnUpdate")
+    -- la posición se conserva al recargar
+    local saved = RecetarioDB
+    boot("Bob", "Player-2-BOB", saved)
+    check(RecetarioDB.minimap.angle == 90, "el ángulo guardado se mantiene tras recargar")
+    -- /rec minimapa
+    SlashCmdList.RECETARIO("minimapa")
+    check(RecetarioDB.minimap.hide == true and not RecetarioMinimapButton:IsShown(), "/rec minimapa oculta el botón")
+    check(CHAT[#CHAT] and CHAT[#CHAT]:find("oculto", 1, true), "avisa de que está oculto")
+    boot("Bob", "Player-2-BOB", RecetarioDB)
+    check(RecetarioDB.minimap.hide == true and (RecetarioMinimapButton == nil or not RecetarioMinimapButton:IsShown()), "oculto se recuerda al recargar")
+    SlashCmdList.RECETARIO("minimapa")
+    check(RecetarioDB.minimap.hide == false and RecetarioMinimapButton:IsShown(), "/rec minimapa lo vuelve a mostrar")
+    -- menú de addons
+    check(COMPARTMENT and COMPARTMENT.text == "Recetario" and type(COMPARTMENT.func) == "function", "registrado en el menú de addons")
+    COMPARTMENT.func(nil, { buttonName = "LeftButton" })
+    check(RecetarioFinder:IsShown(), "el menú de addons abre el buscador")
+    noErrors("minimapa")
+    GetCursorPosition = nil
 end)
 
 print(("\n%d comprobaciones, %d fallos"):format(total, fails))
