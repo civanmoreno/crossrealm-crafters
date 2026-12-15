@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.4
+- Fix: secondary professions (Cooking, First Aid) were never saved because the client's profession API returns an empty skill line and name for them; they are now identified from their first recipe, the legacy API or the window title.
+- New: a diagnostic log (`CrafterFinderDB.debuglog`, max 200 lines, on by default) records every own-profession opening: events, skill line, name, recipe count and whether it was saved or why not. `/cf debug` toggles it, `/cf debug borrar` clears it.
+
 ## 1.0.3
 - Fix: a profession whose recipe list loads late (e.g. Cooking) is retried instead of being skipped.
 - New: `/cf debug` writes a small diagnostic log (what the profession API returns) to the saved variables.

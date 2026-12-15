@@ -1648,9 +1648,12 @@ group("14c datos reales del usuario: Sastrería y Encantamiento guardadas, lastT
     check(#tabs == 3 and tabs[3].name == "Cooking" or tabs[3] and tabs[3].name == "Cocina" or #tabs == 3, "tres pestañas con los datos reales (" .. #tabs .. ")")
     check(shown and shown.unscanned, "con lastTab=Cocina sin guardar se muestra el aviso, no otra profesión")
     -- /cf debug activa el registro y escribe una instantánea de la API
+    -- (1.0.4) el registro viene activo por defecto: /cf debug lo apaga y otra vez lo enciende
     SlashCmdList.CRAFTERFINDER("debug")
-    check(CrafterFinderDB.debug == true and type(CrafterFinderDB.debugLog) == "table" and #CrafterFinderDB.debugLog >= 5, "/cf debug activa y registra la API")
-    local blob = table.concat(CrafterFinderDB.debugLog, "\n")
+    check(CrafterFinderDB.debug == false, "/cf debug apaga el registro (activo por defecto)")
+    SlashCmdList.CRAFTERFINDER("debug")
+    check(CrafterFinderDB.debug == true and type(CrafterFinderDB.debuglog) == "table" and #CrafterFinderDB.debuglog >= 5, "/cf debug activa y registra la API")
+    local blob = table.concat(CrafterFinderDB.debuglog, "\n")
     check(blob:find("GetBaseProfessionInfo", 1, true) and blob:find("GetChildProfessionInfos", 1, true) and blob:find("GetCategories", 1, true)
         and blob:find("GetAllRecipeIDs", 1, true) and blob:find("GetProfessions", 1, true), "el registro incluye las 5 llamadas pedidas")
     -- el usuario abre Cocina: 1.ª lectura vacía, el addon reintenta y guarda cuando la lista carga
@@ -1673,6 +1676,100 @@ group("14c datos reales del usuario: Sastrería y Encantamiento guardadas, lastT
     noErrors("datos reales")
     GetProfessions, GetProfessionInfo = nil, nil
     for _, k in ipairs(KEYS) do T[k] = saveT[k] end
+end)
+
+-- Cocina/Primeros auxilios de un cliente WoW Forever real (1.0.4): GetBaseProfessionInfo devuelve 0/"" y la profesión hija
+-- tampoco da skillLine ni nombre; antes de 1.0.4 resolveProfession devolvía «sin skillLineID» y NUNCA se guardaba nada.
+local function secondaryClient(mode)
+    local T = C_TradeSkillUI
+    local KEYS = { "GetAllRecipeIDs", "GetRecipeInfo", "GetBaseProfessionInfo", "GetChildProfessionInfo", "GetCategoryInfo",
+        "GetProfessionInfoBySkillLineID", "GetRecipeSchematic", "GetChildProfessionInfos", "GetProfessionChildSkillLineID",
+        "GetCategories", "GetTradeSkillLineForRecipe", "GetTradeSkillDisplayName", "IsTradeSkillLinked", "IsTradeSkillGuild" }
+    local saved = {}
+    for _, k in ipairs(KEYS) do saved[k] = T[k]; T[k] = nil end
+    local st = { cur = nil }
+    -- personaje de la cuenta real: Sastrería, Encantamiento, Cocina (185), Primeros auxilios (129), Pesca (356)
+    local PROFS = { [1] = { "Tailoring", 197, 300 }, [2] = { "Enchanting", 333, 300 }, [3] = { "Fishing", 356, 50 },
+        [4] = { "Cooking", 185, 120 }, [5] = { "First Aid", 129, 80 } }
+    GetProfessions = function() return 1, 2, nil, 4, 5, 3 end
+    GetProfessionInfo = function(i) local p = PROFS[i]; return p[1], 1, p[3], 300, 0, 0, p[2] end
+    T.IsTradeSkillLinked = function() return false end
+    T.IsTradeSkillGuild = function() return false end
+    T.GetBaseProfessionInfo = function() return { professionID = 0, professionName = "", skillLevel = 0, maxSkillLevel = 0 } end
+    T.GetChildProfessionInfo = function() return { professionID = 0, professionName = "", skillLevel = 0, maxSkillLevel = 0 } end
+    T.GetAllRecipeIDs = function() return st.cur and st.cur.ids or {} end
+    T.GetRecipeInfo = function(id) return { learned = true, name = "Receta " .. id, categoryID = 1, relativeDifficulty = 1, icon = 5 } end
+    T.GetCategoryInfo = function() return { name = "General" } end
+    if mode == "recipe" then
+        T.GetTradeSkillLineForRecipe = function() return st.cur.sl end
+        T.GetProfessionInfoBySkillLineID = function(sl) if sl == st.cur.sl then return { professionID = sl, professionName = st.cur.name } end end
+    end
+    st.restore = function()
+        GetProfessions, GetProfessionInfo = nil, nil
+        ProfessionsFrame = nil
+        for _, k in ipairs(KEYS) do T[k] = saved[k] end
+    end
+    st.title = function(txt)
+        ProfessionsFrame = { TitleContainer = { TitleText = { GetText = function() return txt end } }, HookScript = function() end }
+    end
+    return st
+end
+
+group("14d cocina y primeros auxilios de cliente real: skillLine/nombre solo por la primera receta; eventos → guardado; registro /cf debug", function()
+    boot("Jugador", "Player-0000-00000000", { chars = {}, cache = {}, minimap = {} })
+    local st = secondaryClient("recipe")
+    -- abrir Cocina: llegan los eventos del juego y, tras 1,5 s, se guarda aunque Base/Child no den nada
+    st.cur = { sl = 185, name = "Cooking", ids = { 101, 102, 103, 104 } }
+    ev(nil, "TRADE_SKILL_SHOW"); ev(nil, "TRADE_SKILL_LIST_UPDATE"); advance(2)
+    local profs = CrafterFinderDB.chars.Jugador and CrafterFinderDB.chars.Jugador.profs or {}
+    check(profs[185] and profs[185].name == "Cooking" and #profs[185].recipes == 4, "Cocina (185) guardada con 4 recetas")
+    check(profs[185] and profs[185].cur == 120, "con su nivel propio (120) tomado de GetProfessionInfo")
+    -- First Aid
+    st.cur = { sl = 129, name = "First Aid", ids = { 201, 202 } }
+    ev(nil, "TRADE_SKILL_SHOW"); advance(2)
+    profs = CrafterFinderDB.chars.Jugador.profs
+    check(profs[129] and profs[129].name == "First Aid" and #profs[129].recipes == 2, "Primeros auxilios (129) guardada con 2 recetas")
+    -- primarias abiertas después: se guardan por separado y no pisan a las secundarias
+    st.cur = { sl = 333, name = "Enchanting", ids = { 301, 302, 303 } }
+    ev(nil, "TRADE_SKILL_LIST_UPDATE"); advance(2)
+    profs = CrafterFinderDB.chars.Jugador.profs
+    check(profs[333] and profs[185] and profs[129] and #profs[185].recipes == 4, "Encantamiento junto a Cocina y Primeros auxilios")
+    ns.ShowOwn("Cooking")
+    check(shown and shown.name == "Cooking" and #shown.recipes == 4 and not shown.unscanned, "la ventana propia muestra la Cocina con recetas")
+    -- registro por apertura: eventos, skillLine, nombre, nº de recetas y resultado
+    local blob = table.concat(CrafterFinderDB.debuglog or {}, "\n")
+    check(#(CrafterFinderDB.debuglog or {}) > 0 and #CrafterFinderDB.debuglog <= 200, "debuglog existe y tiene ≤200 líneas")
+    check(blob:find("evento TRADE_SKILL_SHOW", 1, true) and blob:find("evento TRADE_SKILL_LIST_UPDATE", 1, true), "registra los eventos recibidos")
+    check(blob:find("ABRIR skillLine=185 nombre=Cooking IDs de receta=4", 1, true), "registra skillLine, nombre y nº de recetas")
+    check(blob:find("GUARDADA como Cooking (185)", 1, true) and blob:find("identificada por primera receta", 1, true), "registra que se guardó y cómo se identificó")
+    st.restore()
+
+    -- solo el título de la ventana (sin GetTradeSkillLineForRecipe): se casa con GetProfessions
+    boot("Jugador", "Player-0000-00000000", { chars = {}, cache = {}, minimap = {} })
+    st = secondaryClient("title")
+    st.title("Cooking")
+    st.cur = { ids = { 11, 12, 13 } }
+    ev(nil, "TRADE_SKILL_SHOW"); advance(2)
+    profs = CrafterFinderDB.chars.Jugador.profs
+    check(profs[185] and profs[185].name == "Cooking" and #profs[185].recipes == 3, "Cocina guardada identificándola por el título de la ventana")
+    -- sin ninguna pista: no se guarda y el registro dice por qué (tras los reintentos)
+    st.title("Ventana desconocida")
+    st.cur = { ids = { 21, 22 } }
+    ev(nil, "TRADE_SKILL_SHOW"); advance(12)
+    blob = table.concat(CrafterFinderDB.debuglog, "\n")
+    check(blob:find("NO se guarda: sin skillLineID", 1, true), "sin pistas el registro explica el motivo («sin skillLineID»)")
+    check(profs[0] == nil, "nunca se guarda una profesión sin identificar")
+    -- límite del registro
+    for i = 1, 300 do ns.dlog("línea " .. i) end
+    check(#CrafterFinderDB.debuglog == 200, "el registro no pasa de 200 líneas")
+    -- /cf debug apaga el registro
+    SlashCmdList.CRAFTERFINDER("debug")
+    local n = #CrafterFinderDB.debuglog
+    ns.dlog("no debe entrar")
+    check(#CrafterFinderDB.debuglog == n, "con /cf debug apagado no se escribe")
+    -- lista de la profesión de un enlace no se confunde con la identificación de respaldo
+    noErrors("secundarias reales")
+    st.restore()
 end)
 
 print(("\n%d comprobaciones, %d fallos"):format(total, fails))

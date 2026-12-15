@@ -219,24 +219,131 @@ end
 
 -- Identifica la profesión abierta: devuelve skillLineID, nombre, cur, max (o nil, motivo).
 -- expectSkillLine: el del enlace (campo 4 de trade:GUID:spell:skillLine) cuando se lee un enlace.
-local function resolveProfession(expectSkillLine, hint)
+local function sv(v)
+    if issecretvalue and issecretvalue(v) then return "<secreto>" end
+    return tostring(v)
+end
+local function nonempty(s)
+    if issecretvalue and issecretvalue(s) then return nil end
+    return type(s) == "string" and s ~= "" and s or nil
+end
+local function posNum(v)
+    local n = safeNum(v)
+    return n and n > 0 and n or nil
+end
+
+-- Profesiones del personaje según el juego: { {name, line, rank, max}, … } (cualquier posición de GetProfessions).
+local function ownProfessionList()
+    local out = {}
+    if GetProfessions and GetProfessionInfo then
+        local ok, list = pcall(function() return { GetProfessions() } end)
+        if ok then
+            for i = 1, 8 do
+                local idx = list[i]
+                if idx then
+                    local ok2, n, _, rank, maxr, _, _, line = pcall(GetProfessionInfo, idx)
+                    if ok2 and nonempty(n) then out[#out + 1] = { name = n, line = posNum(line), rank = safeNum(rank), max = safeNum(maxr) } end
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- Texto de título de la ventana de profesión abierta (para casarlo con el nombre de una profesión propia).
+local TITLE_PATHS = { "ProfessionsFrame.TitleContainer.TitleText", "ProfessionsFrame.TitleText", "TradeSkillFrame.TitleContainer.TitleText",
+    "TradeSkillFrame.TitleText", "TradeSkillFrameTitleText", "CraftFrameTitleText", "CraftFrame.TitleText" }
+local function windowTitles()
+    local out = {}
+    for _, path in ipairs(TITLE_PATHS) do
+        local obj = _G
+        for part in path:gmatch("[^.]+") do obj = type(obj) == "table" and obj[part] or nil end
+        if type(obj) == "table" and type(obj.GetText) == "function" then
+            local ok, s = pcall(obj.GetText, obj)
+            if ok and nonempty(s) then out[#out + 1] = s end
+        end
+    end
+    for _, fname in ipairs({ "ProfessionsFrame", "TradeSkillFrame" }) do
+        local fr = _G[fname]
+        if type(fr) == "table" and type(fr.GetTitleText) == "function" then
+            local ok, s = pcall(fr.GetTitleText, fr)
+            if ok and type(s) == "table" and s.GetText then ok, s = pcall(s.GetText, s) end
+            if ok and nonempty(s) then out[#out + 1] = s end
+        end
+    end
+    return out
+end
+
+-- Identificación de respaldo de la profesión PROPIA abierta cuando Base/Child/GetProfessionChildSkillLineID no dan
+-- skillLine o nombre (las secundarias —cocina, primeros auxilios— suelen venir así): 1) por la primera receta
+-- (GetTradeSkillLineForRecipe → skillLine → nombre), 2) GetTradeSkillLine heredado, 3) título de la ventana.
+-- Devuelve skillLine, nombre, vía (o nil).
+local function guessOpenProfession(ids)
+    local T = C_TradeSkillUI or {}
+    local mine = ownProfessionList()
+    local function byLine(l) for _, m in ipairs(mine) do if l and m.line == l then return m end end end
+    local function byName(n)
+        n = nonempty(n) and n:lower()
+        if not n then return end
+        for _, m in ipairs(mine) do if m.name:lower() == n then return m end end
+    end
+    local rid = ids and ids[1]
+    if rid and T.GetTradeSkillLineForRecipe then
+        local rsl = posNum(pc(T.GetTradeSkillLineForRecipe, rid))
+        if rsl then
+            local info = pc(T.GetProfessionInfoBySkillLineID, rsl)
+            local nm = type(info) == "table" and (nonempty(info.parentProfessionName) or nonempty(info.professionName)) or nil
+            local m = byLine(rsl) or byName(nm)
+            if m then return m.line or rsl, m.name, "primera receta → skillLine " .. rsl end
+            if nm then return rsl, nm, "primera receta → skillLine " .. rsl end
+        end
+    end
+    for _, fn in ipairs({ T.GetTradeSkillLine or false, rawget(_G, "GetTradeSkillLine") or false }) do
+        if fn then
+            local ok, a, b = pcall(fn)
+            if ok then
+                local l, n = posNum(a), nonempty(a) or nonempty(b)
+                if type(a) == "number" then n = nonempty(b) end
+                local m = byLine(l) or byName(n)
+                if m then return m.line or l, m.name, "GetTradeSkillLine" end
+                if l and n then return l, n, "GetTradeSkillLine" end
+            end
+        end
+    end
+    for _, title in ipairs(windowTitles()) do
+        local tl = title:lower()
+        for _, m in ipairs(mine) do
+            if tl:find(m.name:lower(), 1, true) then return m.line, m.name, "título «" .. title .. "»" end
+        end
+    end
+end
+
+local function resolveProfession(expectSkillLine, hint, ids)
     local T = C_TradeSkillUI
-    local base = pc(T.GetBaseProfessionInfo) or {}
-    local child = pc(T.GetChildProfessionInfo) or {}
+    local base = pc(T.GetBaseProfessionInfo)
+    local child = pc(T.GetChildProfessionInfo)
+    if type(base) ~= "table" then base = {} end
+    if type(child) ~= "table" then child = {} end
     local sl = tonumber(expectSkillLine)
     if not sl or sl <= 0 then
-        sl = (child.professionID and child.professionID > 0 and child.professionID)
-            or (base.professionID and base.professionID > 0 and base.professionID)
-            or pc(T.GetProfessionChildSkillLineID)
-        if not sl or sl <= 0 then sl = nil end
+        sl = posNum(child.professionID) or posNum(base.professionID) or posNum(pc(T.GetProfessionChildSkillLineID))
     end
-    local info = sl and pc(T.GetProfessionInfoBySkillLineID, sl) or {}
-    local function nonempty(s) return type(s) == "string" and s ~= "" and s or nil end
+    local info = sl and pc(T.GetProfessionInfoBySkillLineID, sl)
+    if type(info) ~= "table" then info = {} end
     -- profesión PADRE primero: una hija por expansión se llama «Cocina de X» y no casaría con la pestaña «Cocina»
     local name = (sl and nonempty(info.parentProfessionName)) or nonempty(child.parentProfessionName)
         or (sl and nonempty(info.professionName)) or nonempty(child.professionName) or nonempty(base.professionName)
         or (sl and nonempty(pc(T.GetTradeSkillDisplayName, sl))) or nonempty(hint)
-    if not sl then return nil, "sin skillLineID (base=" .. tostring(base.professionID) .. ")" end
+    ns.lastHow = nil
+    if (not sl or not name) and not expectSkillLine then
+        -- profesión propia que la API estándar no identifica (secundarias): respaldo por receta / título
+        local gsl, gname, how = guessOpenProfession(ids)
+        if gsl or gname then
+            sl, name = sl or gsl, name or gname
+            ns.lastHow = how
+        end
+    end
+    if not sl then return nil, "sin skillLineID (base=" .. sv(base.professionID) .. ")" end
     if not name then return nil, "sin nombre de profesión (skillLine " .. sl .. ")" end
     local cur = safeNum(info.skillLevel) or safeNum(child.skillLevel) or safeNum(base.skillLevel) or 0
     local max = safeNum(info.maxSkillLevel) or safeNum(child.maxSkillLevel) or safeNum(base.maxSkillLevel) or 0
@@ -353,10 +460,13 @@ function ns.ReadProfession(linked, opts)
     if linked and not isLinked then return nil, isLinked, "no es un enlace (datos propios: se ignoran)" end
     if isLinked and not linked then return nil, isLinked, "es un enlace" end
     if not linked and T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return nil, isLinked, "gremio" end
-    local sl, name, cur, max = resolveProfession(linked and opts.skillLine or nil, opts.hint)
-    if not sl then return nil, isLinked, name end
-
     local ids = T.GetAllRecipeIDs() or {}
+    local sl, name, cur, max = resolveProfession(linked and opts.skillLine or nil, opts.hint, ids)
+    ns.lastRead = { sl = sl, name = (sl and name) or nil, ids = #ids, how = ns.lastHow }
+    if not sl then
+        if #ids == 0 and not linked then return nil, isLinked, "ninguna profesión abierta (sin recetas ni skillLine)" end
+        return nil, isLinked, name
+    end
     -- enlace: las recetas deben pertenecer a la profesión pedida (si el juego aún tiene la del enlace anterior, se rechazan)
     if linked and opts.skillLine and #ids > 0 and T.GetTradeSkillLineForRecipe then
         local rsl = pc(T.GetTradeSkillLineForRecipe, ids[1])
@@ -424,21 +534,21 @@ function ns.ReadProfession(linked, opts)
 end
 -- Registro de diagnóstico (/cf debug): qué devuelve la API al abrir cada profesión. Se guarda en
 -- CrafterFinderDB.debugLog (máx. 60 líneas) y se escribe en el chat. Solo actúa con db.debug activo.
-local function sv(v)
-    if issecretvalue and issecretvalue(v) then return "<secreto>" end
-    return tostring(v)
-end
-local function dlog(msg)
-    if not (db and db.debug) then return end
-    db.debugLog = db.debugLog or {}
+-- Activo por defecto (db.debug == nil); /cf debug lo apaga (false) o lo enciende (true, con eco al chat).
+local MAXLOG = 200
+local function debugOn() return db and db.debug ~= false end
+local function dlog(msg, echo)
+    if not debugOn() then return end
+    db.debuglog = db.debuglog or {}
     local line = (date and date("%H:%M:%S ") or "") .. msg
-    db.debugLog[#db.debugLog + 1] = line
-    while #db.debugLog > 60 do table.remove(db.debugLog, 1) end
-    if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff999999CF debug:|r " .. line) end
+    if #line > 400 then line = line:sub(1, 400) end
+    db.debuglog[#db.debuglog + 1] = line
+    while #db.debuglog > MAXLOG do table.remove(db.debuglog, 1) end
+    if echo and db.debug == true and DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff999999CF debug:|r " .. line) end
 end
 ns.dlog = dlog
 function ns.DebugSnapshot(tag)
-    if not (db and db.debug) then return end
+    if not debugOn() then return end
     local T = C_TradeSkillUI or {}
     local function info(r)
         if type(r) ~= "table" then return "nil" end
@@ -493,10 +603,20 @@ function ns.DebugSnapshot(tag)
 end
 
 function ns.Scrape()
-    if apiTry and not apiTry.done then return nil, nil, "lectura de enlace en curso" end
-    local prof, _, why = ns.ReadProfession(false)
+    if apiTry and not apiTry.done then
+        dlog("ABRIR NO se guarda: lectura de un enlace ajeno en curso", true)
+        return nil, nil, "lectura de enlace en curso"
+    end
+    local ok, prof, _, why = pcall(ns.ReadProfession, false)
+    if not ok then
+        dlog("ABRIR error Lua al leer la profesión: " .. tostring(prof), true)
+        return nil, nil, "error: " .. tostring(prof)
+    end
+    local lr = ns.lastRead or {}
+    local ctx = ("skillLine=%s nombre=%s IDs de receta=%s%s"):format(sv(lr.sl), sv(lr.name), sv(lr.ids),
+        lr.how and (" (identificada por " .. lr.how .. ")") or "")
     if not prof then
-        dlog("Scrape: no se guarda (" .. tostring(why) .. ")")
+        dlog("ABRIR " .. ctx .. " → NO se guarda: " .. tostring(why), true)
         return nil, nil, why
     end
     local base = { professionID = prof.id, professionName = prof.name }
@@ -514,7 +634,7 @@ function ns.Scrape()
     for oid, op in pairs(me.profs) do
         if oid ~= base.professionID and type(op) == "table" then
             if op.sig and op.sig == prof.sig and (op.name or ""):lower() ~= (prof.name or ""):lower() then
-                dlog(("Scrape: %s descartada, lista idéntica a la guardada de %s"):format(tostring(prof.name), tostring(op.name)))
+                dlog(("ABRIR %s → %d recetas, NO se guarda: lista idéntica a la guardada de %s"):format(ctx, #prof.recipes, tostring(op.name)), true)
                 return nil, nil, "lista idéntica a otra profesión"
             end
         end
@@ -527,7 +647,7 @@ function ns.Scrape()
     me.profs[base.professionID] = prof
     me.last = base.professionID
     ns.lastSaved = #recipes
-    dlog(("Scrape: guardada %s (skillLine %s) con %d recetas"):format(tostring(base.professionName), tostring(base.professionID), #recipes))
+    dlog(("ABRIR %s → %d recetas aprendidas, GUARDADA como %s (%s)"):format(ctx, #recipes, tostring(base.professionName), tostring(base.professionID)), true)
     return #recipes, base.professionName
 end
 
@@ -539,7 +659,10 @@ function ns.QueueScrape(retry)
     C_Timer.After(retry and 2.5 or 1.5, function()
         scrapeQueued = false
         -- justo después de mostrar un enlace ajeno el juego aún puede tener su lista cargada: no guardarla como propia
-        if lastLink and lastLink.t and GetTime() - lastLink.t < 6 then return end
+        if lastLink and lastLink.t and GetTime() - lastLink.t < 6 then
+            dlog("ABRIR NO se lee: hace menos de 6 s se mostró un enlace ajeno", true)
+            return
+        end
         ns.DebugSnapshot(retry and "reintento" or "evento")
         local n, name, why = ns.Scrape()
         if n and not ns.announced then
@@ -548,7 +671,7 @@ function ns.QueueScrape(retry)
         end
         if n then
             scrapeRetries = 0
-        elseif type(why) == "string" and why:find("^0 recetas") and scrapeRetries < 3 then
+        elseif type(why) == "string" and (why:find("^0 recetas") or why:find("^sin ")) and scrapeRetries < 3 then
             -- una profesión recién abierta puede tardar en cargar su lista (sobre todo las secundarias): reintentar
             scrapeRetries = scrapeRetries + 1
             ns.QueueScrape(true)
@@ -556,6 +679,22 @@ function ns.QueueScrape(retry)
             scrapeRetries = 0
         end
     end)
+end
+
+-- Por si el juego no emite los eventos esperados al abrir una secundaria: al mostrarse la ventana de profesión
+-- (OnShow) también se programa la lectura. Solo HookScript (no toca ni sustituye nada de Blizzard).
+local hookedWindows = {}
+function ns.HookWindows()
+    for _, name in ipairs({ "ProfessionsFrame", "TradeSkillFrame", "CraftFrame" }) do
+        local fr = rawget(_G, name)
+        if type(fr) == "table" and not hookedWindows[name] and type(fr.HookScript) == "function" then
+            local ok = pcall(fr.HookScript, fr, "OnShow", function()
+                dlog("ventana " .. name .. " mostrada")
+                if not (apiTry and not apiTry.done) then ns.QueueScrape() end
+            end)
+            if ok then hookedWindows[name] = true end
+        end
+    end
 end
 
 --------------------------------------------------------------------------
@@ -1899,6 +2038,10 @@ f:RegisterEvent("TRADE_SKILL_SHOW")
 f:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
 f:RegisterEvent("SKILL_LINES_CHANGED")
 pcall(f.RegisterEvent, f, "TRADE_SKILL_DATA_SOURCE_CHANGED")
+pcall(f.RegisterEvent, f, "TRADE_SKILL_CLOSE")
+-- profesiones con la ventana «clásica» (Craft): por si alguna secundaria no usa TRADE_SKILL_*
+pcall(f.RegisterEvent, f, "CRAFT_SHOW")
+pcall(f.RegisterEvent, f, "CRAFT_UPDATE")
 f:RegisterEvent("CHAT_MSG_ADDON")
 pcall(f.RegisterEvent, f, "CHAT_MSG_CHANNEL_NOTICE")
 for _, e in ipairs(CHAT_EVENTS) do pcall(f.RegisterEvent, f, e) end
@@ -1933,6 +2076,10 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
             -- límites de tamaño de lo guardado (SavedVariables)
             ns.TrimCache()
             db.diag, db.searchlog, db.log, db.logOn, db.logSeq = nil, nil, nil, nil, nil   -- restos de versiones de prueba
+            db.debugLog = nil   -- registro de 1.0.3 (ahora db.debuglog)
+            ns.HookWindows()
+        elseif type(a1) == "string" and a1:find("^Blizzard_") and db then
+            ns.HookWindows()
         end
     elseif event == "PLAYER_LOGIN" then
         local reg = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or RegisterAddonMessagePrefix
@@ -1956,12 +2103,14 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         if ns.MinimapInit then xpcall(ns.MinimapInit, geterrorhandler()) end
     elseif event == "CHAT_MSG_CHANNEL_NOTICE" then
         C_Timer.After(0.5, ns.HideChannel)
+    elseif event == "TRADE_SKILL_CLOSE" then
+        if not (apiTry and not apiTry.done) then dlog("evento TRADE_SKILL_CLOSE") end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" or event == "SKILL_LINES_CHANGED"
-        or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
+        or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" or event == "CRAFT_SHOW" or event == "CRAFT_UPDATE" then
         if event ~= "SKILL_LINES_CHANGED" then dlog("evento " .. event .. (apiTry and not apiTry.done and " (lectura de enlace en curso)" or "")) end
         if apiTry and not apiTry.done then
-            if event ~= "SKILL_LINES_CHANGED" then hideNative() end
-            ns.OnApiEvent(event)
+            if event:find("^TRADE_SKILL") then hideNative() end
+            if event:find("^TRADE_SKILL") or event == "SKILL_LINES_CHANGED" then ns.OnApiEvent(event) end
         else
             ns.QueueScrape()
         end
@@ -1993,13 +2142,18 @@ SlashCmdList.CRAFTERFINDER = function(msg)
             or "Crafter Finder: mensajes detallados en el chat desactivados (el progreso se ve en la ventana de carga)")
     elseif cmd == "debug" then
         if not CrafterFinderDB then return end
-        CrafterFinderDB.debug = not CrafterFinderDB.debug
-        if CrafterFinderDB.debug then
-            CrafterFinderDB.debugLog = {}
-            say("Crafter Finder: diagnóstico ACTIVADO. Abre cada profesión (cocina, etc.) una vez y haz /reload; el registro queda en CrafterFinder.lua (debugLog). /cf debug lo desactiva.")
-            ns.DebugSnapshot("al activar")
+        local sub = rest and rest:lower() or ""
+        if sub == "borrar" or sub == "clear" then
+            CrafterFinderDB.debuglog = {}
+            say("Crafter Finder: registro de diagnóstico vaciado.")
+        elseif CrafterFinderDB.debug ~= false and sub ~= "on" then
+            CrafterFinderDB.debug = false
+            say("Crafter Finder: diagnóstico desactivado (/cf debug lo vuelve a activar).")
         else
-            say("Crafter Finder: diagnóstico desactivado.")
+            CrafterFinderDB.debug = true
+            CrafterFinderDB.debuglog = {}
+            say("Crafter Finder: diagnóstico ACTIVADO (eco en el chat). Abre cada profesión (cocina, primeros auxilios…) una vez, espera 5 s y haz /reload; el registro queda en SavedVariables/CrafterFinder.lua, tabla debuglog (máx. 200 líneas). /cf debug lo desactiva; /cf debug borrar lo vacía.")
+            ns.DebugSnapshot("al activar")
         end
     elseif cmd == "canal" or cmd == "channel" then
         ns.JoinChannel()

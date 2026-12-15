@@ -11,7 +11,7 @@ if [ -n "$bad" ]; then echo "FALLO globales asignados: $bad"; rc=1; else echo "g
 # (v0.12.1) botón del minimapa: el .toc carga Minimap.lua y todos los archivos .lua del addon están en el .toc
 grep -qx "Minimap.lua" CrafterFinder/CrafterFinder.toc && echo "toc incluye Minimap.lua OK" || { echo "FALLO: Minimap.lua no está en el .toc"; rc=1; }
 for f in CrafterFinder/*.lua; do grep -qx "$(basename "$f")" CrafterFinder/CrafterFinder.toc || { echo "FALLO: $f no está en el .toc"; rc=1; }; done
-grep -q "^## Version: 1.0.3" CrafterFinder/CrafterFinder.toc && echo "versión 1.0.3 OK" || { echo "FALLO: versión del .toc"; rc=1; }
+grep -q "^## Version: 1.0.4" CrafterFinder/CrafterFinder.toc && echo "versión 1.0.4 OK" || { echo "FALLO: versión del .toc"; rc=1; }
 # publicación: campos del .toc, licencia, empaquetado sin pruebas y sin código de depuración
 for k in "Title: Crafter Finder" "Notes:" "Notes-esES:" "Author: civanmoreno" "Interface: 16001" "X-Website: https://github.com/civanmoreno/crafterfinder" "X-License: MIT"; do
   grep -q "^## $k" CrafterFinder/CrafterFinder.toc || { echo "FALLO: falta '## $k' en el .toc"; rc=1; }
