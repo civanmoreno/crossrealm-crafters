@@ -34,7 +34,7 @@ local L = es and {
     NO_DATA = "Crafter Finder: %s aún no ha abierto su profesión con el addon. No hay más vías para ver sus recetas.",
     NO_OWN = "Crafter Finder: abre una de tus profesiones para guardar tus recetas.",
     SAVED = "Crafter Finder: guardadas %d recetas de %s.",
-    HELP = "Crafter Finder: /cf (mis recetas) · /cf buscar texto (buscar artesanos) · /cf minimapa (botón del minimapa) · /cf ver Nombre · /cf reino [Nombre] · /cf canal (canal oculto) · /cf chat (mensajes detallados)",
+    HELP = "Crafter Finder: /cf (mis recetas) · /cf buscar texto (buscar artesanos) · /cf minimapa (botón del minimapa) · /cf ver Nombre · /cf reino [Nombre] · /cf canal (canal oculto) · /cf chat (mensajes detallados) · /cf debug (diagnóstico)",
     LOAD_GAME = "Pidiendo al juego…", LOAD_ADDON = "Preguntando a %s por el addon…",
     LOAD_RECV = "Recibiendo las recetas de %s…",
     FAIL_TITLE = "No se pudieron obtener las recetas",
@@ -422,11 +422,82 @@ function ns.ReadProfession(linked, opts)
         cats = cats, recipes = recipes, time = time(), sig = ns.lastSig,
     }, isLinked
 end
+-- Registro de diagnóstico (/cf debug): qué devuelve la API al abrir cada profesión. Se guarda en
+-- CrafterFinderDB.debugLog (máx. 60 líneas) y se escribe en el chat. Solo actúa con db.debug activo.
+local function sv(v)
+    if issecretvalue and issecretvalue(v) then return "<secreto>" end
+    return tostring(v)
+end
+local function dlog(msg)
+    if not (db and db.debug) then return end
+    db.debugLog = db.debugLog or {}
+    local line = (date and date("%H:%M:%S ") or "") .. msg
+    db.debugLog[#db.debugLog + 1] = line
+    while #db.debugLog > 60 do table.remove(db.debugLog, 1) end
+    if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff999999CF debug:|r " .. line) end
+end
+ns.dlog = dlog
+function ns.DebugSnapshot(tag)
+    if not (db and db.debug) then return end
+    local T = C_TradeSkillUI or {}
+    local function info(r)
+        if type(r) ~= "table" then return "nil" end
+        return ("id=%s nombre=%s padre=%s nivel=%s/%s"):format(sv(r.professionID), sv(r.professionName),
+            sv(r.parentProfessionName), sv(r.skillLevel), sv(r.maxSkillLevel))
+    end
+    dlog("== " .. tostring(tag) .. " ==")
+    if GetProfessions and GetProfessionInfo then
+        local ok, list = pcall(function() return { GetProfessions() } end)
+        local parts = {}
+        for i = 1, 6 do
+            local idx = ok and list[i]
+            if idx then
+                local ok2, n, _, rank, maxr, _, _, line = pcall(GetProfessionInfo, idx)
+                parts[#parts + 1] = ("[%d]=%s/%s %s/%s"):format(i, ok2 and sv(n) or "error", ok2 and sv(line) or "?", ok2 and sv(rank) or "?", ok2 and sv(maxr) or "?")
+            else
+                parts[#parts + 1] = ("[%d]=nil"):format(i)
+            end
+        end
+        dlog("GetProfessions: " .. table.concat(parts, " "))
+    end
+    dlog("GetBaseProfessionInfo: " .. info(pc(T.GetBaseProfessionInfo)))
+    dlog("GetChildProfessionInfo: " .. info(pc(T.GetChildProfessionInfo)))
+    local kids = pc(T.GetChildProfessionInfos)
+    if type(kids) == "table" then
+        local parts = {}
+        for _, k in ipairs(kids) do parts[#parts + 1] = "{" .. info(k) .. "}" end
+        dlog("GetChildProfessionInfos (" .. #kids .. "): " .. table.concat(parts, " "))
+    else
+        dlog("GetChildProfessionInfos: " .. sv(kids))
+    end
+    local cats = pc(T.GetCategories)
+    if type(cats) == "table" then
+        local parts = {}
+        for i = 1, math.min(#cats, 8) do parts[#parts + 1] = sv(cats[i]) end
+        dlog("GetCategories (" .. #cats .. "): " .. table.concat(parts, ","))
+    else
+        dlog("GetCategories: " .. sv(cats))
+    end
+    local ids = pc(T.GetAllRecipeIDs)
+    if type(ids) ~= "table" then dlog("GetAllRecipeIDs: " .. sv(ids)); return end
+    local yes, no, nul, noName = 0, 0, 0, 0
+    for _, rid in ipairs(ids) do
+        local ri = pc(T.GetRecipeInfo, rid)
+        if type(ri) == "table" then
+            if ri.learned == true then yes = yes + 1 elseif ri.learned == false then no = no + 1 else nul = nul + 1 end
+            if not ri.name then noName = noName + 1 end
+        end
+    end
+    dlog(("GetAllRecipeIDs: %d recetas; learned=true %d, false %d, nil %d; sin nombre %d; enlace=%s gremio=%s"):format(
+        #ids, yes, no, nul, noName, sv(pc(T.IsTradeSkillLinked)), sv(pc(T.IsTradeSkillGuild))))
+end
+
 function ns.Scrape()
-    if apiTry and not apiTry.done then return end
+    if apiTry and not apiTry.done then return nil, nil, "lectura de enlace en curso" end
     local prof, _, why = ns.ReadProfession(false)
     if not prof then
-        return
+        dlog("Scrape: no se guarda (" .. tostring(why) .. ")")
+        return nil, nil, why
     end
     local base = { professionID = prof.id, professionName = prof.name }
     local recipes, cats = prof.recipes, prof.cats
@@ -443,7 +514,8 @@ function ns.Scrape()
     for oid, op in pairs(me.profs) do
         if oid ~= base.professionID and type(op) == "table" then
             if op.sig and op.sig == prof.sig and (op.name or ""):lower() ~= (prof.name or ""):lower() then
-                return
+                dlog(("Scrape: %s descartada, lista idéntica a la guardada de %s"):format(tostring(prof.name), tostring(op.name)))
+                return nil, nil, "lista idéntica a otra profesión"
             end
         end
     end
@@ -455,21 +527,33 @@ function ns.Scrape()
     me.profs[base.professionID] = prof
     me.last = base.professionID
     ns.lastSaved = #recipes
+    dlog(("Scrape: guardada %s (skillLine %s) con %d recetas"):format(tostring(base.professionName), tostring(base.professionID), #recipes))
     return #recipes, base.professionName
 end
 
 local scrapeQueued
-function ns.QueueScrape()
+local scrapeRetries = 0
+function ns.QueueScrape(retry)
     if scrapeQueued then return end
     scrapeQueued = true
-    C_Timer.After(1.5, function()
+    C_Timer.After(retry and 2.5 or 1.5, function()
         scrapeQueued = false
         -- justo después de mostrar un enlace ajeno el juego aún puede tener su lista cargada: no guardarla como propia
         if lastLink and lastLink.t and GetTime() - lastLink.t < 6 then return end
-        local n, name = ns.Scrape()
+        ns.DebugSnapshot(retry and "reintento" or "evento")
+        local n, name, why = ns.Scrape()
         if n and not ns.announced then
             ns.announced = true
             note(L.SAVED:format(n, name or "?"))
+        end
+        if n then
+            scrapeRetries = 0
+        elseif type(why) == "string" and why:find("^0 recetas") and scrapeRetries < 3 then
+            -- una profesión recién abierta puede tardar en cargar su lista (sobre todo las secundarias): reintentar
+            scrapeRetries = scrapeRetries + 1
+            ns.QueueScrape(true)
+        else
+            scrapeRetries = 0
         end
     end)
 end
@@ -1874,6 +1958,7 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         C_Timer.After(0.5, ns.HideChannel)
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" or event == "SKILL_LINES_CHANGED"
         or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
+        if event ~= "SKILL_LINES_CHANGED" then dlog("evento " .. event .. (apiTry and not apiTry.done and " (lectura de enlace en curso)" or "")) end
         if apiTry and not apiTry.done then
             if event ~= "SKILL_LINES_CHANGED" then hideNative() end
             ns.OnApiEvent(event)
@@ -1906,6 +1991,16 @@ SlashCmdList.CRAFTERFINDER = function(msg)
         if CrafterFinderDB then CrafterFinderDB.chat = not CrafterFinderDB.chat end
         say(CrafterFinderDB and CrafterFinderDB.chat and "Crafter Finder: mensajes detallados en el chat ACTIVADOS (/cf chat para quitarlos)"
             or "Crafter Finder: mensajes detallados en el chat desactivados (el progreso se ve en la ventana de carga)")
+    elseif cmd == "debug" then
+        if not CrafterFinderDB then return end
+        CrafterFinderDB.debug = not CrafterFinderDB.debug
+        if CrafterFinderDB.debug then
+            CrafterFinderDB.debugLog = {}
+            say("Crafter Finder: diagnóstico ACTIVADO. Abre cada profesión (cocina, etc.) una vez y haz /reload; el registro queda en CrafterFinder.lua (debugLog). /cf debug lo desactiva.")
+            ns.DebugSnapshot("al activar")
+        else
+            say("Crafter Finder: diagnóstico desactivado.")
+        end
     elseif cmd == "canal" or cmd == "channel" then
         ns.JoinChannel()
         C_Timer.After(3, function()

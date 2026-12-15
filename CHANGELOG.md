@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3
+- Fix: a profession whose recipe list loads late (e.g. Cooking) is retried instead of being skipped.
+- New: `/cf debug` writes a small diagnostic log (what the profession API returns) to the saved variables.
+
 ## 1.0.2
 - Fix: secondary professions (Cooking, First Aid) were missing or empty in your own recipes window. Tabs no longer skip professions by position (it varies by client), the parent profession name is used, and recipes are saved even if the game omits the learned flag.
 

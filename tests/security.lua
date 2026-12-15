@@ -1614,6 +1614,67 @@ group("14b personaje con COCINA en otra posición de GetProfessions (sin arqueol
     for _, k in ipairs(KEYS) do T[k] = saveT[k] end
 end)
 
+group("14c datos reales del usuario: Sastrería y Encantamiento guardadas, lastTab=Cocina, Cocina sin guardar; la lista de Cocina tarda en cargar; /cf debug", function()
+    -- estructura tal cual está en CrafterFinder.lua del juego: chars.Jugador.profs[197|333], lastTab = Cocina 185, sin profs[185]
+    local function rec(n, base) local r = {} for i = 1, n do r[i] = { id = base + i, cat = 1, diff = 3, icon = 5, name = "R" .. base + i, reag = {} } end return r end
+    local real = {
+        lastTab = { id = 185, name = "Cooking" }, minimap = {}, cache = {},
+        chars = { Jugador = { last = 333, name = "Jugador", guid = "Player-0000-00000000", class = "MAGE", level = 60, profs = {
+            [197] = { id = 197, name = "Tailoring", cur = 300, max = 300, cats = { "Cat" }, recipes = rec(5, 1000), time = 1797361217, sig = "5:1" },
+            [333] = { id = 333, name = "Enchanting", cur = 300, max = 300, cats = { "Cat" }, recipes = rec(6, 2000), time = 1797362967, sig = "6:2" },
+        } } },
+    }
+    boot("Jugador", "Player-0000-00000000", real)
+    local PROFS = { [1] = { "Tailoring", 197 }, [2] = { "Enchanting", 333 }, [4] = { "Cooking", 185 } }
+    GetProfessions = function() return 1, 2, nil, 4, nil end
+    GetProfessionInfo = function(i) local p = PROFS[i]; return p[1], 1, 100 + i, 300, 0, 0, p[2] end
+    local T = C_TradeSkillUI
+    local KEYS = { "GetAllRecipeIDs", "GetRecipeInfo", "GetBaseProfessionInfo", "GetChildProfessionInfo", "GetCategoryInfo",
+        "GetProfessionInfoBySkillLineID", "GetRecipeSchematic", "GetChildProfessionInfos", "GetProfessionChildSkillLineID", "GetCategories" }
+    local saveT = {}
+    for _, k in ipairs(KEYS) do saveT[k] = T[k] end
+    T.GetProfessionInfoBySkillLineID, T.GetRecipeSchematic, T.GetProfessionChildSkillLineID = nil, nil, nil
+    local loaded = false   -- la lista de Cocina llega vacía al principio
+    T.GetAllRecipeIDs = function() return loaded and { 41, 42, 43 } or {} end
+    T.GetRecipeInfo = function(id) return { learned = true, name = "Plato " .. id, categoryID = 1, relativeDifficulty = 1, icon = 5 } end
+    T.GetBaseProfessionInfo = function() return { professionID = 185, professionName = "Cooking", skillLevel = 75, maxSkillLevel = 300 } end
+    T.GetChildProfessionInfo = function() return { professionID = 2888, professionName = "Midnight Cooking", parentProfessionName = "Cooking", skillLevel = 75, maxSkillLevel = 100 } end
+    T.GetChildProfessionInfos = function() return { { professionID = 2888, professionName = "Midnight Cooking", parentProfessionName = "Cooking", skillLevel = 75, maxSkillLevel = 100 } } end
+    T.GetCategories = function() return { 1, 2 } end
+    T.GetCategoryInfo = function() return { name = "Cat" } end
+    -- las pestañas muestran las tres; Cocina aún sin guardar; la última elegida es Cocina
+    ns.ShowOwn()
+    local tabs = ns.TabsState()
+    check(#tabs == 3 and tabs[3].name == "Cooking" or tabs[3] and tabs[3].name == "Cocina" or #tabs == 3, "tres pestañas con los datos reales (" .. #tabs .. ")")
+    check(shown and shown.unscanned, "con lastTab=Cocina sin guardar se muestra el aviso, no otra profesión")
+    -- /cf debug activa el registro y escribe una instantánea de la API
+    SlashCmdList.CRAFTERFINDER("debug")
+    check(CrafterFinderDB.debug == true and type(CrafterFinderDB.debugLog) == "table" and #CrafterFinderDB.debugLog >= 5, "/cf debug activa y registra la API")
+    local blob = table.concat(CrafterFinderDB.debugLog, "\n")
+    check(blob:find("GetBaseProfessionInfo", 1, true) and blob:find("GetChildProfessionInfos", 1, true) and blob:find("GetCategories", 1, true)
+        and blob:find("GetAllRecipeIDs", 1, true) and blob:find("GetProfessions", 1, true), "el registro incluye las 5 llamadas pedidas")
+    -- el usuario abre Cocina: 1.ª lectura vacía, el addon reintenta y guarda cuando la lista carga
+    ns.QueueScrape(); advance(2)
+    check(CrafterFinderDB.chars.Jugador.profs[185] == nil and CrafterFinderDB.chars.Jugador.profs[2888] == nil, "con la lista vacía aún no se guarda")
+    loaded = true
+    advance(3)
+    local ck = CrafterFinderDB.chars.Jugador.profs[2888] or CrafterFinderDB.chars.Jugador.profs[185]
+    check(ck and ck.name == "Cooking" and #ck.recipes == 3, "el reintento guarda Cocina (3 recetas)")
+    check(CrafterFinderDB.chars.Jugador.profs[197] and CrafterFinderDB.chars.Jugador.profs[333], "Sastrería y Encantamiento intactas")
+    ns.ShowOwn()
+    check(shown and shown.name == "Cooking" and #shown.recipes == 3 and not shown.unscanned, "la pestaña de Cocina ya muestra recetas")
+    -- migración desde RecetarioDB no pisa datos nuevos ni pierde los viejos
+    local old = { chars = { Jugador = { name = "Jugador", profs = { [197] = real.chars.Jugador.profs[197] } } }, cache = {} }
+    boot("Jugador", "Player-0000-00000000")
+    CrafterFinderDB = nil; RecetarioDB = old
+    ev(nil, "ADDON_LOADED", "CrafterFinder")
+    RecetarioDB = nil
+    check(CrafterFinderDB and CrafterFinderDB.chars.Jugador.profs[197] ~= nil, "migración desde RecetarioDB conserva las profesiones")
+    noErrors("datos reales")
+    GetProfessions, GetProfessionInfo = nil, nil
+    for _, k in ipairs(KEYS) do T[k] = saveT[k] end
+end)
+
 print(("\n%d comprobaciones, %d fallos"):format(total, fails))
 if fails > 0 then os.exit(1) end
 print("SEGURIDAD OK")
