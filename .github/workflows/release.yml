@@ -1,0 +1,41 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build zip (CrafterFinder/ at the zip root, honouring .pkgmeta ignores)
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          rm -rf build && mkdir -p build/CrafterFinder
+          rsync -a \
+            --exclude='tests' --exclude='maqueta' --exclude='NOTAS.md' \
+            --exclude='.gitignore' --exclude='*.png' --exclude='*.sh' --exclude='*.py' \
+            CrafterFinder/ build/CrafterFinder/
+          cp LICENSE README.md CHANGELOG.md build/CrafterFinder/
+          (cd build && zip -r "../CrafterFinder-${VERSION}.zip" CrafterFinder)
+          unzip -l "CrafterFinder-${VERSION}.zip"
+
+      - name: Extract release notes from CHANGELOG
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v v="$VERSION" '/^## /{p=($2==v);next} p' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Crafter Finder ${VERSION}" > notes.md
+          cat notes.md
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "CrafterFinder-${GITHUB_REF_NAME#v}.zip" \
+            --title "Crafter Finder ${GITHUB_REF_NAME}" --notes-file notes.md

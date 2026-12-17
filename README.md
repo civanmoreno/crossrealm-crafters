@@ -30,7 +30,13 @@ Nothing to configure: link your profession as usual and click links in chat. Shi
 - Recipes can only be read from a player once they have opened/saved their profession with the addon.
 
 ## Install
-Copy the `CrafterFinder` folder to `World of Warcraft/_forever_/Interface/AddOns/`.
+1. Download `CrafterFinder-<version>.zip` from the [latest Release](https://github.com/civanmoreno/crafterfinder/releases/latest).
+2. Unzip it into `World of Warcraft/_forever_/Interface/AddOns` (you should end up with `AddOns/CrafterFinder/CrafterFinder.toc`).
+3. Restart the game or type `/reload`.
+
+Manual alternative: copy the `CrafterFinder` folder from this repository to the same place.
+
+Source: https://github.com/civanmoreno/crafterfinder
 
 Tests (kept in the repository, not in the published package): `bash tests/check.sh`.
 
