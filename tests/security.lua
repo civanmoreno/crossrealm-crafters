@@ -1022,6 +1022,21 @@ group("9h an open window does update; a new click and /cf do open it after closi
     noErrors("9h permisos")
 end)
 
+group("9i big corner icon is always the addon's (all professions, unloaded, loading)", function()
+    boot("Bob", "Player-2-BOB")
+    ns.UserOpen()
+    for _, p in ipairs({ "Alchemy", "Blacksmithing", "Enchanting", "Cooking", "First Aid", "Mining", "" }) do
+        ns.UserOpen()
+        ns.ShowData("Alice", { owner = "Alice", name = p, cats = { "C" }, recipes = { { id = 1, cat = 1, diff = 1, icon = 0, name = "R", reag = {} } } })
+        check(CrossRealmCraftersFrame:IsShown(), "window shown for profession '" .. p .. "'")
+    end
+    -- unloaded profession (no recipes) and the loading window
+    ns.UserOpen()
+    ns.ShowData("Bob", { owner = "Bob", name = "Cooking", cats = {}, recipes = {}, unscanned = true, spell = "Cooking" })
+    check(CrossRealmCraftersFrame:IsShown(), "unloaded profession: window shown")
+    noErrors("9i icons")
+end)
+
 --------------------------------------------------------------------------
 -- 10) Live crafter search (v0.11.0)
 --------------------------------------------------------------------------

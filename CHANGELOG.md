@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.12
+- The big icon in the corner of the main window is now always the addon's own icon (the same as the minimap button), for every profession and also while a profession is not loaded yet. The profession's own icon in the header was removed; the profession is identified by its name in the tabs and next to the skill bar. The "not loaded yet" message also uses the addon icon.
+
 ## 1.0.11
 - The addon now shows its own icon (the same one as the minimap button and the addon list) in the top-left corner of the main window and of the crafter search window. The .toc IconTexture already used that icon.
 

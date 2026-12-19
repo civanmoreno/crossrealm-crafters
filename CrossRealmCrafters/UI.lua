@@ -310,24 +310,6 @@ local function upper(s)
     return (s:upper():gsub("[\195][\128-\191]", function(c) return UP[c:lower()] or c end))
 end
 
--- profession icon (fallback: icon of the first recipe)
-local function professionIcon(data)
-    local function ok(v) return (type(v) == "number" and v > 0) or (type(v) == "string" and v ~= "") end
-    if C_TradeSkillUI and data.id then
-        if type(C_TradeSkillUI.GetProfessionInfoBySkillLineID) == "function" then
-            local good, p = pcall(C_TradeSkillUI.GetProfessionInfoBySkillLineID, data.id)
-            if good and type(p) == "table" and ok(p.icon) then return p.icon end
-        end
-        if type(C_TradeSkillUI.GetTradeSkillTexture) == "function" then
-            local good, t = pcall(C_TradeSkillUI.GetTradeSkillTexture, data.id)
-            if good and ok(t) then return t end
-        end
-    end
-    local r1 = data.recipes and data.recipes[1]
-    if r1 and ok(r1.icon) then return r1.icon end
-    return QUESTION
-end
-
 --------------------------------------------------------------------------
 -- List
 --------------------------------------------------------------------------
@@ -755,14 +737,11 @@ local function createFrame()
     close:SetScript("OnLeave", function(self) for _, l in ipairs(self.lines) do l:SetColorTexture(MUTED[1], MUTED[2], MUTED[3], 1) end end)
     close:SetScript("OnClick", function() frame:Hide() end)
 
-    -- profession block: framed icon + name + skill bar
-    frame.profIcon = makeIcon(frame, 50)
-    frame.profIcon:SetPoint("TOPRIGHT", -50, -20)
-    frame.profIcon:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.55)
+    -- profession block: name + skill bar (the big corner icon is always the addon's own, see frame.logo)
     local barW = 250
     local bar = CreateFrame("Frame", nil, frame)
     bar:SetSize(barW, 10)
-    bar:SetPoint("BOTTOMRIGHT", frame.profIcon, "BOTTOMLEFT", -14, 0)
+    bar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -50, -60)
     bar.bg = rect(bar, "BACKGROUND", 0, 0, 0, 0.55)
     bar.bg:SetAllPoints()
     bar.edge = border(bar, GOLD[1], GOLD[2], GOLD[3], 0.30)
@@ -1630,8 +1609,6 @@ function ns.LoadStart(info)
     frame.realm:SetText("")
     local okr, realmTxt = pcall(function() return ns.HomeRealmShort and info.guid and ns.HomeRealmShort(info.guid, true) end)
     if okr and realmTxt then frame.realm:SetText(realmTxt) end
-    local oki, icon = pcall(professionIcon, { id = info.skillLine, skillLine = info.skillLine, recipes = {} })
-    frame.profIcon:SetIcon(oki and icon or nil)
     frame.rankName:SetText(ld.prof)
     frame.rank:SetText("")
     frame.bar.fill:Hide(); frame.bar.shine:Hide()
@@ -1677,7 +1654,7 @@ local function updateUnloaded(data)
     if not u then return end
     if not (data and data.unscanned) then u:Hide(); return end
     local name = (ns.Plain or function(s) return (tostring(s or ""):gsub("|", "")) end)(data.name or "", 40)
-    u.icon:SetIcon(professionIcon(data))
+    u.icon:SetIcon(ADDON_ICON)
     local canLoad = type(data.spell) == "string" and data.spell ~= ""
     if data.loading then
         u.title:SetText(T.UWAIT:format(name)); u.sub:SetText(T.UWAITSUB); u.btn.label:SetText(T.UWAIT:format(name))
@@ -1730,7 +1707,6 @@ function ns.ShowData(sender, data)
     local okr, realmTxt = pcall(function() return ns.HomeRealmShort and data.guid and ns.HomeRealmShort(data.guid, true) end)
     frame.realm:SetText((okr and realmTxt) or "")
     -- profession: icon, name and skill bar
-    frame.profIcon:SetIcon(professionIcon(data))
     frame.rankName:SetText(data.name or "")
     local barW = 250
     if data.cur and (data.max or 0) > 0 then
