@@ -1015,7 +1015,7 @@ group("9h an open window does update; a new click and /cf do open it after closi
 end)
 
 --------------------------------------------------------------------------
--- 10) Live crafter finder (v0.11.0)
+-- 10) Live crafter search (v0.11.0)
 --------------------------------------------------------------------------
 local function searchNonce()
     for i = #SENT, 1, -1 do

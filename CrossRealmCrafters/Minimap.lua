@@ -1,5 +1,5 @@
 -- CrossRealm Crafters: minimap button. No external libraries.
--- Left click: opens/closes the crafter finder. Right click: opens/closes the main window.
+-- Left click: opens/closes the crafter search. Right click: opens/closes the main window.
 -- Drag: moves the button around the minimap (angle saved in CrossRealmCraftersDB.minimap.angle).
 -- /cf minimap: shows or hides the button (CrossRealmCraftersDB.minimap.hide). Also an entry in the addon menu if it exists.
 local ADDON, ns = ...

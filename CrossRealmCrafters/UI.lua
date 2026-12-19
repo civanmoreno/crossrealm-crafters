@@ -1086,7 +1086,7 @@ local function createFrame()
 end
 
 --------------------------------------------------------------------------
--- Crafter finder: panel that covers the window. Core.lua does the live search
+-- Crafter search: panel that covers the window. Core.lua does the live search
 -- (ns.Search / ns.SearchState / ns.OpenCrafter) and calls ns.FinderUpdate every time something changes.
 --------------------------------------------------------------------------
 local finder

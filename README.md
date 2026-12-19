@@ -26,7 +26,7 @@ Nothing to configure: link your profession as usual and click links in chat. Shi
 
 `/crossrealmcrafters` works as a long form of `/cf`. The Spanish words `buscar`, `ver`, `minimapa`, `reino` and `canal` are accepted as aliases of `search`, `view`, `minimap`, `realm` and `channel`.
 
-Data saved under the addon's earlier names (`RecetarioDB`) is migrated automatically.
+Data saved by earlier test versions is not kept.
 
 ## Languages
 Texts are in English by default. Spanish clients (esES / esMX) get a full Spanish localization automatically.

@@ -27,7 +27,6 @@
 ## 1.0.1
 - Renamed the addon (folder, .toc, texts, globals, addon-message prefix and hidden channel).
 - Commands: `/cf` and `/crossrealmcrafters` (`/rec` kept as an alias).
-- Saved data is migrated automatically from `RecetarioDB` to `CrossRealmCraftersDB`.
 
 ## 1.0.0
 First public release.
