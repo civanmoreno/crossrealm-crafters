@@ -30,9 +30,9 @@ Professions
 MIT (the repository `LICENSE` file is MIT). In CurseForge choose "MIT License".
 
 ## Links
-- Source code: https://github.com/civanmoreno/crafterfinder
-- Issues: https://github.com/civanmoreno/crafterfinder/issues
-- Wiki / Website: https://github.com/civanmoreno/crafterfinder
+- Source code: https://github.com/civanmoreno/crossrealm-crafters
+- Issues: https://github.com/civanmoreno/crossrealm-crafters/issues
+- Wiki / Website: https://github.com/civanmoreno/crossrealm-crafters
 
 (The GitHub repository must be public for these links to work.)
 
@@ -94,8 +94,8 @@ For players from **another home realm**, the server does not deliver their profe
 The internal folder and saved-data name is still `CrafterFinder` (the addon was previously called "Crafter Finder"), so existing data and compatibility with older versions are kept.
 
 ## Links
-- Source code: https://github.com/civanmoreno/crafterfinder
-- Report bugs and ideas: https://github.com/civanmoreno/crafterfinder/issues
+- Source code: https://github.com/civanmoreno/crossrealm-crafters
+- Report bugs and ideas: https://github.com/civanmoreno/crossrealm-crafters/issues
 
 License: MIT.
 

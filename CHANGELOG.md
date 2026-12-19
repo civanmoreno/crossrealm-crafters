@@ -7,7 +7,7 @@
 - Renamed for release: the addon is now called "CrossRealm Crafters" (previously "Crafter Finder"). Only the visible name changed (.toc title, window and chat texts, README). The folder, saved variables (`CrafterFinderDB`), addon-message prefix and hidden channel are unchanged, so saved data and compatibility with 1.0.x players are kept.
 
 ## 1.0.6
-- Release: a GitHub Actions workflow builds the addon zip and publishes a GitHub Release when a v* tag is pushed. Install instructions added to the README. Project links point to https://github.com/civanmoreno/crafterfinder.
+- Release: a GitHub Actions workflow builds the addon zip and publishes a GitHub Release when a v* tag is pushed. Install instructions added to the README. Project links point to https://github.com/civanmoreno/crossrealm-crafters.
 
 ## 1.0.5
 - New: your own professions load automatically. Clicking a profession tab with no saved data (or outdated data) opens that profession silently with C_TradeSkillUI.OpenTradeSkill, reads the recipes, closes it and fills the tab by itself (it shows loading… meanwhile). Missing professions are also loaded in the background shortly after login. The native window stays invisible (alpha 0) during the read, nothing is touched in combat or if you already have a profession open, one profession at a time with a short pause. If the game refuses, the tab says so clearly and keeps the old notice. Every attempt is written to the debug log.

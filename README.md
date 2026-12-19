@@ -38,13 +38,13 @@ Texts are in English by default. Spanish clients (esES / esMX) get a full Spanis
 - Recipes can only be read from a player once they have opened/saved their profession with the addon.
 
 ## Install
-1. Download `CrafterFinder-<version>.zip` from the [latest Release](https://github.com/civanmoreno/crafterfinder/releases/latest).
+1. Download `CrafterFinder-<version>.zip` from the [latest Release](https://github.com/civanmoreno/crossrealm-crafters/releases/latest).
 2. Unzip it into `World of Warcraft/_forever_/Interface/AddOns` (you should end up with `AddOns/CrafterFinder/CrafterFinder.toc`).
 3. Restart the game or type `/reload`.
 
 Manual alternative: copy the `CrafterFinder` folder from this repository to the same place.
 
-Source: https://github.com/civanmoreno/crafterfinder
+Source: https://github.com/civanmoreno/crossrealm-crafters
 
 ## Development
 Tests live in `tests/` and are not part of the published package. `bash tests/check.sh` runs the syntax check (`luac5.1`) and the simulated-WoW-API tests (`lua5.1`).

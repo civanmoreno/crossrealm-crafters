@@ -16,7 +16,7 @@ grep -qx "Minimap.lua" CrafterFinder/CrafterFinder.toc && echo "toc includes Min
 for f in CrafterFinder/*.lua; do grep -qx "$(basename "$f")" CrafterFinder/CrafterFinder.toc || { echo "FAIL: $f is not in the .toc"; rc=1; }; done
 grep -q "^## Version: 1.0.7" CrafterFinder/CrafterFinder.toc && echo "version 1.0.7 OK" || { echo "FAIL: .toc version"; rc=1; }
 # publishing: .toc fields, license, packaging without tests and without debug-only code
-for k in "Title: CrossRealm Crafters" "Notes:" "Notes-esES:" "Author: civanmoreno" "Interface: 16001" "X-Website: https://github.com/civanmoreno/crafterfinder" "X-License: MIT"; do
+for k in "Title: CrossRealm Crafters" "Notes:" "Notes-esES:" "Author: civanmoreno" "Interface: 16001" "X-Website: https://github.com/civanmoreno/crossrealm-crafters" "X-License: MIT"; do
   grep -q "^## $k" CrafterFinder/CrafterFinder.toc || { echo "FAIL: missing '## $k' in the .toc"; rc=1; }
 done
 for f in LICENSE README.md CHANGELOG.md .pkgmeta; do [ -f "$f" ] || { echo "FAIL: missing $f"; rc=1; }; done

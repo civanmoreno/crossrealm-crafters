@@ -7,7 +7,7 @@
 ## Category: Professions
 ## IconTexture: Interface\Icons\Trade_BlackSmithing
 ## SavedVariables: CrafterFinderDB, RecetarioDB
-## X-Website: https://github.com/civanmoreno/crafterfinder
+## X-Website: https://github.com/civanmoreno/crossrealm-crafters
 ## X-License: MIT
 
 Core.lua
