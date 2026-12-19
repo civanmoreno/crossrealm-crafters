@@ -2,10 +2,10 @@ package-as: CrafterFinder
 
 ignore:
   - tests
-  - maqueta
   - curseforge
-  - NOTAS.md
+  - .github
   - .gitignore
+  - NOTAS.md
   - "*.png"
   - "*.sh"
   - "*.py"

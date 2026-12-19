@@ -19,8 +19,7 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           rm -rf build && mkdir -p build/CrafterFinder
           rsync -a \
-            --exclude='tests' --exclude='maqueta' --exclude='NOTAS.md' \
-            --exclude='.gitignore' --exclude='*.png' --exclude='*.sh' --exclude='*.py' \
+            --exclude='*.png' --exclude='*.sh' --exclude='*.py' \
             CrafterFinder/ build/CrafterFinder/
           cp LICENSE README.md CHANGELOG.md build/CrafterFinder/
           (cd build && zip -r "../CrafterFinder-${VERSION}.zip" CrafterFinder)

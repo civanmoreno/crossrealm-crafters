@@ -1,8 +1,26 @@
+# Internal / personal files (kept locally only)
+NOTAS.md
+tests/deploy.sh
+
+# Build output
+build/
+*.zip
+
+# Saved data and logs
 SavedVariables/
-*.log
-*.png
 WTF/
-CrafterFinder.lua.bak
+*.log
 *.bak
 *.tmp
-NOTAS.md
+
+# Images are ignored except the CurseForge logo
+*.png
+!curseforge/logo.png
+
+# Editors, OS, tooling
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc

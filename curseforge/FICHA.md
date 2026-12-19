@@ -70,14 +70,14 @@ Shift, Ctrl, Alt and right clicks keep the normal game behaviour.
 | Command | Action |
 |---|---|
 | `/cf` | open your recipes |
-| `/cf search <text>` (`/cf buscar`) | search for crafters |
-| `/cf view <Name>` (`/cf ver`) | request a player's recipes |
-| `/cf minimap` (`/cf minimapa`) | show/hide the minimap button |
-| `/cf realm [Name]` (`/cf reino`) | show a player's home realm |
-| `/cf canal` | show the hidden channel number |
+| `/cf search <text>` | search for crafters |
+| `/cf view <Name>` | request a player's recipes |
+| `/cf minimap` | show/hide the minimap button |
+| `/cf realm [Name]` | show a player's home realm |
+| `/cf channel` | show the hidden channel number |
 | `/cf chat` | toggle verbose progress messages in chat |
 
-`/crafterfinder` also works.
+`/crafterfinder` also works. The Spanish words `buscar`, `ver`, `minimapa`, `reino` and `canal` are accepted as aliases.
 
 ## Important: both players need the addon
 For players from **another home realm**, the server does not deliver their professions, so the data travels as hidden addon messages between players. **It only works with players who also have CrossRealm Crafters installed** (ideally the same version). Players from your own realm work with the normal link even without the addon. The crafter search only gets answers from online players running the addon. Tell your friends and guildmates to install it!
