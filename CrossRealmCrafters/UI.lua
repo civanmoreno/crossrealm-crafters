@@ -49,7 +49,7 @@ local T = es and {
 }
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 -- the addon's own icon: same as the minimap button and the .toc IconTexture
-local ADDON_ICON = "Interface\\Icons\\Trade_BlackSmithing"
+local ADDON_ICON = "Interface\\AddOns\\CrossRealmCrafters\\Media\\icon.tga"
 local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 
 -- palette: solid background, soft gold, warm text

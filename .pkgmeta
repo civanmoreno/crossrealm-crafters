@@ -2,6 +2,7 @@ package-as: CrossRealmCrafters
 
 ignore:
   - tests
+  - tools
   - curseforge
   - .github
   - .gitignore

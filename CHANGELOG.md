@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.13
+- New original icon: a round badge with a gold anvil inside a ring that is teal on one side and violet on the other (two realms joined by a bridge). It replaces the game's blacksmithing icon on the minimap button, in the big corner icon of the main window and of the crafter search, and in the addon list (`## IconTexture`). The icon is a 64x64 32-bit TGA with transparency in `Media/icon.tga`.
+
 ## 1.0.12
 - The big icon in the corner of the main window is now always the addon's own icon (the same as the minimap button), for every profession and also while a profession is not loaded yet. The profession's own icon in the header was removed; the profession is identified by its name in the tabs and next to the skill bar. The "not loaded yet" message also uses the addon icon.
 

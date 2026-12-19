@@ -27,7 +27,7 @@ local T = es and {
     SHOWN = "CrossRealm Crafters: minimap button shown",
 }
 
-local ICON = "Interface\\Icons\\Trade_BlackSmithing" -- hammer and anvil; same icon in the addon menu
+local ICON = "Interface\\AddOns\\CrossRealmCrafters\\Media\\icon.tga" -- own round badge (gold anvil, two realms); same icon in the addon menu
 local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
 local button
 
@@ -117,10 +117,10 @@ local function create()
     bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
     bg:SetPoint("TOPLEFT", 7, -5)
     local icon = button:CreateTexture(nil, "ARTWORK")
-    icon:SetSize(17, 17)
+    icon:SetSize(19, 19)
     icon:SetTexture(ICON)
-    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    icon:SetPoint("TOPLEFT", 7, -6)
+    -- the badge is already round with a transparent margin: no crop; the round tracking border masks the edge
+    icon:SetPoint("TOPLEFT", 6, -5)
     local border = button:CreateTexture(nil, "OVERLAY")
     border:SetSize(53, 53)
     border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
