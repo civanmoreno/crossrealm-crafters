@@ -1067,9 +1067,21 @@ local function resultMsg(prof, o)
     o = o or {}
     return table.concat({ "R", o.id or 333, o.cur or 300, o.max or 300, o.count or 3, prof or "Enchanting", o.ex or "Capa A~Capa B" }, "^")
 end
+-- results are grouped by recipe: a heading row (no .res) and, under it, one crafter row per result.
+-- visibleRows counts DISTINCT results on screen (a reply with two recipes shows under both headings).
 local function visibleRows()
+    local seen, n = {}, 0
+    for _, row in ipairs(CrossRealmCraftersFinder.rows) do
+        if row.IsShown(row) and row.res and not seen[row.res] then seen[row.res] = true; n = n + 1 end
+    end
+    return n
+end
+local function firstCrafter()
+    for _, row in ipairs(CrossRealmCraftersFinder.rows) do if row.IsShown(row) and row.res then return row end end
+end
+local function headingRows()
     local n = 0
-    for _, row in ipairs(CrossRealmCraftersFinder.rows) do if row.IsShown(row) and row.res then n = n + 1 end end
+    for _, row in ipairs(CrossRealmCraftersFinder.rows) do if row.IsShown(row) and not row.res then n = n + 1 end end
     return n
 end
 
@@ -1135,9 +1147,9 @@ group("10b replies: listed, sanitized, without duplicates, with caps and only wi
     check(ns.SearchState().n == 2 + 6, "max 6 results per player (" .. ns.SearchState().n .. ")")
     for i = 1, 80 do deliver(envelope(nonce, resultMsg(), "2-BOB", "7-G" .. i), "CHANNEL", "Gen" .. i .. "-Realm") end
     check(ns.SearchState().n == 40, "cap of 40 results (" .. ns.SearchState().n .. ")")
-    check(visibleRows() == 8, "the list shows 8 rows and the rest with the wheel (" .. visibleRows() .. ")")
+    check(visibleRows() == 7 and headingRows() == 1, "the list shows a recipe heading + 7 crafters and the rest with the wheel (" .. visibleRows() .. ")")
     CrossRealmCraftersFinder.scripts.OnMouseWheel(CrossRealmCraftersFinder, -3)
-    check(CrossRealmCraftersFinder.rows[1].res == ns.SearchState().results[4], "the wheel scrolls the list")
+    check(firstCrafter().res ~= ns.SearchState().results[1], "the wheel scrolls the list")
     noErrors("replies")
 end)
 
@@ -1237,8 +1249,8 @@ group("10f clicking a result requests the list with the usual Q request; Whisper
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
     SlashCmdList.CROSSREALMCRAFTERS("search capa"); advance(3)
     deliver(envelope(searchNonce(), resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
-    local row = CrossRealmCraftersFinder.rows[1]
-    check(row.res and row.res.who == "Alice", "row with the result")
+    local row = firstCrafter()
+    check(row and row.res and row.res.who == "Alice", "row with the result")
     ChatFrame_OpenChat = function(t) OPENED = t end
     row.whisper.scripts.OnClick()
     check(OPENED == "/w Alice ", "Whisper opens /w Alice (" .. tostring(OPENED) .. ")")
@@ -1333,12 +1345,12 @@ group("12a Enter searches; the profession filter, Clear, 'View recipes' and the 
     for _, ch in ipairs(CrossRealmCraftersFinder.chips) do if ch:IsShown() and ch.def and ch.def.name == "Alchemy" then alq = ch end end
     check(alq ~= nil, "chip 'Alchemy'")
     alq.scripts.OnClick(alq)
-    check(visibleRows() == 1 and CrossRealmCraftersFinder.rows[1].res.prof == "Alchemy", "the filter leaves only Alchemy")
+    check(visibleRows() == 1 and firstCrafter().res.prof == "Alchemy", "the filter leaves only Alchemy")
     CrossRealmCraftersFinder.chips[1].scripts.OnClick(CrossRealmCraftersFinder.chips[1])
     check(visibleRows() == 3, "'All' removes the filter")
     -- View recipes = opens the profession (same load as clicking the row)
     ChatFrame_OpenChat = function(t) OPENED = t end
-    local row = CrossRealmCraftersFinder.rows[1]
+    local row = firstCrafter()
     row.whisper.scripts.OnClick()
     check(OPENED == "/w " .. row.res.who .. " ", "Susurrar")
     row.view.scripts.OnClick()
@@ -2131,6 +2143,125 @@ group("16a enUS shows English texts; esES/esMX show the Spanish localization; Sp
     SlashCmdList.CROSSREALMCRAFTERS("help")
     check(CHAT[#CHAT] and CHAT[#CHAT]:find("/cf search", 1, true) and CHAT[#CHAT]:find("/cf minimap", 1, true) and CHAT[#CHAT]:find("/cf realm", 1, true),
         "the English help lists the English commands")
+end)
+
+-- 17) 1.1.0 interface polish: grouped results, search while typing, friendly states, remembered position
+group("17a finder: results grouped by recipe with crafter, online and realm; friendly empty states", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    SlashCmdList.CROSSREALMCRAFTERS("search")
+    TEXTS = {}
+    CrossRealmCraftersFinder.edit.scripts.OnTextChanged(CrossRealmCraftersFinder.edit)
+    check(anyText("Start typing"), "idle: a kind hint in the middle")
+    SlashCmdList.CROSSREALMCRAFTERS("search capa"); advance(3)
+    TEXTS = {}
+    CrossRealmCraftersFinder.edit.scripts.OnTextChanged(CrossRealmCraftersFinder.edit)
+    check(anyText("Looking for crafters"), "searching without replies: friendly waiting message")
+    local nonce = searchNonce()
+    deliver(envelope(nonce, resultMsg("Enchanting", { ex = "Cloak A~Cloak B" }), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
+    deliver(envelope(nonce, resultMsg("Tailoring", { id = 197, ex = "Cloak B" }), "2-BOB", "3-CAR"), "CHANNEL", "Carol-Realm")
+    check(headingRows() == 2, "two recipe headings (Cloak A, Cloak B): " .. headingRows())
+    check(visibleRows() == 2, "two distinct crafters")
+    local rows = {}
+    for _, row in ipairs(CrossRealmCraftersFinder.rows) do if row:IsShown() and row.res then rows[#rows + 1] = row end end
+    check(#rows == 3, "Alice appears under both recipes, Carol under one (" .. #rows .. ")")
+    check(anyText("2 crafters") and anyText("1 crafter"), "each heading counts its crafters")
+    check(anyText("Online"), "crafters are marked online")
+    check(rows[1].whisper:IsShown() and rows[1].view:IsShown(), "every crafter row has Whisper and View recipes")
+    noErrors("17a")
+end)
+
+group("17b finder: search while typing (debounced, honours the cooldown) and Clear stops it", function()
+    boot("Bob", "Player-2-BOB")
+    SlashCmdList.CROSSREALMCRAFTERS("search")
+    local edit = CrossRealmCraftersFinder.edit
+    edit:SetText("c"); edit.scripts.OnTextChanged(edit, true); advance(1)
+    check(ns.SearchState().status == "idle", "one letter does not search")
+    edit:SetText("cap"); edit.scripts.OnTextChanged(edit, true)
+    edit:SetText("capa"); edit.scripts.OnTextChanged(edit, true)
+    advance(0.3)
+    check(ns.SearchState().status == "idle", "waits for the player to stop typing")
+    advance(0.6)
+    check(ns.SearchState().status == "searching" and ns.SearchState().text == "capa", "searches by itself after a pause")
+    local sent = #SENT
+    edit:SetText("capas"); edit.scripts.OnTextChanged(edit, true); advance(0.7)
+    check(ns.SearchState().text == "capa", "inside the 3 s cooldown it does not search yet")
+    advance(4)
+    check(ns.SearchState().text == "capas", "...and retries until the cooldown allows it")
+    -- a programmatic SetText (no user input) never starts a search
+    advance(4)
+    edit:SetText("botas"); edit.scripts.OnTextChanged(edit); advance(2)
+    check(ns.SearchState().text == "capas", "SetText from code does not search")
+    -- Clear cancels a pending live search
+    edit.scripts.OnTextChanged(edit, true)
+    CrossRealmCraftersFinder.clear.scripts.OnClick(); advance(3)
+    check(ns.SearchState().status == "idle", "Clear cancels the pending search")
+    noErrors("17b")
+end)
+
+group("17c window position is remembered (and a damaged saved position never breaks the window)", function()
+    boot("Alice", "Player-1-AAA")
+    SlashCmdList.CROSSREALMCRAFTERS("search")
+    local f = CrossRealmCraftersFrame
+    f.GetPoint = function() return "TOPLEFT", nil, "TOPLEFT", 120, -80 end
+    f.scripts.OnDragStop(f)
+    local u = CrossRealmCraftersDB.ui
+    check(u and u.point == "TOPLEFT" and u.x == 120 and u.y == -80, "dragging saves the position")
+    boot("Alice", "Player-1-AAA", { ui = { point = "BOGUS", rel = 5, x = "a", y = 1e99 }, chars = {}, cache = {} })
+    SlashCmdList.CROSSREALMCRAFTERS("search")
+    check(CrossRealmCraftersFrame:IsShown(), "a damaged saved position is ignored")
+    noErrors("17c")
+end)
+
+group("17d recipe rows: name in the item's quality color, difficulty dot and subtitle, tooltip on hover", function()
+    local init
+    local realLV, realQ, realC, realT, realI = CreateScrollBoxListLinearView, ITEM_QUALITY_COLORS, C_TradeSkillUI, C_Item, nil
+    CreateScrollBoxListLinearView = function()
+        local lv = proxy()
+        rawset(lv, "SetElementFactory", function(_, fn) fn(function(_, initFn) init = initFn end) end)
+        return lv
+    end
+    ITEM_QUALITY_COLORS = { [4] = { r = 0.64, g = 0.21, b = 0.93 } }
+    C_TradeSkillUI = { GetRecipeOutputItemData = function() return { itemID = 5 } end }
+    C_Item = { GetItemQualityByID = function() return 4 end }
+    local realTI = C_TooltipInfo
+    C_TooltipInfo = { GetRecipeResultItem = function() return { lines = { { leftText = "Epic Cloak", leftColor = { r = 0.64, g = 0.21, b = 0.93 } } } } end }
+    boot("Alice", "Player-1-AAA")
+    ns.UserOpen()
+    local r = { id = 7, cat = 1, diff = 1, icon = 1, name = "Epic Cloak", reag = { { 1, 2 } } }
+    ns.ShowData("Alice", { name = "Enchanting", id = 333, cats = { "Cloaks" }, recipes = { r }, cur = 1, max = 2 })
+    check(init ~= nil, "the list registers its row initializer")
+    local function mkRow()
+        return { SetScript = function(self, e, fn) self[e] = fn end, CreateTexture = function() return proxy() end,
+            CreateFontString = function() return proxy() end }
+    end
+    local row = mkRow()
+    init(row, { header = true, cat = 1, name = "Cloaks", n = 1 })
+    local col
+    rawset(row.text, "SetTextColor", function(_, a, b, c) col = { a, b, c } end)
+    TEXTS = {}
+    init(row, { recipe = r })
+    check(col and math.abs(col[1] - 0.64) < 1e-6 and math.abs(col[3] - 0.93) < 1e-6, "the name takes the quality color of the result item")
+    check(anyText("Medium  ·  1 reagent"), "subtitle: difficulty and reagents")
+    local shownTip
+    GameTooltip.SetHyperlink = function() shownTip = true; return true end
+    row.OnEnter(row)
+    check(shownTip, "hovering a recipe shows the item tooltip")
+    GameTooltip.SetHyperlink = nil
+    -- a recipe that was never opened gets its color from the item quality alone
+    local r3 = { id = 9, cat = 1, diff = 0, icon = 1, name = "Other Cloak", reag = {} }
+    local row3, col3 = mkRow(), nil
+    init(row3, { header = true, cat = 1, name = "Cloaks", n = 1 })
+    rawset(row3.text, "SetTextColor", function(_, a, b, c) col3 = { a, b, c } end)
+    init(row3, { recipe = r3 })
+    check(col3 and math.abs(col3[1] - 0.64) < 1e-6, "item quality alone colors the name (not opened before)")
+    -- no item data yet: neutral color, no error
+    C_Item.GetItemQualityByID = function() return nil end
+    local r2 = { id = 8, cat = 1, diff = 2, icon = 1, name = "Unknown", reag = {} }
+    local row2 = mkRow()
+    init(row2, { header = true, cat = 1, name = "Cloaks", n = 1 })
+    init(row2, { recipe = r2 })
+    CreateScrollBoxListLinearView, ITEM_QUALITY_COLORS, C_TradeSkillUI, C_Item, C_TooltipInfo = realLV, realQ, realC, realT, realTI
+    noErrors("17d")
 end)
 
 print(("\n%d checks, %d failures"):format(total, fails))

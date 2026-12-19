@@ -6,7 +6,7 @@ local ADDON, ns = ...
 local es = (GetLocale() or ""):sub(1, 2) == "es"
 local T = es and {
     SEARCH = "Buscar receta, categoría o reactivo", ALL = "Todas", RECIPES = "%d de %d recetas", REAGENTS = "Reactivos", WHISPER = "Susurrar",
-    LEVEL = "Nivel %d", EMPTY = "Sin resultados", INFO = "Información", NREAG = "%d reactivos", ONEREAG = "1 reactivo",
+    LEVEL = "Nivel %d", EMPTY = "Ninguna receta coincide.\nPrueba con menos letras o quita los filtros.", INFO = "Información", NREAG = "%d reactivos", ONEREAG = "1 reactivo",
     COLLAPSE = "Plegar todo", EXPAND = "Desplegar todo", MAX = "máx.", UNKNOWN = "nivel desconocido",
     DIFF = { [0] = "Óptima", "Media", "Fácil", "Trivial" },
     LOADING = "Cargando recetas", WAITING = "Esperando respuesta… %d s", CHUNKS = "Trozos recibidos: %d de %d",
@@ -15,9 +15,10 @@ local T = es and {
     FSUB = "Escribe una profesión o un objeto («encantamiento», «capa»). Se pregunta en vivo a los jugadores conectados con CrossRealm Crafters.",
     FPLACE = "Profesión, objeto o receta", FGO = "Buscar", FBACK = "Volver a las recetas",
     FSEARCHING = "Buscando… %d respuestas", FSEARCHING1 = "Buscando… 1 respuesta", FFOUND = "%d artesanos encontrados",
-    FFOUND1 = "1 artesano encontrado", FIDLE = "Escribe al menos 2 letras y pulsa Intro.",
+    FFOUND1 = "1 artesano encontrado", FIDLE = "Empieza a escribir (2 letras o más) y los resultados aparecen solos.",
     FSHORT = "Escribe al menos 2 letras.", FCOOL = "Espera unos segundos entre búsquedas.",
-    FNOBODY = "Nadie ha respondido.\n\nSolo responden jugadores conectados que tengan CrossRealm Crafters y alguna profesión con coincidencias. Puede que la búsqueda no llegue a jugadores de otro reino de origen.",
+    FNOBODY = "Nadie ha respondido todavía.\nSolo responden jugadores conectados con CrossRealm Crafters. Prueba con otra palabra.",
+    FWAIT = "Buscando artesanos…\nSuele tardar unos segundos.", FONLINE = "En línea", FNCRAFT = "%d artesanos", FNCRAFT1 = "1 artesano",
     FNOROUTE = "No hay por dónde preguntar.\n\nLa búsqueda usa el canal oculto de CrossRealm Crafters, la hermandad y el grupo, y ahora no hay ninguno disponible. Prueba de nuevo en unos segundos.",
     FRECIPES = "%d recetas", FHINT = "Clic en un resultado o en «Ver recetas» para abrir su profesión · rueda del ratón para ver más",
     FCLEAR = "Limpiar", FVIEW = "Ver recetas", FFOUNDF = "%d de %d artesanos (filtrados por profesión)",
@@ -27,7 +28,7 @@ local T = es and {
     UFAIL = "No se pudo cargar %s", UFAILSUB = "El juego no la abrió. Ábrela una vez con la tecla K y se guardará sola.", URETRY = "Reintentar",
 } or {
     SEARCH = "Search recipe, category or reagent", ALL = "All", RECIPES = "%d of %d recipes", REAGENTS = "Reagents", WHISPER = "Whisper",
-    LEVEL = "Level %d", EMPTY = "No results", INFO = "Information", NREAG = "%d reagents", ONEREAG = "1 reagent",
+    LEVEL = "Level %d", EMPTY = "No recipes match.\nTry fewer letters or clear the filters.", INFO = "Information", NREAG = "%d reagents", ONEREAG = "1 reagent",
     COLLAPSE = "Collapse all", EXPAND = "Expand all", MAX = "max", UNKNOWN = "unknown level",
     DIFF = { [0] = "Optimal", "Medium", "Easy", "Trivial" },
     LOADING = "Loading recipes", WAITING = "Waiting for a reply… %d s", CHUNKS = "Chunks received: %d of %d",
@@ -36,9 +37,10 @@ local T = es and {
     FSUB = "Type a profession or an item (\"enchanting\", \"cloak\"). Players online with CrossRealm Crafters are asked live.",
     FPLACE = "Profession, item or recipe", FGO = "Search", FBACK = "Back to recipes",
     FSEARCHING = "Searching… %d replies", FSEARCHING1 = "Searching… 1 reply", FFOUND = "%d crafters found",
-    FFOUND1 = "1 crafter found", FIDLE = "Type at least 2 letters and press Enter.",
+    FFOUND1 = "1 crafter found", FIDLE = "Start typing (2 letters or more) and results appear by themselves.",
     FSHORT = "Type at least 2 letters.", FCOOL = "Wait a few seconds between searches.",
-    FNOBODY = "Nobody replied.\n\nOnly online players running CrossRealm Crafters with a matching profession answer. The search may not reach players from another home realm.",
+    FNOBODY = "Nobody replied yet.\nOnly online players with CrossRealm Crafters answer. Try another word.",
+    FWAIT = "Looking for crafters…\nThis usually takes a few seconds.", FONLINE = "Online", FNCRAFT = "%d crafters", FNCRAFT1 = "1 crafter",
     FNOROUTE = "Nowhere to ask.\n\nThe search uses CrossRealm Crafters's hidden channel, your guild and your group, and none is available right now. Try again in a few seconds.",
     FRECIPES = "%d recipes", FHINT = "Click a result or \"View recipes\" to open their profession · mouse wheel for more",
     FCLEAR = "Clear", FVIEW = "View recipes", FFOUNDF = "%d of %d crafters (filtered by profession)",
@@ -204,6 +206,42 @@ local function recipeInfo(r)
     return info, complete
 end
 ns.RecipeInfo = recipeInfo
+
+-- Quality color of a recipe's result item (for the name in the list). Cheap: it only asks for the item ID
+-- and its quality; nil while the game has not loaded the item (the list is refreshed when it arrives).
+local qualCache = {}
+local function recipeQuality(r)
+    if not r or not r.id then return nil end
+    local c = qualCache[r.id]
+    if c then return c end
+    local ci = infoCache[r.id]
+    if ci and ci.color then qualCache[r.id] = ci.color; return ci.color end
+    local itemID
+    if C_TradeSkillUI and C_TradeSkillUI.GetRecipeOutputItemData then
+        local ok, o = pcall(C_TradeSkillUI.GetRecipeOutputItemData, r.id)
+        if ok and type(o) == "table" then itemID = o.itemID end
+    end
+    if itemID and C_Item and C_Item.GetItemQualityByID and ITEM_QUALITY_COLORS then
+        local q = C_Item.GetItemQualityByID(itemID)
+        local col = type(q) == "number" and ITEM_QUALITY_COLORS[q]
+        if col and type(col.r) == "number" then
+            qualCache[r.id] = { col.r, col.g, col.b }
+            return qualCache[r.id]
+        end
+    end
+    return nil
+end
+
+-- the game's normal tooltip of a recipe's result (also used by the rows of the list)
+local function showRecipeTooltip(owner, r)
+    if not r then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    local info = recipeInfo(r)
+    local ok = false
+    if info and info.link then ok = pcall(GameTooltip.SetHyperlink, GameTooltip, info.link) end
+    if not ok then pcall(GameTooltip.SetSpellByID, GameTooltip, r.id) end
+    GameTooltip:Show()
+end
 
 --------------------------------------------------------------------------
 -- Drawing utilities
@@ -549,12 +587,19 @@ local function buildRow(row)
     row.icon:SetPoint("LEFT", 18, 0)
     row.text = fs(row, 13, TEXT)
     row.text:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, 0)
-    row.text:SetWidth(ROW_W - 18 - 28 - 10 - 18)
+    row.text:SetWidth(ROW_W - 18 - 28 - 10 - 34)
     row.text:SetWordWrap(false)
     row.sub = fs(row, 10, MUTED)
     row.sub:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 10, 0)
-    row.sub:SetWidth(ROW_W - 18 - 28 - 10 - 18)
+    row.sub:SetWidth(ROW_W - 18 - 28 - 10 - 34)
     row.sub:SetWordWrap(false)
+    -- difficulty: small colored dot at the right edge (the name carries the item's quality color)
+    row.dot = rect(row, "ARTWORK", 1, 1, 1, 1)
+    row.dot:SetSize(7, 7)
+    row.dot:SetPoint("RIGHT", row, "RIGHT", -16, 0)
+    -- the game's tooltip of the result item
+    row:SetScript("OnEnter", function(self) if self.recipe then showRecipeTooltip(self, self.recipe) end end)
+    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     -- thin separator between recipes
     row.sep = rect(row, "ARTWORK", 1, 1, 1, 0.04)
     row.sep:SetHeight(1)
@@ -582,9 +627,26 @@ local function buildRow(row)
     end
 end
 
+-- name in the item's quality color, quality-colored icon frame, difficulty dot and subtitle
+local function styleRecipeRow(row, r)
+    local q = recipeQuality(r)
+    if q then
+        row.text:SetTextColor(q[1], q[2], q[3])
+        row.icon:SetEdge(q[1], q[2], q[3], 0.85)
+    else
+        row.text:SetTextColor(TEXT[1], TEXT[2], TEXT[3])
+        row.icon:SetEdge(1, 1, 1, 0.12)
+    end
+    local c = DIFF[r.diff] or DIFF[0]
+    row.dot:SetColorTexture(c[1], c[2], c[3], 1)
+    local nr = #r.reag
+    row.sub:SetText((T.DIFF[r.diff] or T.DIFF[0]) .. "  ·  " .. (nr == 1 and T.ONEREAG or T.NREAG:format(nr)))
+end
+
 local function initItem(row, d)
     if not row.text then buildRow(row) end
     local isHeader = d.header and true or false
+    row.dot:SetShown(not isHeader)
     row.icon:SetShown(not isHeader); row.text:SetShown(not isHeader); row.sub:SetShown(not isHeader)
     row.band:SetShown(isHeader); row.bandBar:SetShown(isHeader); row.sign:SetShown(isHeader); row.cat:SetShown(isHeader)
     row.pill:SetShown(isHeader); row.n:SetShown(isHeader)
@@ -604,13 +666,8 @@ local function initItem(row, d)
         local r = d.recipe
         row.recipe = r
         row.text:SetText(r.name)
-        local c = DIFF[r.diff] or DIFF[0]
-        row.text:SetTextColor(c[1], c[2], c[3])
-        local nr = #r.reag
-        row.sub:SetText(nr == 1 and T.ONEREAG or T.NREAG:format(nr))
         row.icon:SetIcon((r.icon and r.icon ~= 0) and r.icon or QUESTION)
-        local ci = infoCache[r.id]
-        if ci and ci.color then row.icon:SetEdge(ci.color[1], ci.color[2], ci.color[3], 0.85) else row.icon:SetEdge(1, 1, 1, 0.12) end
+        styleRecipeRow(row, r)
         row:SetScript("OnClick", function() select_(r) end)
         row:Refresh()
     end
@@ -648,6 +705,19 @@ local function updateTabs(data)
     tabsInfo = {}
     local tabs = (data and data.own and ns.OwnTabs) and ns.OwnTabs() or {}
     local plain = ns.Plain or function(s) return (tostring(s or ""):gsub("|", "")) end
+    -- profession icons by name (the game's own profession icon)
+    local icons = {}
+    if GetProfessions and GetProfessionInfo then
+        pcall(function()
+            local list = { GetProfessions() }
+            for i = 1, 8 do
+                if list[i] then
+                    local n, ic = GetProfessionInfo(list[i])
+                    if type(n) == "string" and ic and not (issecretvalue and issecretvalue(ic)) then icons[n:lower()] = ic end
+                end
+            end
+        end)
+    end
     for i = 1, MAX_TABS do
         local tb, d = frame.tabs[i], tabs[i]
         tb.def = d
@@ -657,12 +727,20 @@ local function updateTabs(data)
             local on = data and ((data.id ~= nil and data.id == d.id) or tostring(data.name or ""):lower() == tostring(d.name):lower()) or false
             local name = plain(d.name, 24)
             tb.label:SetText(name)
-            if not inCombat then pcall(tb.SetWidth, tb, math.max(80, math.min(150, 28 + #name * 7))) end
+            if not inCombat then pcall(tb.SetWidth, tb, math.max(104, math.min(176, 46 + #name * 7))) end
             local r, g, b = GOLD[1], GOLD[2], GOLD[3]
             if not d.scanned and not on then r, g, b = MUTED[1], MUTED[2], MUTED[3] end
             tb.bg:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], on and 0.22 or 0.04)
             setBorder(tb.edge, GOLD[1], GOLD[2], GOLD[3], on and 0.70 or 0.14)
             tb.label:SetTextColor(on and 1 or r, on and 1 or g, on and 1 or b)
+            tb.under:SetShown(on)
+            local ic = icons[name:lower()]
+            tb.icon:SetShown(ic ~= nil)
+            if ic then
+                tb.icon:SetTexture(ic)
+                if tb.icon.SetDesaturated then tb.icon:SetDesaturated(not d.scanned and not on) end
+                tb.icon:SetAlpha(on and 1 or 0.8)
+            end
             tabsInfo[#tabsInfo + 1] = { name = name, active = on, scanned = d.scanned, id = d.id, spell = d.spell }
         end
         -- an unloaded profession: the click on its tab casts its spell (secure) and Core reads it hidden
@@ -684,7 +762,26 @@ local function createFrame()
     frame:SetClampedToScreen(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    -- remembers where the player left the window (saved with the rest of the data)
+    frame:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        pcall(function()
+            local point, _, rel, x, y = self:GetPoint()
+            if ns.db and type(point) == "string" and type(x) == "number" and type(y) == "number" then
+                ns.db.ui = { point = point, rel = type(rel) == "string" and rel or point, x = x, y = y }
+            end
+        end)
+    end)
+    local p = ns.db and ns.db.ui
+    if type(p) == "table" and type(p.point) == "string" and type(p.rel) == "string"
+        and type(p.x) == "number" and type(p.y) == "number" and p.x == p.x and p.y == p.y
+        and math.abs(p.x) < 5000 and math.abs(p.y) < 5000 then
+        frame:ClearAllPoints()
+        if not pcall(frame.SetPoint, frame, p.point, UIParent, p.rel, p.x, p.y) then
+            frame:ClearAllPoints()
+            frame:SetPoint("CENTER")   -- a damaged saved position never leaves the window without an anchor
+        end
+    end
     tinsert(UISpecialFrames, "CrossRealmCraftersFrame")
 
     -- solid background, discreet golden border and a second almost invisible inner rule
@@ -774,8 +871,16 @@ local function createFrame()
         tb.bg = rect(tb, "BACKGROUND", 1, 1, 1, 0.04); tb.bg:SetAllPoints()
         tb.edge = border(tb, 1, 1, 1, 0.12)
         tb.hl = rect(tb, "HIGHLIGHT", 1, 1, 1, 0.08); tb.hl:SetAllPoints()
-        tb.label = fs(tb, 12, GOLD, "CENTER")
-        tb.label:SetPoint("CENTER")
+        tb.icon = tb:CreateTexture(nil, "ARTWORK")
+        tb.icon:SetSize(18, 18)
+        tb.icon:SetPoint("LEFT", 8, 0)
+        tb.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        tb.label = fs(tb, 12, GOLD, "LEFT")
+        tb.label:SetPoint("LEFT", 32, 0)
+        -- the active tab is underlined in gold
+        tb.under = rect(tb, "OVERLAY", GOLD_HI[1], GOLD_HI[2], GOLD_HI[3], 1)
+        tb.under:SetPoint("BOTTOMLEFT", 0, 0); tb.under:SetPoint("BOTTOMRIGHT", 0, 0); tb.under:SetHeight(2)
+        tb.under:Hide()
         -- not SetScript("OnClick"): that would replace the secure action. Our logic goes before/after it.
         local function tabShow(self)
             local d = self.def
@@ -924,6 +1029,9 @@ local function createFrame()
     view = { scrollBox = scrollBox }
     view.empty = fs(frame, 13, MUTED, "CENTER")
     view.empty:SetPoint("CENTER", scrollBox)
+    view.empty:SetWidth(280)
+    view.empty:SetWordWrap(true)
+    if view.empty.SetSpacing then view.empty:SetSpacing(4) end
     view.empty:SetText(T.EMPTY)
     view.empty:Hide()
 
@@ -1022,16 +1130,7 @@ local function createFrame()
     d.catText:SetWordWrap(false)
     -- result icon: the game's normal tooltip
     d.icon:EnableMouse(true)
-    d.icon:SetScript("OnEnter", function(self)
-        local r = state.selected
-        if not r then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        local info = recipeInfo(r)
-        local ok = false
-        if info and info.link then ok = pcall(GameTooltip.SetHyperlink, GameTooltip, info.link) end
-        if not ok then pcall(GameTooltip.SetSpellByID, GameTooltip, r.id) end
-        GameTooltip:Show()
-    end)
+    d.icon:SetScript("OnEnter", function(self) showRecipeTooltip(self, state.selected) end)
     d.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- scrolling area: item information + reagents
@@ -1153,8 +1252,12 @@ end
 -- (ns.Search / ns.SearchState / ns.OpenCrafter) and calls ns.FinderUpdate every time something changes.
 --------------------------------------------------------------------------
 local finder
-local FROWS, FROW_H = 8, 42
+local FROWS, FROW_H = 8, 42          -- FROWS x FROW_H = height of the results area
+local FHDR_H, FROW_ITEM_H = 28, 38   -- height of a recipe heading and of a crafter row
+local FMAXROWS = 16                  -- row frames reused for the visible items
+local FLIST_TOP = HEAD_H + 18 + 34 + 12 + 18 + 24 + 14 + 12
 local FROW_W = W - 64 - 16
+local GREEN = { 0.40, 0.87, 0.53 }
 local FCHIPS = 7
 local fOffset = 0
 local fProf        -- profession filter (lowercase name) or nil = all
@@ -1167,6 +1270,31 @@ local function filteredResults(st)
         if tostring(r.prof):lower() == fProf then out[#out + 1] = r end
     end
     return out
+end
+
+-- Groups the results by recipe: a heading with the recipe and, under it, each crafter who makes it.
+-- A reply carries up to 3 matching recipes; one without any is grouped under its profession.
+-- Groups keep the order in which they first appeared (the list does not jump around while replies arrive).
+local function buildItems(list)
+    local groups, order = {}, {}
+    local function add(key, label, r)
+        local g = groups[key]
+        if not g then g = { label = label, list = {} }; groups[key] = g; order[#order + 1] = g end
+        g.list[#g.list + 1] = r
+    end
+    for _, r in ipairs(list) do
+        if #r.ex > 0 then
+            for _, e in ipairs(r.ex) do add("r:" .. tostring(e):lower(), tostring(e), r) end
+        else
+            add("p:" .. tostring(r.prof):lower(), tostring(r.prof), r)
+        end
+    end
+    local items = {}
+    for _, g in ipairs(order) do
+        items[#items + 1] = { header = true, label = g.label, n = #g.list }
+        for _, r in ipairs(g.list) do items[#items + 1] = { res = r } end
+    end
+    return items
 end
 
 local function whisperName(name)
@@ -1214,48 +1342,114 @@ local function renderFinder(msgOverride)
         if fProf and total > 0 then msg = T.FFOUNDF:format(n, total)
         else msg = (n == 1) and T.FFOUND1 or (n > 1 and T.FFOUND:format(n) or "") end
     else msg = T.FIDLE end
+    if st.status == "idle" and not msgOverride then msg = "" end   -- the idle hint is shown in the middle instead
     finder.status:SetText(msg)
     if st.status == "searching" then finder.status:SetTextColor(GOLD_HI[1], GOLD_HI[2], GOLD_HI[3])
     else finder.status:SetTextColor(MUTED[1], MUTED[2], MUTED[3]) end
-    local maxOff = math.max(0, n - FROWS)
+    local items = buildItems(list)
+    local ni = #items
+    local maxOff = math.max(0, ni - FROWS)
     fOffset = math.max(0, math.min(maxOff, fOffset))
     -- scroll bar (only if there are more rows than visible)
-    finder.track:SetShown(n > FROWS)
-    if n > FROWS then
+    finder.track:SetShown(ni > FROWS)
+    if ni > FROWS then
         local th = FROWS * FROW_H
-        local h = math.max(24, math.floor(th * FROWS / n))
+        local h = math.max(24, math.floor(th * FROWS / ni))
         finder.thumb:SetHeight(h)
         finder.thumb:ClearAllPoints()
         finder.thumb:SetPoint("TOP", finder.track, "TOP", 0, -math.floor((th - h) * fOffset / maxOff))
     end
-    for i = 1, FROWS do
-        local row, r = finder.rows[i], list[fOffset + i]
-        row.res = r
-        row:SetShown(r ~= nil)
-        if r then
-            row.name:SetText(r.who)
-            row.prof:SetText(r.prof)
-            local lv = (r.cur and r.max) and (r.cur .. " / " .. r.max .. "  ·  ") or ""
-            local ex = (#r.ex > 0) and ("  ·  " .. table.concat(r.ex, ", ")) or ""
-            row.info:SetText(lv .. T.FRECIPES:format(r.count) .. ex)
+    -- rows are laid out one after another: headings are shorter than crafter rows
+    local y, full = 0, false
+    for i = 1, FMAXROWS do
+        local row, it = finder.rows[i], items[fOffset + i]
+        local h = it and (it.header and FHDR_H or FROW_ITEM_H)
+        if it and not full and y + h > FROWS * FROW_H + 2 then full = true end
+        if not it or full then
+            row.res = false
+            row:SetShown(false)
+        else
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", finder, "TOPLEFT", 32, -(FLIST_TOP + y))
+            row:SetHeight(h)
+            row:SetShown(true)
+            y = y + h + (it.header and 4 or 2)
+            local head = it.header and true or false
+            row.hname:SetShown(head); row.hn:SetShown(head); row.hband:SetShown(head); row.hline:SetShown(head)
+            row.bg:SetShown(not head); row.edge.t:SetShown(not head); row.edge.b:SetShown(not head)
+            row.edge.l:SetShown(not head); row.edge.r:SetShown(not head)
+            row.hl:SetShown(not head); row.bar:SetShown(not head); row.dot:SetShown(not head)
+            row.name:SetShown(not head); row.prof:SetShown(not head); row.info:SetShown(not head)
+            row.whisper:SetShown(not head); row.view:SetShown(not head)
+            if head then
+                row.res = false
+                row.hname:SetText(it.label)
+                row.hn:SetText(it.n == 1 and T.FNCRAFT1 or T.FNCRAFT:format(it.n))
+            else
+                local r = it.res
+                row.res = r
+                row.name:SetText(r.who)
+                row.prof:SetText(r.prof)
+                -- everyone who answers is online right now; level, recipes and home realm of the crafter
+                local parts = { "|cff66dd88" .. T.FONLINE .. "|r" }
+                if r.cur and r.max then parts[#parts + 1] = r.cur .. " / " .. r.max end
+                parts[#parts + 1] = T.FRECIPES:format(r.count)
+                local okr, realm = pcall(function() return ns.HomeRealmShort and r.guid and ns.HomeRealmShort(r.guid, true) end)
+                if okr and realm then parts[#parts + 1] = realm end
+                row.info:SetText(table.concat(parts, "  ·  "))
+            end
         end
     end
-    -- no results at the end: clear explanation; no channel or group: another one
-    local empty = (total == 0) and ((st.status == "done" and T.FNOBODY) or (st.status == "noroute" and T.FNOROUTE)) or ""
+    -- friendly states with nothing to list: idle, searching, nobody answered, nowhere to ask, filter without crafters
+    local empty = ""
+    if total == 0 then
+        if st.status == "done" then empty = T.FNOBODY
+        elseif st.status == "noroute" then empty = T.FNOROUTE
+        elseif st.status == "searching" then empty = T.FWAIT
+        else empty = T.FIDLE end
+    end
     if total > 0 and n == 0 then empty = T.FNOFILTER end
     finder.empty:SetText(empty or "")
     finder.hint:SetShown(n > 0)
     finder.clear:SetEnabled(total > 0 or st.status ~= "idle" or (finder.edit:GetText() or "") ~= "")
 end
 
+local liveToken = 0   -- each keystroke / manual search invalidates the pending "search while typing"
+
 local function runSearch()
+    liveToken = liveToken + 1
     fProf = nil
     local ok, why = ns.Search(finder.edit:GetText() or "")
     if not ok then renderFinder(why == "cooldown" and T.FCOOL or T.FSHORT) else fOffset = 0; renderFinder() end
 end
 
+-- Search while typing: half a second after the last keystroke the search starts by itself. The game limits how
+-- often one can search (cooldown), so while it is active the attempt is repeated every second (up to 5 times).
+local LIVE_DELAY = 0.5
+local function scheduleLive()
+    liveToken = liveToken + 1
+    local tok = liveToken
+    if not (C_Timer and C_Timer.After and ns.CleanSearch) then return end
+    local function attempt(left)
+        if tok ~= liveToken or not finder or not finder:IsShown() then return end
+        local text = ns.CleanSearch(finder.edit:GetText() or "")
+        if #text < 2 then return end
+        local st = ns.SearchState()
+        if st.status ~= "idle" and st.text == text then return end   -- that very search is already running or done
+        local ok, why = ns.Search(text)
+        if ok then
+            fProf = nil; fOffset = 0
+            renderFinder()
+        elseif why == "cooldown" and left > 0 then
+            C_Timer.After(1, function() attempt(left - 1) end)
+        end
+    end
+    C_Timer.After(LIVE_DELAY, function() attempt(5) end)
+end
+
 -- Clear button: empties the text, closes the search in progress and removes filters and results
 local function clearSearch()
+    liveToken = liveToken + 1
     if ns.SearchCancel then ns.SearchCancel("limpiar") end
     fProf = nil; fOffset = 0
     finder.edit:SetText("")
@@ -1280,7 +1474,7 @@ local function createFinder()
     finder.logo:SetIcon(ADDON_ICON)
     finder.logo:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.55)
     accent:SetSize(3, 44); accent:SetPoint("TOPLEFT", 73, -17)
-    finder.title = fs(finder, 21, { 1, 1, 1 })
+    finder.title = fs(finder, 21, GOLD_HI)
     finder.title:SetPoint("TOPLEFT", 87, -16)
     finder.title:SetText(T.FTITLE)
     finder.sub = fs(finder, 12, MUTED)
@@ -1313,9 +1507,10 @@ local function createFinder()
     edit.placeholder = fs(edit, 14, MUTED)
     edit.placeholder:SetPoint("LEFT", 14, 0)
     edit.placeholder:SetText(T.FPLACE)
-    edit:SetScript("OnTextChanged", function(self)
+    edit:SetScript("OnTextChanged", function(self, userInput)
         self.placeholder:SetShown((self:GetText() or "") == "")
         if finder and finder.clear and finder.rows then renderFinder() end
+        if userInput then scheduleLive() end   -- only what the player types, never a programmatic SetText
     end)
     edit:SetScript("OnEnterPressed", function(self) self:ClearFocus(); runSearch() end)
     edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
@@ -1356,10 +1551,9 @@ local function createFinder()
 
     -- results list (filled as they arrive); mouse wheel or bar to see more
     finder.rows = {}
-    local listTop = HEAD_H + 18 + 34 + 12 + 18 + 24 + 14 + 12
     finder.track = CreateFrame("Button", nil, finder)
     finder.track:SetSize(8, FROWS * FROW_H - 4)
-    finder.track:SetPoint("TOPLEFT", 32 + FROW_W + 6, -listTop)
+    finder.track:SetPoint("TOPLEFT", 32 + FROW_W + 6, -FLIST_TOP)
     local trackBg = rect(finder.track, "BACKGROUND", 1, 1, 1, 0.05); trackBg:SetAllPoints()
     finder.thumb = CreateFrame("Frame", nil, finder.track)
     finder.thumb:SetSize(8, 40)
@@ -1368,7 +1562,7 @@ local function createFinder()
     -- click on the bar: jumps to that position (if the client gives the cursor); up/down otherwise
     finder.track:SetScript("OnClick", function(self)
         local st = ns.SearchState()
-        local n = #filteredResults(st)
+        local n = #buildItems(filteredResults(st))
         if n <= FROWS then return end
         local frac
         if GetCursorPosition and self.GetTop and self.GetEffectiveScale then
@@ -1380,22 +1574,34 @@ local function createFinder()
         else fOffset = fOffset + FROWS end
         renderFinder()
     end)
-    for i = 1, FROWS do
+    for i = 1, FMAXROWS do
         local row = CreateFrame("Button", nil, finder)
-        row:SetSize(FROW_W, FROW_H - 4)
-        row:SetPoint("TOPLEFT", 32, -(listTop + (i - 1) * FROW_H))
+        row:SetSize(FROW_W, FROW_ITEM_H)
+        row:SetPoint("TOPLEFT", 32, -(FLIST_TOP + (i - 1) * FROW_H))
+        -- recipe heading: golden title, faint band and crafter counter
+        row.hband = grad(row:CreateTexture(nil, "BACKGROUND"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.13 }, { GOLD[1], GOLD[2], GOLD[3], 0.01 })
+        row.hband:SetAllPoints()
+        row.hline = rect(row, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.40)
+        row.hline:SetPoint("BOTTOMLEFT", 0, 0); row.hline:SetPoint("BOTTOMRIGHT", 0, 0); row.hline:SetHeight(1)
+        row.hname = fs(row, 13, GOLD_HI)
+        row.hname:SetPoint("LEFT", 12, 0)
+        row.hn = fs(row, 11, MUTED, "RIGHT")
+        row.hn:SetPoint("RIGHT", -12, 0)
+        -- crafter row
         row.bg = rect(row, "BACKGROUND", 1, 1, 1, 0.035); row.bg:SetAllPoints()
         row.edge = border(row, 1, 1, 1, 0.07)
         row.hl = rect(row, "HIGHLIGHT", GOLD[1], GOLD[2], GOLD[3], 0.10); row.hl:SetAllPoints()
         row.bar = rect(row, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.8)
-        row.bar:SetSize(2, FROW_H - 12); row.bar:SetPoint("LEFT", 0, 0)
+        row.bar:SetSize(2, FROW_ITEM_H - 10); row.bar:SetPoint("LEFT", 0, 0)
+        row.dot = rect(row, "ARTWORK", GREEN[1], GREEN[2], GREEN[3], 1)   -- online
+        row.dot:SetSize(7, 7); row.dot:SetPoint("TOPLEFT", 16, -11)
         row.name = fs(row, 14, { 1, 1, 1 })
-        row.name:SetPoint("TOPLEFT", 16, -6)
+        row.name:SetPoint("TOPLEFT", 31, -6)
         row.prof = fs(row, 13, GOLD_HI)
         row.prof:SetPoint("LEFT", row.name, "RIGHT", 14, 0)
         row.info = fs(row, 11, MUTED)
-        row.info:SetPoint("BOTTOMLEFT", 16, 6)
-        row.info:SetWidth(FROW_W - 16 - 230)
+        row.info:SetPoint("BOTTOMLEFT", 31, 5)
+        row.info:SetWidth(FROW_W - 31 - 230)
         row.info:SetWordWrap(false)
         row.whisper = makeButton(row, 96, 26, T.WHISPER, false)
         row.whisper:SetPoint("RIGHT", -10, 0)
@@ -1410,9 +1616,10 @@ local function createFinder()
         finder.rows[i] = row
     end
     finder.empty = fs(finder, 14, MUTED, "CENTER")
-    finder.empty:SetPoint("TOP", finder, "TOP", 0, -(listTop + 70))
-    finder.empty:SetWidth(560)
+    finder.empty:SetPoint("TOP", finder, "TOP", 0, -(FLIST_TOP + 90))
+    finder.empty:SetWidth(520)
     finder.empty:SetWordWrap(true)
+    if finder.empty.SetSpacing then finder.empty:SetSpacing(6) end
     finder.hint = fs(finder, 11, MUTED)
     finder.hint:SetPoint("BOTTOMLEFT", 32, 14)
     finder.hint:SetText(T.FHINT)
@@ -1749,4 +1956,10 @@ ev:SetScript("OnEvent", function(_, event)
         return
     end
     if frame and frame:IsShown() and state.selected then updateDetail() end
+    -- item data arrived: names of the list take their quality color
+    if frame and frame:IsShown() and view then
+        pcall(view.scrollBox.ForEachFrame, view.scrollBox, function(row)
+            if row.recipe and row.text then styleRecipeRow(row, row.recipe) end
+        end)
+    end
 end)

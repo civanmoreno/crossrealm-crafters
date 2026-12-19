@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0
+- Visual polish of the main window and the crafter search; nothing about loading or the communication between players was touched.
+- Recipe list: each row shows the item's icon, its name in the item's quality color, a small dot with the difficulty and a subtitle ("Optimal · 3 reagents"). Hovering a recipe shows the game's own item tooltip. Names take their color as soon as the game has the item data.
+- Profession tabs: each tab has the profession's icon and the active one is highlighted and underlined in gold; professions that are not loaded yet are shown dimmed.
+- Crafter search: results are grouped by recipe, with a gold heading ("Cloak of Agility · 2 crafters") and, under it, each crafter with an online marker, level, number of recipes and home realm, plus the Whisper and View recipes buttons.
+- The search starts by itself half a second after you stop typing (Enter and the Search button still work); it waits for the search cooldown instead of failing.
+- Friendlier empty states: nothing typed yet, looking for crafters, nobody replied, no recipes match, nowhere to ask, profession not loaded.
+- Gold titles and grey secondary text throughout; the crafter search title is gold.
+- The window remembers where you left it after dragging it. (Resizing was left out on purpose: the layout is fixed.)
+
 ## 1.0.13
 - New original icon: a round badge with a gold anvil inside a ring that is teal on one side and violet on the other (two realms joined by a bridge). It replaces the game's blacksmithing icon on the minimap button, in the big corner icon of the main window and of the crafter search, and in the addon list (`## IconTexture`). The icon is a 64x64 32-bit TGA with transparency in `Media/icon.tga`.
 
