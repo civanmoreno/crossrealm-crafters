@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.8
+- Fix: removed the automatic background loading of your professions. The game blocks addons from opening a profession by themselves (ADDON_ACTION_BLOCKED, error notices on login), and the read then picked up another open profession's list (Enchanting saved as First Aid). The addon no longer calls OpenTradeSkill at all.
+- Professions are saved when you open them yourself (K key or spellbook); a list the client cannot attribute to a profession is never saved under another one.
+- The "not loaded yet" message now says what to do: open that profession once yourself, wait a couple of seconds and close it.
+
 ## 1.0.7
 - Renamed to CrossRealm Crafters: addon folder and .toc are now `CrossRealmCrafters`, saved variables `CrossRealmCraftersDB`, command `/crossrealmcrafters` (`/cf` still works). Existing saved data from test versions is not migrated.
 - English by default: all texts, code comments, tests and documentation are in English. Spanish (esES / esMX) is kept as a localization.

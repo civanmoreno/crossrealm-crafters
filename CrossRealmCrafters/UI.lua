@@ -22,9 +22,7 @@ local T = es and {
     FRECIPES = "%d recetas", FHINT = "Clic en un resultado o en «Ver recetas» para abrir su profesión · rueda del ratón para ver más",
     FCLEAR = "Limpiar", FVIEW = "Ver recetas", FFOUNDF = "%d de %d artesanos (filtrados por profesión)",
     FNOFILTER = "Ningún artesano de esa profesión.\n\nElige «Todas» para ver el resto de resultados.",
-    UNSCANNED = "Esta profesión aún no se ha cargado.\n\nÁbrela una vez en el juego para cargar sus recetas.",
-    AUTOLOADING = "Cargando…\n\nSe están leyendo tus recetas de esta profesión; aparecerán solas en unos segundos.",
-    TABLOADING = "cargando…",
+    UNSCANNED = "Esta profesión aún no se ha cargado.\n\nPara cargarla, ábrela tú una vez en el juego (tecla K o desde el libro de hechizos), espera un par de segundos y cierra la ventana. Se guardará sola.",
 } or {
     SEARCH = "Search recipe, category or reagent", ALL = "All", RECIPES = "%d of %d recipes", REAGENTS = "Reagents", WHISPER = "Whisper",
     LEVEL = "Level %d", EMPTY = "No results", INFO = "Information", NREAG = "%d reagents", ONEREAG = "1 reagent",
@@ -43,9 +41,7 @@ local T = es and {
     FRECIPES = "%d recipes", FHINT = "Click a result or \"View recipes\" to open their profession · mouse wheel for more",
     FCLEAR = "Clear", FVIEW = "View recipes", FFOUNDF = "%d of %d crafters (filtered by profession)",
     FNOFILTER = "No crafters with that profession.\n\nPick \"All\" to see the other results.",
-    UNSCANNED = "This profession has not been loaded yet.\n\nOpen it once in the game to load its recipes.",
-    AUTOLOADING = "Loading…\n\nYour recipes for this profession are being read; they will appear by themselves in a few seconds.",
-    TABLOADING = "loading…",
+    UNSCANNED = "This profession has not been loaded yet.\n\nTo load it, open it yourself once in the game (K key or from the spellbook), wait a couple of seconds and close the window. It is saved by itself.",
 }
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
@@ -373,7 +369,7 @@ local function rebuildList()
     end
     provider = CreateDataProvider(flat)
     view.scrollBox:SetDataProvider(provider)
-    view.empty:SetText(state.data.loading and T.AUTOLOADING or state.data.unscanned and (T.UNSCANNED .. (state.data.failNote and ("\n\n" .. (ns.Plain and ns.Plain(state.data.failNote, 300) or state.data.failNote)) or "")) or T.EMPTY)
+    view.empty:SetText(state.data.unscanned and T.UNSCANNED or T.EMPTY)
     view.empty:SetShown(#flat == 0)
     frame.count:SetText(T.RECIPES:format(shown, #state.data.recipes))
     if frame.search and frame.search.clear then frame.search.clear:SetShown((state.query or "") ~= "") end
@@ -650,9 +646,7 @@ local function updateTabs(data)
         if d then
             local on = data and ((data.id ~= nil and data.id == d.id) or tostring(data.name or ""):lower() == tostring(d.name):lower()) or false
             local name = plain(d.name, 24)
-            local loadingNow = ns.IsAutoLoading and ns.IsAutoLoading(d.name)
-            tb.label:SetText(loadingNow and (name .. " · " .. T.TABLOADING) or name)
-            if loadingNow then name = name .. " · " .. T.TABLOADING end
+            tb.label:SetText(name)
             tb:SetWidth(math.max(80, math.min(150, 28 + #name * 7)))
             local r, g, b = GOLD[1], GOLD[2], GOLD[3]
             if not d.scanned and not on then r, g, b = MUTED[1], MUTED[2], MUTED[3] end

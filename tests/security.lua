@@ -1815,110 +1815,49 @@ local function evilly(extra)
     return db
 end
 
-group("15a automatic load: in the background Cooking, First Aid and Enchanting are opened one at a time with the native window invisible", function()
+group("15a no automatic load (1.0.8): the addon never calls OpenTradeSkill, so the game has nothing to block", function()
     boot("Player", "Player-0000-00000000", evilly())
     local st = autoClient()
-    advance(10)   -- 14 s after login: the load of the missing ones starts
-    advance(40)
+    advance(60)                                   -- login + background time
+    ns.ShowOwn("Cooking", 185); advance(10)       -- click on a tab with no data
+    ns.ShowOwn("First Aid", 129); advance(10)
+    check(st.opens == 0 and st.closes == 0, "OpenTradeSkill was never called (" .. st.opens .. ")")
     local profs = CrossRealmCraftersDB.chars.Player.profs
-    check(profs[185] and profs[185].name == "Cooking" and #profs[185].recipes == 3, "Cooking saved without the user opening it (3 recipes)")
-    check(profs[129] and profs[129].name == "First Aid" and #profs[129].recipes == 2, "First Aid saved (2 recipes)")
-    check(profs[333] and #profs[333].recipes == 4, "Enchanting too (4 recipes)")
-    check(profs[197] and #profs[197].recipes == 1, "Tailoring (already saved) is not opened again")
-    check(st.opens == 3 and st.closes == 3, "3 aperturas y 3 cierres (" .. st.opens .. "/" .. st.closes .. ")")
-    check(not st.overlap, "one profession at a time (never two open at once)")
-    for _, a in ipairs(st.alphaAtClose) do check(a == 0, "the native window was invisible (alpha 0) during the load") end
-    check(st.alpha == 1 and not st.frameShown and not st.open, "when finished the native window is closed and restored (alpha" .. st.alpha .. ")")
+    check(profs[185] == nil and profs[129] == nil and profs[333] == nil, "nothing is saved for professions the player has not opened")
+    check(shown and shown.unscanned and not shown.loading, "the tab says it is not loaded")
+    check(ns.L and not ns.L.AUTO_NO_OPEN, "the autoload texts are gone")
     local blob = table.concat(CrossRealmCraftersDB.debuglog or {}, "\n")
-    check(blob:find("AUTO LOAD Cooking (skillLine 185): queued", 1, true) and blob:find("OpenTradeSkill(185) → call made", 1, true)
-        and blob:find("AUTO LOAD Cooking: OK, 3 recipes saved", 1, true), "the log records each attempt (queued, OpenTradeSkill, result)")
-    for _, id in ipairs(st.order) do check(id ~= 197, "Tailoring was never requested") end
-    noErrors("carga en segundo plano")
+    check(not blob:find("AUTO LOAD", 1, true), "the log has no AUTO LOAD lines")
+    noErrors("no autoload")
     st.restore()
 end)
 
-group("15b automatic load: not in combat nor if the user has a profession open; it resumes afterwards", function()
+group("15b the unloaded notice tells the player what to do", function()
+    check(ns.L ~= nil, "L exists")
+    local src = io.open(ROOT .. "/UI.lua"):read("*a")
+    check(src:find("K key", 1, true) and src:find("tecla K", 1, true), "EN and ES notices mention the K key")
+end)
+
+group("15c opening a profession by hand saves exactly that profession and never another one's recipes", function()
     boot("Player", "Player-0000-00000000", evilly())
     local st = autoClient()
-    InCombatLockdown = function() return true end
-    advance(30)
-    check(st.opens == 0, "nothing opens in combat")
-    InCombatLockdown = function() return false end
-    st.frameShown = true     -- the user has THEIR profession open
-    advance(15)
-    check(st.opens == 0 and st.alpha == 1, "with a user profession open nothing is touched (alpha" .. st.alpha .. ")")
-    st.frameShown = false    -- closes it
-    advance(40)
-    check(st.opens == 3 and CrossRealmCraftersDB.chars.Player.profs[185] and CrossRealmCraftersDB.chars.Player.profs[129], "when it clears all three are loaded")
-    -- start a combat in the middle of a load: it closes and restores at once, and resumes later
+    -- the player opens First Aid by hand: the game reports skillLine 129 and its own 2 recipes
+    st.cur = { sl = 129, name = "First Aid", ids = st.lines[129][2] }
+    ev(nil, "TRADE_SKILL_SHOW"); ev(nil, "TRADE_SKILL_LIST_UPDATE"); advance(3)
+    local profs = CrossRealmCraftersDB.chars.Player.profs
+    check(profs[129] and profs[129].name == "First Aid" and #profs[129].recipes == 2, "First Aid saved with its 2 recipes")
+    check(profs[333] == nil, "no Enchanting entry appeared")
+    -- the client still shows Enchanting's list but cannot say which profession it is: it must NOT be saved as Cooking or First Aid
     boot("Player", "Player-0000-00000000", evilly())
     st.restore(); st = autoClient()
-    advance(10); advance(0.5)
-    check(st.open ~= nil, "first profession opened (in progress)")
-    ev(nil, "PLAYER_REGEN_DISABLED")
-    InCombatLockdown = function() return true end
-    advance(0.4)
-    check(not st.open and st.alpha == 1, "when combat starts the native window is closed and restored")
-    local n = st.opens
-    advance(20)
-    check(st.opens == n, "no other one opens in combat")
-    InCombatLockdown = function() return false end
-    advance(60)
-    check(CrossRealmCraftersDB.chars.Player.profs[185] and CrossRealmCraftersDB.chars.Player.profs[129], "after combat they complete")
-    noErrors("combat / user window")
-    st.restore()
-end)
-
-group("15c automatic load: clicking a tab without data shows 'loading…' and it fills itself in; an outdated one is refreshed", function()
-    boot("Player", "Player-0000-00000000", evilly())
-    local st = autoClient()
-    ns.ShowOwn("Cooking", 185)       -- click on the Cooking tab (no saved data)
-    check(shown and shown.unscanned and shown.loading, "the tab shows the 'loading' state (data.loading)")
-    local lab = {}
-    for _, tb in ipairs(ns.TabsState()) do lab[#lab + 1] = tb.name end
-    check(table.concat(lab, "|"):find("loading", 1, true) ~= nil, "the tab says 'loading…' (" .. table.concat(lab, "|") .. ")")
-    advance(4)
-    check(shown and shown.name == "Cooking" and #shown.recipes == 3 and not shown.unscanned and not shown.loading,
-        "when finished the window fills itself in with the 3 recipes")
-    check(st.opens == 1 and st.order[1] == 185, "only Cooking was opened (click)")
-    -- outdated: a reading from 10 days ago → it is read again on click
-    CrossRealmCraftersDB.chars.Player.profs[197].time = os.time() - 10 * 86400
-    ns.ShowOwn("Tailoring", 197)
-    check(shown and #shown.recipes == 1 and not shown.unscanned, "while reloading the saved recipes remain visible")
-    advance(5)
-    check(st.order[2] == 197 and #CrossRealmCraftersDB.chars.Player.profs[197].recipes == 2, "old Tailoring re-read (2 recipes)")
-    -- recent: it is not opened again
-    local function opened197() local c = 0; for _, id in ipairs(st.order) do if id == 197 then c = c + 1 end end; return c end
-    ns.ShowOwn("Tailoring", 197); advance(5)
-    check(opened197() == 1, "with recent data the click does not open it again")
-    noErrors("tab click")
-    st.restore()
-end)
-
-group("15d automatic load: if the game does not allow it, that is said clearly, the usual notice stays and it does not insist", function()
-    boot("Player", "Player-0000-00000000", evilly())
-    local st = autoClient({ error = true })
-    ns.ShowOwn("Cooking", 185); advance(5)
-    check(shown and shown.unscanned and not shown.loading, "stops loading and shows the usual notice")
-    check(shown and shown.failNote and shown.failNote:find("OpenTradeSkill", 1, true) and shown.failNote:find("K key", 1, true), "the result clearly says OpenTradeSkill is not allowed (" .. tostring(shown and shown.failNote) .. ")")
-    local blob = table.concat(CrossRealmCraftersDB.debuglog or {}, "\n")
-    check(blob:find("ADDON_ACTION_FORBIDDEN", 1, true) and blob:find("AUTO LOAD Cooking: FAILED", 1, true), "the failed attempt stays in the log")
-    ns.ShowOwn("Cooking", 185); advance(5)
-    check(st.opens == 0 and shown.unscanned and not shown.loading, "it is not retried immediately")
-    st.restore()
-    -- it opens but no recipes arrive
-    boot("Player", "Player-0000-00000000", evilly())
-    st = autoClient({ empty = true })
-    ns.ShowOwn("Cooking", 185); advance(11)
-    check(st.opens == 1 and st.closes == 1 and st.alpha == 1 and not st.frameShown, "no recipes: the window is closed and restored")
-    check(shown and shown.unscanned and shown.failNote, "no recipes: the notice and the cause remain")
-    st.restore()
-    -- this client has no OpenTradeSkill
-    boot("Player", "Player-0000-00000000", evilly())
-    st = autoClient({ noOpen = true })
-    ns.ShowOwn("Cooking", 185); advance(5)
-    check(shown and shown.failNote and shown.failNote:find("no OpenTradeSkill", 1, true), "missing OpenTradeSkill is explained")
-    noErrors("API without permission")
+    st.cur = { ids = st.lines[333][2] }
+    ev(nil, "TRADE_SKILL_LIST_UPDATE"); advance(15)
+    profs = CrossRealmCraftersDB.chars.Player.profs
+    local leaked = false
+    for _, v in pairs(profs) do if #v.recipes == 4 then leaked = true end end   -- Enchanting's 4 recipes
+    check(profs[185] == nil and not leaked, "an unidentified list is never saved under another profession")
+    check(profs[129] and #profs[129].recipes == 2, "First Aid still has its own 2 recipes")
+    noErrors("manual open")
     st.restore()
 end)
 -- 16) Localization: English by default; Spanish only for esES/esMX clients (and Spanish command aliases)

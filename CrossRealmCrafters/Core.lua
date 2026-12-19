@@ -61,10 +61,6 @@ local L = es and {
     DEBUG_OFF = "CrossRealm Crafters: diagnóstico desactivado (/cf debug lo vuelve a activar).",
     DEBUG_ON = "CrossRealm Crafters: diagnóstico ACTIVADO (eco en el chat). Abre cada profesión (cocina, primeros auxilios…) una vez, espera 5 s y haz /reload; el registro queda en SavedVariables/CrossRealmCrafters.lua, tabla debuglog (máx. 200 líneas). /cf debug lo desactiva; /cf debug clear lo vacía.",
     CHANNEL_INFO = "CrossRealm Crafters: canal oculto %s → número %s (0 = no unido)",
-    AUTO_NO_RECIPES = "Se abrió la profesión pero no llegaron recetas (%s). El juego no permite leerla sin abrirla tú: ábrela una vez con la tecla K.",
-    AUTO_NO_OPEN = "Este cliente no tiene OpenTradeSkill: la profesión solo se puede cargar abriéndola tú con la tecla K.",
-    AUTO_NO_SKILLLINE = "El juego no dio el skillLine de la profesión: ábrela una vez con la tecla K.",
-    AUTO_REJECTED = "El juego rechazó OpenTradeSkill sin interacción del usuario (%s): ábrela una vez con la tecla K.",
 } or {
     LOADING = "CrossRealm Crafters: receiving recipes from %s… (%d/%d)",
     LOADED = "CrossRealm Crafters: received %d recipes from %s.",
@@ -105,10 +101,6 @@ local L = es and {
     DEBUG_OFF = "CrossRealm Crafters: diagnostics off (/cf debug turns them back on).",
     DEBUG_ON = "CrossRealm Crafters: diagnostics ON (echoed to chat). Open each profession (cooking, first aid…) once, wait 5 s and /reload; the log is kept in SavedVariables/CrossRealmCrafters.lua, table debuglog (max 200 lines). /cf debug turns it off; /cf debug clear empties it.",
     CHANNEL_INFO = "CrossRealm Crafters: hidden channel %s → number %s (0 = not joined)",
-    AUTO_NO_RECIPES = "The profession was opened but no recipes arrived (%s). The game does not allow reading it unless you open it: open it once with the K key.",
-    AUTO_NO_OPEN = "This client has no OpenTradeSkill: the profession can only be loaded by opening it yourself with the K key.",
-    AUTO_NO_SKILLLINE = "The game gave no skillLine for the profession: open it once with the K key.",
-    AUTO_REJECTED = "The game rejected OpenTradeSkill without user interaction (%s): open it once with the K key.",
 }
 ns.L = L
 
@@ -361,11 +353,6 @@ local function resolveProfession(expectSkillLine, hint, ids)
     if (not sl or not name) and not expectSkillLine then
         -- own profession the standard API does not identify (secondary ones): fall back to recipe / title
         local gsl, gname, how = guessOpenProfession(ids)
-        if not (gsl or gname) and ns.AutoExpect then
-            -- automatic load: the profession was opened by requesting its skillLine, so we know which one it is
-            local el, en = ns.AutoExpect()
-            if el then gsl, gname, how = el, en, "automatic load (requested skillLine " .. el .. ")" end
-        end
         if gsl or gname then
             sl, name = sl or gsl, name or gname
             ns.lastHow = how
@@ -718,7 +705,7 @@ function ns.HookWindows()
         if type(fr) == "table" and not hookedWindows[name] and type(fr.HookScript) == "function" then
             local ok = pcall(fr.HookScript, fr, "OnShow", function()
                 dlog("window " .. name .. " shown")
-                if not (apiTry and not apiTry.done) and not (ns.AutoBusy and ns.AutoBusy()) then ns.QueueScrape() end
+                if not (apiTry and not apiTry.done) then ns.QueueScrape() end
             end)
             if ok then hookedWindows[name] = true end
         end
@@ -2065,8 +2052,6 @@ f:RegisterEvent("PLAYER_LOGIN")
 f:RegisterEvent("TRADE_SKILL_SHOW")
 f:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
 f:RegisterEvent("SKILL_LINES_CHANGED")
-pcall(f.RegisterEvent, f, "PLAYER_REGEN_DISABLED")
-pcall(f.RegisterEvent, f, "ADDON_ACTION_BLOCKED")
 pcall(f.RegisterEvent, f, "TRADE_SKILL_DATA_SOURCE_CHANGED")
 pcall(f.RegisterEvent, f, "TRADE_SKILL_CLOSE")
 -- professions with the "classic" window (Craft): in case a secondary one does not use TRADE_SKILL_*
@@ -2113,7 +2098,6 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         ns.version = (getMeta and getMeta(ADDON, "Version")) or "?"
         note("CrossRealm Crafters v" .. ns.version .. " cargado")
         C_Timer.After(6, ns.QueueScrape)
-        C_Timer.After(14, function() if ns.AutoLoadMissing then ns.AutoLoadMissing() end end)
         wrapAllChatFrames()
         if hooksecurefunc and FCF_OpenTemporaryWindow then
             hooksecurefunc("FCF_OpenTemporaryWindow", function() C_Timer.After(0, wrapAllChatFrames) end)
@@ -2137,13 +2121,9 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         if apiTry and not apiTry.done then
             if event:find("^TRADE_SKILL") then hideNative() end
             if event:find("^TRADE_SKILL") or event == "SKILL_LINES_CHANGED" then ns.OnApiEvent(event) end
-        elseif not (ns.AutoBusy and ns.AutoBusy()) then
+        else
             ns.QueueScrape()
         end
-    elseif event == "ADDON_ACTION_BLOCKED" then
-        if ns.AutoBusy and ns.AutoBusy() and ns.AutoBlocked then ns.AutoBlocked(a1, a2) end
-    elseif event == "PLAYER_REGEN_DISABLED" then
-        if ns.AutoAbort then ns.AutoAbort("combate") end
     elseif event == "CHAT_MSG_ADDON" then
         -- everything received is untrusted: types and size are checked before touching it (and no secret values)
         if issecretvalue and (issecretvalue(a1) or issecretvalue(a2) or issecretvalue(a3) or issecretvalue(a4)) then return end
@@ -2298,10 +2278,6 @@ function ns.ShowOwn(hint, skillLine, silent)
     if p then name, id = p.name, p.id elseif tab then name, id = tab.name, tab.id end
     if not name then say(L.NO_OWN); return end
     db.lastTab = { id = id, name = name }
-    -- automatic load: own profession without data (or outdated) → opened silently and fills itself in
-    local cur
-    for _, t in ipairs(tabs) do if lower(t.name) == lower(name) then cur = t; break end end
-    if cur and not silent and ns.AutoEnsure then ns.AutoEnsure(cur, "tab click") end
     local _, class = UnitClass("player")
     local data = {
         id = id, name = name, level = (me and me.level) or UnitLevel("player"), class = (me and me.class) or class,
@@ -2312,225 +2288,10 @@ function ns.ShowOwn(hint, skillLine, silent)
     else
         -- profession not opened yet: no saved recipes (the window says it has to be opened once)
         data.cur, data.max, data.cats, data.recipes, data.unscanned = tab.cur, tab.max, {}, {}, true
-        data.loading = ns.IsAutoLoading and ns.IsAutoLoading(name) or nil
-        if not data.loading and ns.AutoFailure then data.failNote = ns.AutoFailure(name) end
     end
     ns.ShowData(data.owner, data)
 end
 
---------------------------------------------------------------------------
--- Automatic load of your own professions (1.0.5)
--- Professions the game says you have but were never opened (cooking, first aid…) are read
--- by themselves: on clicking their tab (or if they are outdated) and in the background shortly after logging in.
--- The profession is opened with C_TradeSkillUI.OpenTradeSkill(skillLine), the native window stays invisible
--- (alpha 0) meanwhile, it is read with the usual scan (ns.Scrape), closed and restored.
--- One profession at a time, with a pause; never in combat nor if the user already has a profession open.
---------------------------------------------------------------------------
-local AUTO = { queue = {}, loading = {}, failed = {}, failReason = {}, busy = nil, pumping = false }
-local AUTO_STALE = 7 * 86400   -- a reading older than 7 days is refreshed when clicking the tab
-local AUTO_PAUSE = 1.5         -- pause between one profession and the next
-local AUTO_RETRY_FAIL = 60     -- after a failure it is not retried before 60 s
-local AUTO_MAX_WAIT = 40       -- waits (3 s) for combat / the user's window before giving up
-local function akey(s) return tostring(s or ""):lower() end
-
-function ns.IsAutoLoading(name) return AUTO.loading[akey(name)] ~= nil end
-function ns.AutoBusy() return AUTO.busy ~= nil end
-function ns.AutoFailure(name) return AUTO.failReason[akey(name)] end
-function ns.AutoExpect()
-    local j = AUTO.busy
-    if j and j.tab then return tonumber(j.tab.id), j.tab.name end
-end
-
--- does the user have a profession window open (that is not ours)?
-local function userProfessionWindow()
-    for _, n in ipairs({ "ProfessionsFrame", "TradeSkillFrame", "CraftFrame" }) do
-        local fr = rawget(_G, n)
-        if type(fr) == "table" and type(fr.IsShown) == "function" then
-            local ok, shown = pcall(fr.IsShown, fr)
-            if ok and shown then return n end
-        end
-    end
-end
-
-local function inCombat() return InCombatLockdown and InCombatLockdown() and true or false end
-
--- does this tab need to be (re)read? returns the reason or nil
-local function autoNeeds(tab)
-    if type(tab) ~= "table" or not tab.name then return nil end
-    if not tab.scanned then return "no saved data" end
-    local p = tab.prof
-    if type(p) ~= "table" then return nil end
-    if tonumber(p.time) and time() - p.time > AUTO_STALE then return "outdated data" end
-    if tab.cur and p.cur and tab.cur > p.cur then return "skill went up (" .. p.cur .. " → " .. tab.cur .. ")" end
-end
-
-local autoStep
-local function autoPump(delay)
-    if AUTO.pumping then return end
-    AUTO.pumping = true
-    C_Timer.After(delay or 0, function() AUTO.pumping = false; autoStep() end)
-end
-
-local function autoRefreshUI(key)
-    local cv = ns.CurrentView and ns.CurrentView()
-    if cv and cv.own and akey(cv.name) == key then
-        ns.ShowOwn(cv.name, cv.id, true)      -- fills itself in
-    elseif ns.RefreshTabs then
-        ns.RefreshTabs()
-    end
-end
-
--- Finishes the current job. ok = read and saved; soft = postponed (combat): goes back to the queue without marking a failure.
-local function autoFinish(job, ok, info, soft)
-    local key = akey(job.tab.name)
-    local wasOpen = job.opened
-    AUTO.busy = nil
-    if wasOpen then
-        local T = C_TradeSkillUI
-        if T and T.CloseTradeSkill then pcall(T.CloseTradeSkill) end
-        -- the native window becomes visible/clickable again a moment later, when it is already closed
-        C_Timer.After(0.3, function() if not AUTO.busy then showNative() end end)
-        if not userProfessionWindow() then showNative() end
-    end
-    if soft and (job.softs or 0) < 3 then
-        job.softs, job.opened, job.polls = (job.softs or 0) + 1, false, 0
-        table.insert(AUTO.queue, 1, key)
-        dlog(("AUTO LOAD %s: postponed (%s)"):format(tostring(job.tab.name), tostring(info)))
-        autoPump(5)
-        return
-    end
-    AUTO.loading[key] = nil
-    if ok then
-        AUTO.failed[key], AUTO.failReason[key] = nil, nil
-        dlog(("AUTO LOAD %s: OK, %s recipes saved (%s)"):format(tostring(job.tab.name), tostring(info), tostring(job.reason)), false)
-    else
-        AUTO.failed[key] = GetTime()
-        AUTO.failReason[key] = tostring(info)
-        dlog(("AUTO LOAD %s: FAILED — %s"):format(tostring(job.tab.name), tostring(info)), false)
-    end
-    autoRefreshUI(key)
-    autoPump(AUTO_PAUSE)
-end
-
-local function autoPoll()
-    local job = AUTO.busy
-    if not job then return end
-    job.polls = job.polls + 1
-    hideNative()
-    if inCombat() then autoFinish(job, false, "combate", true); return end
-    local n, name, why = ns.Scrape()
-    dlog(("AUTO LOAD %s: read %d → %s"):format(tostring(job.tab.name), job.polls, n and (n .. " recipes (" .. tostring(name) .. ")") or tostring(why)))
-    if n then
-        local key = akey(job.tab.name)
-        for _, t in ipairs(ns.OwnTabs()) do
-            if akey(t.name) == key and t.scanned then autoFinish(job, true, n); return end
-        end
-    end
-    if job.polls >= 5 then
-        autoFinish(job, false, L.AUTO_NO_RECIPES:format(tostring(why or "no reply")))
-    else
-        C_Timer.After(1 + 0.5 * job.polls, autoPoll)
-    end
-end
-
-function ns.AutoBlocked(addon, func)
-    local job = AUTO.busy
-    if job then job.blocked = tostring(addon) .. ":" .. tostring(func); dlog("AUTO LOAD " .. tostring(job.tab.name) .. ": ADDON_ACTION_BLOCKED " .. job.blocked) end
-end
-
-function ns.AutoAbort(why)
-    local job = AUTO.busy
-    if job then autoFinish(job, false, why, true) end
-end
-
-autoStep = function()
-    if AUTO.busy then return end
-    local key = AUTO.queue[1]
-    if not key then return end
-    local job = AUTO.loading[key]
-    if not job then table.remove(AUTO.queue, 1); return autoStep() end
-    -- conditions: not in combat, no user profession open, not during a link read
-    local wait
-    if inCombat() then wait = "combate"
-    elseif apiTry and not apiTry.done then wait = "a link read is in progress"
-    else
-        local uw = userProfessionWindow()
-        if uw then wait = "the user has " .. uw .. " open" end
-    end
-    if wait then
-        job.waits = (job.waits or 0) + 1
-        if job.waits == 1 then dlog(("AUTO LOAD %s: waiting (%s)"):format(tostring(job.tab.name), wait)) end
-        if job.waits > AUTO_MAX_WAIT then
-            table.remove(AUTO.queue, 1)
-            AUTO.loading[key] = nil
-            dlog(("AUTO LOAD %s: abandonada tras esperar (%s)"):format(tostring(job.tab.name), wait))
-            autoRefreshUI(key)
-            return autoPump(AUTO_PAUSE)
-        end
-        return autoPump(3)
-    end
-    table.remove(AUTO.queue, 1)
-    local T = C_TradeSkillUI
-    local fn = (T and T.OpenTradeSkill) or rawget(_G, "OpenTradeSkill")
-    local id = tonumber(job.tab.id)
-    AUTO.busy = job
-    job.polls, job.waits = 0, 0
-    if type(fn) ~= "function" then
-        return autoFinish(job, false, L.AUTO_NO_OPEN)
-    end
-    if not id or id <= 0 then
-        return autoFinish(job, false, L.AUTO_NO_SKILLLINE)
-    end
-    local ok, err = pcall(fn, id)
-    job.opened = true
-    hideNative()    -- before a single frame is drawn
-    dlog(("AUTO LOAD %s: OpenTradeSkill(%d) → %s"):format(tostring(job.tab.name), id, ok and "call made" or ("ERROR " .. tostring(err))))
-    if not ok then
-        return autoFinish(job, false, L.AUTO_REJECTED:format(tostring(err)))
-    end
-    C_Timer.After(1, autoPoll)
-end
-
--- Queues the automatic read of a tab. Returns true if it is left loading.
-function ns.AutoLoad(tab, reason)
-    if type(tab) ~= "table" or not tab.name then return false end
-    local key = akey(tab.name)
-    if AUTO.loading[key] then return true end
-    local f = AUTO.failed[key]
-    if f and GetTime() - f < AUTO_RETRY_FAIL then
-        dlog(("AUTO LOAD %s: not retrying yet (failed %d s ago)"):format(tostring(tab.name), GetTime() - f))
-        return false
-    end
-    local T = C_TradeSkillUI
-    if type((T and T.OpenTradeSkill) or rawget(_G, "OpenTradeSkill")) ~= "function" then
-        AUTO.failed[key] = GetTime()
-        AUTO.failReason[key] = L.AUTO_NO_OPEN
-        dlog(("AUTO LOAD %s: FAILED — %s"):format(tostring(tab.name), AUTO.failReason[key]))
-        return false
-    end
-    AUTO.loading[key] = { tab = tab, reason = reason or "?", queued = GetTime() }
-    AUTO.queue[#AUTO.queue + 1] = key
-    dlog(("AUTO LOAD %s (skillLine %s): queued — %s"):format(tostring(tab.name), tostring(tab.id), tostring(reason)))
-    autoPump(0.2)
-    return true
-end
-
--- Click on a tab: if it has no data (or it is outdated) it loads by itself
-function ns.AutoEnsure(tab, why)
-    local need = autoNeeds(tab)
-    if not need then return false end
-    return ns.AutoLoad(tab, (why or "?") .. ": " .. need)
-end
-
--- Background after entering the game: only the missing ones
-function ns.AutoLoadMissing()
-    local any = false
-    for _, t in ipairs(ns.OwnTabs()) do
-        if not t.scanned then any = ns.AutoLoad(t, "background after login: no saved data") or any end
-    end
-    if not any then dlog("AUTO LOAD: nothing to load in the background") end
-    return any
-end
 --------------------------------------------------------------------------
 -- Player tooltip: small line with their home realm (all protected with pcall)
 --------------------------------------------------------------------------
