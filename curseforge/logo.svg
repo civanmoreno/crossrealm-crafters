@@ -1,18 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#090b16"/>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c2140"/><stop offset="1" stop-color="#090b16"/></linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#d89a1e"/></linearGradient>
-    <radialGradient id="gl" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#3ee0d0" stop-opacity="0.55"/><stop offset="1" stop-color="#3ee0d0" stop-opacity="0"/></radialGradient>
-    <radialGradient id="gr" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#b66bff" stop-opacity="0.55"/><stop offset="1" stop-color="#b66bff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe496"/><stop offset="1" stop-color="#be8c34"/></linearGradient>
+    <radialGradient id="disc" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#1e2242"/><stop offset="1" stop-color="#0c0d1c"/></radialGradient>
+    <linearGradient id="anvil" gradientUnits="userSpaceOnUse" x1="0" y1="184.3" x2="0" y2="342.0"><stop offset="0" stop-color="#ffe496"/><stop offset="0.123" stop-color="#ffe496"/><stop offset="0.123" stop-color="#ecc05c"/><stop offset="1" stop-color="#be8c34"/></linearGradient>
   </defs>
-  <rect width="512" height="512" fill="url(#bg)"/>
-  <circle cx="92" cy="232" r="84" fill="url(#gl)"/>
-  <circle cx="420" cy="232" r="84" fill="url(#gr)"/>
-  <circle cx="92" cy="232" r="52" fill="none" stroke="#3ee0d0" stroke-width="16"/>
-  <circle cx="420" cy="232" r="52" fill="none" stroke="#b66bff" stroke-width="16"/>
-  <path d="M92 180 Q256 20 420 180" fill="none" stroke="url(#gold)" stroke-width="22" stroke-linecap="round"/>
-  <path d="M170 128 V176 M256 100 V176 M342 128 V176" stroke="url(#gold)" stroke-width="10" stroke-linecap="round"/>
-  <path d="M96 296 H408 Q408 340 340 346 H316 L332 384 L376 404 V440 H136 V404 L180 384 L196 346 H176 Q112 340 96 296 Z" fill="url(#gold)" stroke="#7a4d08" stroke-width="6" stroke-linejoin="round"/>
-  <path d="M120 312 H396" stroke="#fff3c4" stroke-width="8" stroke-linecap="round" opacity="0.7"/>
-  <path d="M256 238 l9 22 22 9 -22 9 -9 22 -9 -22 -22 -9 22 -9z" fill="#fff3c4"/>
+  <circle cx="256" cy="256" r="240.6" fill="url(#rim)"/>
+  <circle cx="256" cy="256" r="217.6" fill="url(#disc)"/>
+  <circle cx="256" cy="256" r="201" fill="none" stroke="#000" stroke-opacity="0.4" stroke-width="8"/>
+  <path d="M246 77.1 A179.2 179.2 0 0 0 246 434.9" fill="none" stroke="#26d6c8" stroke-width="36"/>
+  <path d="M266 77.1 A179.2 179.2 0 0 1 266 434.9" fill="none" stroke="#b05cf4" stroke-width="36"/>
+  <rect x="238" y="59" width="36" height="36" fill="#ffe496"/>
+  <rect x="238" y="417" width="36" height="36" fill="#ffe496"/>
+  <polygon points="117.8,197.1 169.0,184.3 376.3,184.3 376.3,220.2 322.6,233.0 309.8,284.2 350.7,304.6 350.7,332.8 161.3,332.8 161.3,304.6 202.2,284.2 202.2,235.5 169.0,230.4" fill="url(#anvil)"/>
 </svg>

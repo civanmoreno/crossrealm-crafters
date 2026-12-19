@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Generates the CrossRealm Crafters icon (pure Python, no Pillow needed).
 
 Design: a round badge. Gold anvil (the crafter) inside a ring made of two
@@ -7,9 +7,10 @@ top and bottom by gold diamonds (the bridge / portal).
 
 Outputs:
   CrossRealmCrafters/Media/icon.tga   64x64, 32-bit uncompressed with alpha
-  <png path> (optional)               400x400 PNG, for the CurseForge logo
+  <png path> (optional)               400x400 PNG with alpha, for the CurseForge logo
+  --curseforge <dir> (optional)       512x512 RGB logo.png (flattened on dark navy) + logo.svg
 
-Usage: python3 -I tools/make_icon.py [path/to/logo-400.png]
+Usage: python3 -I tools/make_icon.py [path/to/logo-400.png] [--curseforge curseforge]
 """
 import math
 import os
@@ -101,14 +102,48 @@ def write_tga(path, size, rgba):
         f.write(head + bytes(px))
 
 
-def write_png(path, size, rgba):
-    raw = b"".join(b"\x00" + rgba[y * size * 4:(y + 1) * size * 4] for y in range(size))
+def flatten(rgba, bg=(9, 11, 22)):
+    out = bytearray()
+    for i in range(0, len(rgba), 4):
+        a = rgba[i + 3]
+        out += bytes((rgba[i + k] * a + bg[k] * (255 - a)) // 255 for k in range(3))
+    return bytes(out)
+
+
+def svg():
+    S = 512
+    h = lambda c: "#%02x%02x%02x" % c
+    pts = " ".join("%.1f,%.1f" % (x * S, y * S) for x, y in ANVIL)
+    top, bot = ANVIL[2][1] * S, (ANVIL_TOP + .27) * S
+    ts = (ANVIL_TOP * S - top) / (bot - top)
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#090b16"/>
+  <defs>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{h(GOLD_HI)}"/><stop offset="1" stop-color="{h(GOLD_LO)}"/></linearGradient>
+    <radialGradient id="disc" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="{h(NAVY_IN)}"/><stop offset="1" stop-color="{h(NAVY_OUT)}"/></radialGradient>
+    <linearGradient id="anvil" gradientUnits="userSpaceOnUse" x1="0" y1="{top:.1f}" x2="0" y2="{bot:.1f}"><stop offset="0" stop-color="{h(GOLD_HI)}"/><stop offset="{ts:.3f}" stop-color="{h(GOLD_HI)}"/><stop offset="{ts:.3f}" stop-color="{h(GOLD)}"/><stop offset="1" stop-color="{h(GOLD_LO)}"/></linearGradient>
+  </defs>
+  <circle cx="256" cy="256" r="240.6" fill="url(#rim)"/>
+  <circle cx="256" cy="256" r="217.6" fill="url(#disc)"/>
+  <circle cx="256" cy="256" r="201" fill="none" stroke="#000" stroke-opacity="0.4" stroke-width="8"/>
+  <path d="M246 77.1 A179.2 179.2 0 0 0 246 434.9" fill="none" stroke="{h(TEAL)}" stroke-width="36"/>
+  <path d="M266 77.1 A179.2 179.2 0 0 1 266 434.9" fill="none" stroke="{h(VIOLET)}" stroke-width="36"/>
+  <rect x="238" y="59" width="36" height="36" fill="{h(GOLD_HI)}"/>
+  <rect x="238" y="417" width="36" height="36" fill="{h(GOLD_HI)}"/>
+  <polygon points="{pts}" fill="url(#anvil)"/>
+</svg>
+"""
+
+
+def write_png(path, size, rgba, color=6):
+    n = 4 if color == 6 else 3
+    raw = b"".join(b"\x00" + rgba[y * size * n:(y + 1) * size * n] for y in range(size))
 
     def chunk(tag, data):
         c = struct.pack(">I", len(data)) + tag + data
         return c + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
 
-    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, color, 0, 0, 0))
            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
     with open(path, "wb") as f:
         f.write(png)
@@ -120,6 +155,14 @@ if __name__ == "__main__":
     os.makedirs(media, exist_ok=True)
     write_tga(os.path.join(media, "icon.tga"), 64, render(64, 8))
     print("wrote", os.path.join(media, "icon.tga"))
-    if len(sys.argv) > 1:
-        write_png(sys.argv[1], 400, render(400, 3))
-        print("wrote", sys.argv[1])
+    args = sys.argv[1:]
+    if "--curseforge" in args:
+        i = args.index("--curseforge")
+        cf = os.path.join(root, args[i + 1])
+        del args[i:i + 2]
+        write_png(os.path.join(cf, "logo.png"), 512, flatten(render(512, 3)), 2)
+        open(os.path.join(cf, "logo.svg"), "w", encoding="utf-8", newline="\n").write(svg())
+        print("wrote logo.png and logo.svg in", cf)
+    if args:
+        write_png(args[0], 400, render(400, 3))
+        print("wrote", args[0])
