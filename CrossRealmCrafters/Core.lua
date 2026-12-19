@@ -1,8 +1,8 @@
 -- CrossRealm Crafters: data, capture of your own recipes and the hidden addon-message protocol.
 local ADDON, ns = ...
-_G.CrafterFinderNS = ns
+_G.CrossRealmCraftersNS = ns
 
-ns.PREFIX = "CrafterFinder"
+ns.PREFIX = "CRCrafters"
 local PAYLOAD = 225      -- data bytes per message (limit is 255 including the prefix)
 local SEND_INTERVAL = 0.3   -- ~3.3 messages/s (≈750 B/s): below the ChatThrottleLib limit (800 B/s)
 local REPLY_TIMEOUT = 5
@@ -59,7 +59,7 @@ local L = es and {
     CHAT_OFF = "CrossRealm Crafters: mensajes detallados en el chat desactivados (el progreso se ve en la ventana de carga)",
     DEBUG_CLEARED = "CrossRealm Crafters: registro de diagnóstico vaciado.",
     DEBUG_OFF = "CrossRealm Crafters: diagnóstico desactivado (/cf debug lo vuelve a activar).",
-    DEBUG_ON = "CrossRealm Crafters: diagnóstico ACTIVADO (eco en el chat). Abre cada profesión (cocina, primeros auxilios…) una vez, espera 5 s y haz /reload; el registro queda en SavedVariables/CrafterFinder.lua, tabla debuglog (máx. 200 líneas). /cf debug lo desactiva; /cf debug clear lo vacía.",
+    DEBUG_ON = "CrossRealm Crafters: diagnóstico ACTIVADO (eco en el chat). Abre cada profesión (cocina, primeros auxilios…) una vez, espera 5 s y haz /reload; el registro queda en SavedVariables/CrossRealmCrafters.lua, tabla debuglog (máx. 200 líneas). /cf debug lo desactiva; /cf debug clear lo vacía.",
     CHANNEL_INFO = "CrossRealm Crafters: canal oculto %s → número %s (0 = no unido)",
     AUTO_NO_RECIPES = "Se abrió la profesión pero no llegaron recetas (%s). El juego no permite leerla sin abrirla tú: ábrela una vez con la tecla K.",
     AUTO_NO_OPEN = "Este cliente no tiene OpenTradeSkill: la profesión solo se puede cargar abriéndola tú con la tecla K.",
@@ -103,7 +103,7 @@ local L = es and {
     CHAT_OFF = "CrossRealm Crafters: verbose chat messages off (progress is shown in the loading window)",
     DEBUG_CLEARED = "CrossRealm Crafters: diagnostic log cleared.",
     DEBUG_OFF = "CrossRealm Crafters: diagnostics off (/cf debug turns them back on).",
-    DEBUG_ON = "CrossRealm Crafters: diagnostics ON (echoed to chat). Open each profession (cooking, first aid…) once, wait 5 s and /reload; the log is kept in SavedVariables/CrafterFinder.lua, table debuglog (max 200 lines). /cf debug turns it off; /cf debug clear empties it.",
+    DEBUG_ON = "CrossRealm Crafters: diagnostics ON (echoed to chat). Open each profession (cooking, first aid…) once, wait 5 s and /reload; the log is kept in SavedVariables/CrossRealmCrafters.lua, table debuglog (max 200 lines). /cf debug turns it off; /cf debug clear empties it.",
     CHANNEL_INFO = "CrossRealm Crafters: hidden channel %s → number %s (0 = not joined)",
     AUTO_NO_RECIPES = "The profession was opened but no recipes arrived (%s). The game does not allow reading it unless you open it: open it once with the K key.",
     AUTO_NO_OPEN = "This client has no OpenTradeSkill: the profession can only be loaded by opening it yourself with the K key.",
@@ -124,10 +124,10 @@ ns.Say = say
 -- Progress notices: by default they do NOT go to chat (the loading window already shows them); only to the log.
 -- With "/cf chat" (db.chat) they are shown in full. A final failure with the window closed leaves one discreet gray line.
 local function note(msg)
-    if CrafterFinderDB and CrafterFinderDB.chat then say(msg)  end
+    if CrossRealmCraftersDB and CrossRealmCraftersDB.chat then say(msg)  end
 end
 local function quiet(msg)
-    if CrafterFinderDB and CrafterFinderDB.chat then say(msg); return end
+    if CrossRealmCraftersDB and CrossRealmCraftersDB.chat then say(msg); return end
     msg = tostring(msg):gsub("%c", " "):gsub("|", "||")
     local shown = ns.WindowShown and ns.WindowShown()
     if not shown then DEFAULT_CHAT_FRAME:AddMessage("|cff808080CrossRealm Crafters ›|r |cff9a9a9a" .. msg .. "|r") end
@@ -561,7 +561,7 @@ function ns.ReadProfession(linked, opts)
     }, isLinked
 end
 -- Diagnostic log (/cf debug): what the API returns when each profession is opened. Saved in
--- CrafterFinderDB.debuglog (max 200 lines) and echoed to chat. Only active with db.debug enabled.
+-- CrossRealmCraftersDB.debuglog (max 200 lines) and echoed to chat. Only active with db.debug enabled.
 -- Active by default (db.debug == nil); /cf debug turns it off (false) or on (true, with chat echo).
 local MAXLOG = 200
 local function debugOn() return db and db.debug ~= false end
@@ -799,7 +799,7 @@ local function fmtDate(t)
 end
 
 -- shared hidden channel (fallback when the addon whisper does not get through between realms)
-local CHANNEL = "CrafterFinderNet"
+local CHANNEL = "CrossRealmCraftersNet"
 local CHAN_PAYLOAD = 180      -- data bytes per channel message (the N^dest^src^nonce^ envelope takes ~40)
 local CHAN_TIMEOUT = 10       -- total wait when the channel is used (caches reply with a delay)
 local CACHE_DELAY = 2         -- those answering from cache wait 2-4 s in case the owner answers
@@ -2031,10 +2031,10 @@ local function handleTradeLink(link, text, button, orig, self)
     return true
 end
 local function wrapChatFrame(cf)
-    if not cf or cf.crafterFinderWrapped or not cf.GetScript then return end
+    if not cf or cf.crossRealmWrapped or not cf.GetScript then return end
     local orig = cf:GetScript("OnHyperlinkClick")
     if not orig then return end
-    cf.crafterFinderWrapped = true
+    cf.crossRealmWrapped = true
     cf:SetScript("OnHyperlinkClick", function(self, link, text, button, ...)
         -- any link that is not a "trade:" in plain text (also Midnight secret values) goes
         -- straight to Blizzard's handler, unread
@@ -2083,13 +2083,8 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
     end
     if event == "ADDON_LOADED" then
         if a1 == ADDON then
-            -- migration from the addon's old name (RecetarioDB): only if there is no new data yet
-            if CrafterFinderDB == nil then
-                local old = rawget(_G, "RecetarioDB")
-                if type(old) == "table" then CrafterFinderDB = old end
-            end
-            CrafterFinderDB = CrafterFinderDB or {}
-            db = CrafterFinderDB
+            CrossRealmCraftersDB = CrossRealmCraftersDB or {}
+            db = CrossRealmCraftersDB
             db.chars = db.chars or {}
             db.cache = db.cache or {}
             ns.db = db
@@ -2162,37 +2157,37 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
     end
 end)
 
-SLASH_CRAFTERFINDER1 = "/crafterfinder"
-SLASH_CRAFTERFINDER2 = "/cf"
+SLASH_CROSSREALMCRAFTERS1 = "/crossrealmcrafters"
+SLASH_CROSSREALMCRAFTERS2 = "/cf"
 
-SlashCmdList.CRAFTERFINDER = function(msg)
+SlashCmdList.CROSSREALMCRAFTERS = function(msg)
     msg = strtrim(msg or "")
     local cmd, rest = msg:match("^(%S+)%s*(.-)$")
     cmd = cmd and cmd:lower()
     if not cmd then
         ns.ShowOwn()
     elseif cmd == "chat" then
-        if CrafterFinderDB then CrafterFinderDB.chat = not CrafterFinderDB.chat end
-        say(CrafterFinderDB and CrafterFinderDB.chat and L.CHAT_ON or L.CHAT_OFF)
+        if CrossRealmCraftersDB then CrossRealmCraftersDB.chat = not CrossRealmCraftersDB.chat end
+        say(CrossRealmCraftersDB and CrossRealmCraftersDB.chat and L.CHAT_ON or L.CHAT_OFF)
     elseif cmd == "debug" then
-        if not CrafterFinderDB then return end
+        if not CrossRealmCraftersDB then return end
         local sub = rest and rest:lower() or ""
         if sub == "borrar" or sub == "clear" then
-            CrafterFinderDB.debuglog = {}
+            CrossRealmCraftersDB.debuglog = {}
             say(L.DEBUG_CLEARED)
-        elseif CrafterFinderDB.debug ~= false and sub ~= "on" then
-            CrafterFinderDB.debug = false
+        elseif CrossRealmCraftersDB.debug ~= false and sub ~= "on" then
+            CrossRealmCraftersDB.debug = false
             say(L.DEBUG_OFF)
         else
-            CrafterFinderDB.debug = true
-            CrafterFinderDB.debuglog = {}
+            CrossRealmCraftersDB.debug = true
+            CrossRealmCraftersDB.debuglog = {}
             say(L.DEBUG_ON)
             ns.DebugSnapshot("on activation")
         end
     elseif cmd == "canal" or cmd == "channel" then
         ns.JoinChannel()
         C_Timer.After(3, function()
-            say(L.CHANNEL_INFO:format("CrafterFinderNet", tostring(ns.ChannelId())))
+            say(L.CHANNEL_INFO:format("CrossRealmCraftersNet", tostring(ns.ChannelId())))
         end)
     elseif cmd == "reino" or cmd == "realm" then
         local ok, err = pcall(ns.RealmCommand, rest)

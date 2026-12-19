@@ -70,4 +70,4 @@ Made for **WoW Forever** (Interface 16001). No external libraries.
 - **Project ID line for the .toc** (after CurseForge gives you the number): `## X-Curse-Project-ID: <number>`
 - **Release type for the first upload**: Beta (change to Release once tested in game).
 - **Changelog for the first file**: see `CHANGELOG.md`, section 1.0.7.
-- **Upload file**: zip with the `CrafterFinder` folder at its root (the GitHub Release workflow builds `CrafterFinder-<version>.zip`).
+- **Upload file**: zip with the `CrossRealmCrafters` folder at its root (the GitHub Release workflow builds `CrossRealmCrafters-<version>.zip`).

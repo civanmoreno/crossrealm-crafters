@@ -1,4 +1,4 @@
-package-as: CrafterFinder
+package-as: CrossRealmCrafters
 
 ignore:
   - tests

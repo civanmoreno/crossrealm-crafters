@@ -5,7 +5,7 @@ import sys, os
 sys.path.insert(0, sys.argv[1])
 from lupa import LuaRuntime
 
-root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "CrafterFinder")
+root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "CrossRealmCrafters")
 lua = LuaRuntime(unpack_returned_tuples=True)
 lua.globals().ROOT = root
 
@@ -84,22 +84,22 @@ SENT = sent
 
 local function load(name)
   local fn = assert(loadfile(ROOT .. "/" .. name))
-  fn("CrafterFinder", CrafterFinderNS or {})
+  fn("CrossRealmCrafters", CrossRealmCraftersNS or {})
 end
-CrafterFinderNS = {}
-local ns = CrafterFinderNS
+CrossRealmCraftersNS = {}
+local ns = CrossRealmCraftersNS
 date = os.date
-for _, n in ipairs({"Core.lua", "UI.lua", "Minimap.lua"}) do assert(loadfile(ROOT .. "/" .. n))("CrafterFinder", ns) end
+for _, n in ipairs({"Core.lua", "UI.lua", "Minimap.lua"}) do assert(loadfile(ROOT .. "/" .. n))("CrossRealmCrafters", ns) end
 local ev = handlers[1]
-ev(nil, "ADDON_LOADED", "CrafterFinder")
+ev(nil, "ADDON_LOADED", "CrossRealmCrafters")
 ev(nil, "PLAYER_LOGIN")
 ev(nil, "TRADE_SKILL_SHOW")
 for _, t in ipairs(timers) do t() end; for i = #timers, 1, -1 do timers[i] = nil end
-local me = CrafterFinderDB.chars.Alice
+local me = CrossRealmCraftersDB.chars.Alice
 assert(me and me.profs[171] and #me.profs[171].recipes == 40, "captura")
 
 -- Alice answers a request from Bob
-ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", "Q^Alchemy", "WHISPER", "Bob-Realm")
+ev(nil, "CHAT_MSG_ADDON", "CRCrafters", "Q^Alchemy", "WHISPER", "Bob-Realm")
 local guard = 0
 while #TIMERS > 0 and guard < 500 do
   guard = guard + 1
@@ -114,22 +114,16 @@ print("messages sent:", #msgs)
 
 -- Bob (another player) receives everything, out of order
 CURRENT = "Bob"
--- migration from the old name: RecetarioDB -> CrafterFinderDB (only if there is no new data)
-CrafterFinderDB = nil
-RecetarioDB = {chars = {Zed = {profs = {}}}, cache = {}, chat = true}
-ev(nil, "ADDON_LOADED", "CrafterFinder")
-assert(CrafterFinderDB and CrafterFinderDB.chars.Zed and CrafterFinderDB.chat == true, "migration RecetarioDB -> CrafterFinderDB")
-CrafterFinderDB = {chars = {Nuevo = {profs = {}}}, cache = {}}
-ev(nil, "ADDON_LOADED", "CrafterFinder")
-assert(CrafterFinderDB.chars.Nuevo and not CrafterFinderDB.chars.Zed, "new data is not overwritten by the old")
-RecetarioDB = nil
-CrafterFinderDB = {chars = {}, cache = {}}
-ev(nil, "ADDON_LOADED", "CrafterFinder")
+CrossRealmCraftersDB = {chars = {Nuevo = {profs = {}}}, cache = {}}
+ev(nil, "ADDON_LOADED", "CrossRealmCrafters")
+assert(CrossRealmCraftersDB.chars.Nuevo, "existing data is kept")
+CrossRealmCraftersDB = {chars = {}, cache = {}}
+ev(nil, "ADDON_LOADED", "CrossRealmCrafters")
 ns.Request("Alice-Realm", "Alchemy")   -- without a current request the reply is discarded
 for i = #msgs, 2, -1 do msgs[i], msgs[i-1] = msgs[i-1], msgs[i] end -- header at the end is no use: we put it first
 table.sort(msgs, function(a, b) return (a:sub(1,1) == "H") and (b:sub(1,1) ~= "H") end)
-for _, m in ipairs(msgs) do ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", m, "WHISPER", "Alice-Realm") end
-local got = CrafterFinderDB.cache["Alice|alchemy"]
+for _, m in ipairs(msgs) do ev(nil, "CHAT_MSG_ADDON", "CRCrafters", m, "WHISPER", "Alice-Realm") end
+local got = CrossRealmCraftersDB.cache["Alice|alchemy"]
 assert(got, "no data received")
 assert(#got.recipes == 40, "recipes received:" .. #got.recipes)
 assert(got.recipes[1].name:find("Recipe") and got.recipes[1].reag[1][2] == 2, "contenido")
@@ -137,7 +131,7 @@ assert(got.cur == 412 and got.max == 450 and #got.cats == 3, "header")
 assert(DP and #DP > 40, "window list:" .. tostring(DP and #DP))
 print("recipes:", #got.recipes, "visible rows:", #DP)
 do -- search box filter (name, category) and difficulty filter
-    local sb = CrafterFinderSearchBox
+    local sb = CrossRealmCraftersSearchBox
     local function filt(txt)
         sb:SetText(txt)
         local f = sb.scripts and sb.scripts.OnTextChanged or (sb.GetScript and sb:GetScript("OnTextChanged"))
@@ -164,7 +158,7 @@ scripts.OnHyperlinkClick = function(_, link) origCalls[#origCalls+1] = link; if 
 function GetPlayerInfoByGUID(g) return nil, nil, nil, nil, nil, (g == "Player-1-AAA") and "Bob" or "Alice", "" end
 ev(nil, "PLAYER_LOGIN")
 local click = scripts.OnHyperlinkClick
-assert(click ~= nil and ChatFrame1.crafterFinderWrapped, "the chat was not wrapped")
+assert(click ~= nil and ChatFrame1.crossRealmWrapped, "the chat was not wrapped")
 local function drain() for i = #TIMERS, 1, -1 do local t = table.remove(TIMERS, i); t() end end
 LINKED = false
 C_TradeSkillUI.IsTradeSkillLinked = function() return LINKED end
@@ -173,7 +167,7 @@ C_TradeSkillUI.CloseTradeSkill = function() CLOSED = true end
 click(ChatFrame1, "item:123", "[x]", "LeftButton")
 assert(origCalls[#origCalls] == "item:123", "normal links intact")
 -- API route: the game (orig) opens the link and the API returns the other player's profession
-CrafterFinderDB.cache = {}
+CrossRealmCraftersDB.cache = {}
 local n0 = #SENT
 CHAT_N = #CHAT
 -- the simulated original marks the profession as linked
@@ -181,13 +175,13 @@ ORIG_SET = function() LINKED = true end
 click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alchemy]", "LeftButton")
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 drain()
-assert(CrafterFinderDB.cache["Alice|alchemy"] and #CrafterFinderDB.cache["Alice|alchemy"].recipes == 40, "API route without addon")
+assert(CrossRealmCraftersDB.cache["Alice|alchemy"] and #CrossRealmCraftersDB.cache["Alice|alchemy"].recipes == 40, "API route without addon")
 assert(CLOSED, "the native window is closed")
 assert(#SENT == n0, "with the API no addon messages are sent")
 -- the API returns nothing: clear notice and addon-message fallback
 LINKED = false; ORIG_SET = nil
-CrafterFinderDB.cache = {}
-CrafterFinderDB.chat = true   -- (v0.10.4) detailed notices go to the log except with /cf chat
+CrossRealmCraftersDB.cache = {}
+CrossRealmCraftersDB.chat = true   -- (v0.10.4) detailed notices go to the log except with /cf chat
 click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alchemy]", "LeftButton")
 drain(); drain()
 local sawFail, sawQ = false, false
@@ -199,14 +193,14 @@ for i = CHAT_N, #CHAT do if CHAT[i] and CHAT[i]:find("could not get") then sawFa
 for i = n0 + 1, #SENT do if SENT[i][1]:sub(1, 1) == "Q" then sawQ = true end end
 assert(sawFail and sawQ, "addon fallback after API failure")
 -- (v0.5.3) someone else's link with the window still on your OWN (unlinked) profession: nothing of your own is shown
-CrafterFinderDB.cache = {}
+CrossRealmCraftersDB.cache = {}
 LINKED = false; ORIG_SET = nil
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Leatherworking]", "LeftButton")
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 ev(nil, "TRADE_SKILL_DATA_SOURCE_CHANGED")
 drain()
-assert(next(CrafterFinderDB.cache) == nil, "own data is not saved/shown for someone else's link")
+assert(next(CrossRealmCraftersDB.cache) == nil, "own data is not saved/shown for someone else's link")
 -- link with data: read in the event itself (before the game closes it) and identified by skillLine
 C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = id == 333 and "Leatherworking" or "Enchanting", skillLevel = 300, maxSkillLevel = 375} end
 C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 0, professionName = "", skillLevel = 0, maxSkillLevel = 0} end
@@ -219,7 +213,7 @@ ev(nil, "TRADE_SKILL_LIST_UPDATE")
 LINKED = false -- the game goes back to your own right afterwards
 drain()
 LINKRECS = linkA
-local pel = CrafterFinderDB.cache["Alice|leatherworking"]
+local pel = CrossRealmCraftersDB.cache["Alice|leatherworking"]
 assert(pel and pel.id == 333 and pel.name == "Leatherworking" and pel.cur == 300 and pel.max == 375 and #pel.recipes == 40, "level from the link's API (not your own)")
 -- (v0.9.4) if it matches your own, GetProfessionInfoBySkillLineID with the link active is still valid (it is the owner's)
 GetProfessions = function() return 1 end
@@ -261,9 +255,9 @@ C_TradeSkillUI.GetAllRecipeIDs = realRecs
 LINKED = false; ORIG_SET = nil
 -- own save with id 0 / no name: discarded; with a real skillLine it is saved separately
 ORIG_SET = nil; LINKED = false
-CrafterFinderDB.chars[CURRENT] = nil
+CrossRealmCraftersDB.chars[CURRENT] = nil
 ns.Scrape()
-assert(not (CrafterFinderDB.chars[CURRENT] and CrafterFinderDB.chars[CURRENT].profs[0]), "a profession with id 0 is not saved")
+assert(not (CrossRealmCraftersDB.chars[CURRENT] and CrossRealmCraftersDB.chars[CURRENT].profs[0]), "a profession with id 0 is not saved")
 C_TradeSkillUI.GetChildProfessionInfo = function() return {professionID = 333, professionName = "Leatherworking"} end
 ns.Scrape()
 C_TradeSkillUI.GetChildProfessionInfo = function() return {professionID = 333 + 1, professionName = "Enchanting"} end
@@ -274,7 +268,7 @@ for i = 1, math.floor(#allRecs / 2) do otherRecs[i] = allRecs[i] end
 C_TradeSkillUI.GetAllRecipeIDs = function() return otherRecs end
 ns.Scrape()
 C_TradeSkillUI.GetAllRecipeIDs = realRecs
-local pr = CrafterFinderDB.chars[CURRENT].profs
+local pr = CrossRealmCraftersDB.chars[CURRENT].profs
 assert(pr[333] and pr[333].name == "Leatherworking" and pr[334] and pr[334].name == "Enchanting" and not pr[0], "several professions separately")
 -- (v0.5.5) sequence: own -> someone else's leatherworking -> someone else's enchanting -> own; the right list each time
 do
@@ -286,7 +280,7 @@ do
   ns.ShowData = function(t, d) shown = { t = t, n = #d.recipes, name = d.name, first = d.recipes[1].id, owner = d.owner }; return old(t, d) end
   C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = id == 333 and "Leatherworking" or "Enchanting", skillLevel = 300, maxSkillLevel = 375} end
   C_TradeSkillUI.GetChildProfessionInfo = nil
-  local ownFirst = CrafterFinderDB.chars[CURRENT].profs[333].recipes[1].id
+  local ownFirst = CrossRealmCraftersDB.chars[CURRENT].profs[333].recipes[1].id
   -- 1) own
   LINKED = false
   click(ChatFrame1, "trade:Player-1-AAA:171:333", "[Leatherworking]", "LeftButton")
@@ -313,7 +307,7 @@ do
   -- the game goes back to your own; the late save must not save the other list as your own
   LINKED = false
   ev(nil, "TRADE_SKILL_LIST_UPDATE"); drain()
-  assert(CrafterFinderDB.chars[CURRENT].profs[333].recipes[1].id == ownFirst and #CrafterFinderDB.chars[CURRENT].profs[333].recipes == 40, "own ones intact")
+  assert(CrossRealmCraftersDB.chars[CURRENT].profs[333].recipes[1].id == ownFirst and #CrossRealmCraftersDB.chars[CURRENT].profs[333].recipes == 40, "own ones intact")
   -- 4) own again
   shown = {}
   click(ChatFrame1, "trade:Player-1-AAA:171:333", "[Leatherworking]", "LeftButton")
@@ -341,7 +335,7 @@ do
   -- another player, same list, no events (the game does not refresh)
   ORIG_SET = function() end
   CHAT_N = #CHAT
-  CrafterFinderDB.cache = {}
+  CrossRealmCraftersDB.cache = {}
   click(ChatFrame1, "trade:Player-1-BBB:3538:334", "[Enchanting]", "LeftButton")
   drain(); drain()
   assert(shown == nil, "(v0.6.2) identical list without events: NOT shown, it belongs to another link")
@@ -393,16 +387,16 @@ end
 C_TradeSkillUI.GetChildProfessionInfo = nil
 C_TradeSkillUI.GetProfessionInfoBySkillLineID = nil
 C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 171, professionName = "Alchemy", skillLevel = 412, maxSkillLevel = 450} end
-CrafterFinderDB.cache = {}
+CrossRealmCraftersDB.cache = {}
 -- the CrossRealm Crafters window opens through the game's API
-CrafterFinderDB.cache = {}
+CrossRealmCraftersDB.cache = {}
 LINKED = false; ORIG_SET = function() LINKED = true end
 LINKRECS = linkB
 click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alchemy]", "LeftButton")
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 drain()
-assert(CrafterFinderDB.cache["Alice|alchemy"] and #CrafterFinderDB.cache["Alice|alchemy"].recipes == 40, "CrossRealm Crafters opens through the API")
-assert(SlashCmdList.CRAFTERFINDER and CrafterFinderDB.diag == nil and CrafterFinderDB.log == nil, "no debug logs")
+assert(CrossRealmCraftersDB.cache["Alice|alchemy"] and #CrossRealmCraftersDB.cache["Alice|alchemy"].recipes == 40, "CrossRealm Crafters opens through the API")
+assert(SlashCmdList.CROSSREALMCRAFTERS and CrossRealmCraftersDB.diag == nil and CrossRealmCraftersDB.log == nil, "no debug logs")
 print("interception OK")
 -- information of the item: data not yet in cache and then available
 local loaded = false
@@ -433,7 +427,7 @@ do
   local GUIDS = {Alice = "Player-1-ALI", Bob = "Player-2-BOB", Carol = "Player-3-CAR", Dave = "Player-4-DAV", Erin = "Player-5-ERI"}
   function UnitGUID() return GUIDS[CURRENT] or "Player-1-AAA" end
   function GetTime() return 1000 end
-  GetChannelName = function(n) if n == "CrafterFinderNet" then return 5, n end return 0 end
+  GetChannelName = function(n) if n == "CrossRealmCraftersNet" then return 5, n end return 0 end
   local DBS = {}
   -- the live API matches Alice's saved data (Alchemy 300/375); your own level is renewed when used
   C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 171, professionName = "Alchemy", skillLevel = 300, maxSkillLevel = 375} end
@@ -441,10 +435,10 @@ do
   for i = 1, 30 do arecs[i] = {id = i, cat = (i % 2) + 1, diff = i % 4, icon = 100 + i, name = "Recipe " .. i, reag = {{900 + i, 2}}} end
   DBS.Alice = {chars = {Alice = {name = "Alice", class = "PRIEST", level = 70, last = 171,
     profs = {[171] = {id = 171, name = "Alchemy", cur = 300, max = 375, cats = {"Cat1", "Cat2"}, recipes = arecs, time = 1700000000}}}}, cache = {}}
-  local function become(n) CURRENT = n; DBS[n] = DBS[n] or {chars = {}, cache = {}}; CrafterFinderDB = DBS[n]; ev(nil, "ADDON_LOADED", "CrafterFinder") end
+  local function become(n) CURRENT = n; DBS[n] = DBS[n] or {chars = {}, cache = {}}; CrossRealmCraftersDB = DBS[n]; ev(nil, "ADDON_LOADED", "CrossRealmCrafters") end
   local function pumpAll() for i = 1, 400 do TICKER() end end
   local function since(n) local out = {}; for i = n + 1, #SENT do out[#out + 1] = SENT[i] end; return out end
-  local function deliver(msgs, ch, from) for _, m in ipairs(msgs) do ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", m[1], ch, from) end end
+  local function deliver(msgs, ch, from) for _, m in ipairs(msgs) do ev(nil, "CHAT_MSG_ADDON", "CRCrafters", m[1], ch, from) end end
   local shown
   local oldShow = ns.ShowData
   ns.ShowData = function(s, d) shown = d; return oldShow(s, d) end
@@ -568,7 +562,7 @@ do
   become("Bob")
   ns.Request("Alice-Realm", "Alchemy", nil, "Player-7-XYZ", 171)
   shown = nil
-  for _, m in ipairs(wr) do if m[3] == "WHISPER" then ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", m[1], "WHISPER", "Alice-Realm") end end
+  for _, m in ipairs(wr) do if m[3] == "WHISPER" then ev(nil, "CHAT_MSG_ADDON", "CRCrafters", m[1], "WHISPER", "Alice-Realm") end end
   assert(shown == nil, "data from another GUID discarded")
 
   -- 5) old data (local cache) always with a notice
@@ -576,8 +570,8 @@ do
   ns.Request("Alice-Realm", "Alchemy")
   assert(shown and shown.notice and shown.notice:find("OLD", 1, true), "local cache with notice")
   -- a foreign channel envelope or one with an odd format breaks nothing
-  ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", "N^x", "CHANNEL", "Zed-Realm")
-  ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", "N^9-ZZZ^8-YYY^1^D^1^1^x", "CHANNEL", "Zed-Realm")
+  ev(nil, "CHAT_MSG_ADDON", "CRCrafters", "N^x", "CHANNEL", "Zed-Realm")
+  ev(nil, "CHAT_MSG_ADDON", "CRCrafters", "N^9-ZZZ^8-YYY^1^D^1^1^x", "CHANNEL", "Zed-Realm")
   ns.ShowData = oldShow
   become("Bob")
   print("channel and cache OK")
@@ -638,11 +632,11 @@ do
 end
 -- (v0.8.0) home realm: /cf realm, header, notice and tooltip
 do
-  CURRENT = "Bob"; CrafterFinderDB = {chars = {}, cache = {}}; ev(nil, "ADDON_LOADED", "CrafterFinder")
+  CURRENT = "Bob"; CrossRealmCraftersDB = {chars = {}, cache = {}}; ev(nil, "ADDON_LOADED", "CrossRealmCrafters")
   GetPlayerInfoByGUID = function(g) return nil, nil, nil, nil, nil, "Alice", "" end
   local say0 = #CHAT
   local function lastChat(n0) local t = {}; for i = n0 + 1, #CHAT do t[#t + 1] = CHAT[i] end; return table.concat(t, "\n") end
-  SlashCmdList.CRAFTERFINDER("realm")
+  SlashCmdList.CROSSREALMCRAFTERS("realm")
   local o = lastChat(say0)
   assert(o:find("home realm 2", 1, true), "own realm:" .. o)
   assert(o:find("target a player", 1, true), "no target or name: hint")
@@ -653,25 +647,25 @@ do
   local realG = UnitGUID
   UnitGUID = function(u) if u == "target" then return "Player-2-ZOE" end return realG(u) end
   local n1 = #CHAT
-  SlashCmdList.CRAFTERFINDER("realm")
+  SlashCmdList.CROSSREALMCRAFTERS("realm")
   o = lastChat(n1)
   assert(o:find("Zoe: home realm 2", 1, true) and o:find("same home realm: the normal link should open", 1, true), "same realm:" .. o)
   -- target on another realm
   UnitGUID = function(u) if u == "target" then return "Player-6922-ZOE" end return realG(u) end
   local n2 = #CHAT
-  SlashCmdList.CRAFTERFINDER("realm")
+  SlashCmdList.CROSSREALMCRAFTERS("realm")
   o = lastChat(n2)
   assert(o:find("home realm 6922", 1, true) and o:find("other home realm: only works if they run CrossRealm Crafters", 1, true), "other realm:" .. o)
   -- by name, known from chat, with realm name
   UnitExists = function() return false end
   ev(nil, "CHAT_MSG_SAY", "hola", "Kai-Zul'jin", "", "", "", "", "", 0, "", "", 91, "Player-6934-KAI")
   local n3 = #CHAT
-  SlashCmdList.CRAFTERFINDER("realm Kai")
+  SlashCmdList.CROSSREALMCRAFTERS("realm Kai")
   o = lastChat(n3)
   assert(o:find("home realm 6934 (Zul'jin)", 1, true) and o:find("other home realm", 1, true), "by name:" .. o)
   -- unknown name
   local n4 = #CHAT
-  SlashCmdList.CRAFTERFINDER("realm Nobody")
+  SlashCmdList.CROSSREALMCRAFTERS("realm Nobody")
   assert(lastChat(n4):find("I don't know Nobody's GUID", 1, true), "unknown")
   -- header and notice
   assert(ns.HomeRealmShort("Player-6934-KAI"):find("Home realm 6934", 1, true), "short text")
@@ -691,7 +685,7 @@ do
   print("home realm OK")
 end
 -- message for "no data" and command
-ev(nil, "CHAT_MSG_ADDON", "CrafterFinder", "E^nodata", "WHISPER", "Zed")
-SlashCmdList.CRAFTERFINDER("help")
+ev(nil, "CHAT_MSG_ADDON", "CRCrafters", "E^nodata", "WHISPER", "Zed")
+SlashCmdList.CROSSREALMCRAFTERS("help")
 print("OK")
 ''')

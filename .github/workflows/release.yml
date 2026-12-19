@@ -14,16 +14,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build zip (CrafterFinder/ at the zip root, honouring .pkgmeta ignores)
+      - name: Build zip (CrossRealmCrafters/ at the zip root, honouring .pkgmeta ignores)
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          rm -rf build && mkdir -p build/CrafterFinder
+          rm -rf build && mkdir -p build/CrossRealmCrafters
           rsync -a \
             --exclude='*.png' --exclude='*.sh' --exclude='*.py' \
-            CrafterFinder/ build/CrafterFinder/
-          cp LICENSE README.md CHANGELOG.md build/CrafterFinder/
-          (cd build && zip -r "../CrafterFinder-${VERSION}.zip" CrafterFinder)
-          unzip -l "CrafterFinder-${VERSION}.zip"
+            CrossRealmCrafters/ build/CrossRealmCrafters/
+          cp LICENSE README.md CHANGELOG.md build/CrossRealmCrafters/
+          (cd build && zip -r "../CrossRealmCrafters-${VERSION}.zip" CrossRealmCrafters)
+          unzip -l "CrossRealmCrafters-${VERSION}.zip"
 
       - name: Extract release notes from CHANGELOG
         run: |
@@ -36,5 +36,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "CrafterFinder-${GITHUB_REF_NAME#v}.zip" \
+          gh release create "$GITHUB_REF_NAME" "CrossRealmCrafters-${GITHUB_REF_NAME#v}.zip" \
             --title "CrossRealm Crafters ${GITHUB_REF_NAME}" --notes-file notes.md

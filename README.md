@@ -24,7 +24,7 @@ Nothing to configure: link your profession as usual and click links in chat. Shi
 | `/cf chat` | toggle verbose progress messages in chat |
 | `/cf debug` / `/cf debug clear` | toggle / clear the diagnostic log |
 
-`/crafterfinder` works as a long form of `/cf`. The Spanish words `buscar`, `ver`, `minimapa`, `reino` and `canal` are accepted as aliases of `search`, `view`, `minimap`, `realm` and `channel`.
+`/crossrealmcrafters` works as a long form of `/cf`. The Spanish words `buscar`, `ver`, `minimapa`, `reino` and `canal` are accepted as aliases of `search`, `view`, `minimap`, `realm` and `channel`.
 
 Data saved under the addon's earlier names (`RecetarioDB`) is migrated automatically.
 
@@ -36,11 +36,11 @@ Texts are in English by default. Spanish clients (esES / esMX) get a full Spanis
 - Recipes can only be read from a player once they have opened/saved their profession with the addon.
 
 ## Install
-1. Download `CrafterFinder-<version>.zip` from the [latest Release](https://github.com/civanmoreno/crossrealm-crafters/releases/latest).
-2. Unzip it into `World of Warcraft/_forever_/Interface/AddOns` (you should end up with `AddOns/CrafterFinder/CrafterFinder.toc`).
+1. Download `CrossRealmCrafters-<version>.zip` from the [latest Release](https://github.com/civanmoreno/crossrealm-crafters/releases/latest).
+2. Unzip it into `World of Warcraft/_forever_/Interface/AddOns` (you should end up with `AddOns/CrossRealmCrafters/CrossRealmCrafters.toc`).
 3. Restart the game or type `/reload`.
 
-Manual alternative: copy the `CrafterFinder` folder from this repository to the same place.
+Manual alternative: copy the `CrossRealmCrafters` folder from this repository to the same place.
 
 Source: https://github.com/civanmoreno/crossrealm-crafters
 

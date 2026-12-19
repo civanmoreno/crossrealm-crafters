@@ -6,7 +6,7 @@
 ## Version: 1.0.7
 ## Category: Professions
 ## IconTexture: Interface\Icons\Trade_BlackSmithing
-## SavedVariables: CrafterFinderDB, RecetarioDB
+## SavedVariables: CrossRealmCraftersDB
 ## X-Website: https://github.com/civanmoreno/crossrealm-crafters
 ## X-License: MIT
 

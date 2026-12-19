@@ -112,14 +112,14 @@ end
 -- Fallback: hidden GameTooltip and reading its lines.
 local function linesFromTooltip(setter)
     if not scanTip then
-        scanTip = CreateFrame("GameTooltip", "CrafterFinderScanTooltip", UIParent, "GameTooltipTemplate")
+        scanTip = CreateFrame("GameTooltip", "CrossRealmCraftersScanTooltip", UIParent, "GameTooltipTemplate")
     end
     scanTip:SetOwner(UIParent, "ANCHOR_NONE")
     scanTip:ClearLines()
     if not pcall(setter, scanTip) then return nil end
     local out = {}
     for i = 1, scanTip:NumLines() do
-        local L, R = _G["CrafterFinderScanTooltipTextLeft" .. i], _G["CrafterFinderScanTooltipTextRight" .. i]
+        local L, R = _G["CrossRealmCraftersScanTooltipTextLeft" .. i], _G["CrossRealmCraftersScanTooltipTextRight" .. i]
         local l = L and L:GetText()
         local r = R and R:GetText()
         if r == "" then r = nil end
@@ -669,7 +669,7 @@ function ns.CurrentView() return frame and frame:IsShown() and state.data or nil
 function ns.RefreshTabs() if frame and frame:IsShown() and state.data then updateTabs(state.data) end end
 
 local function createFrame()
-    frame = CreateFrame("Frame", "CrafterFinderFrame", UIParent)
+    frame = CreateFrame("Frame", "CrossRealmCraftersFrame", UIParent)
     frame:SetSize(W, H)
     frame:SetPoint("CENTER")
     frame:SetFrameStrata("HIGH")
@@ -679,7 +679,7 @@ local function createFrame()
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-    tinsert(UISpecialFrames, "CrafterFinderFrame")
+    tinsert(UISpecialFrames, "CrossRealmCraftersFrame")
 
     -- solid background, discreet golden border and a second almost invisible inner rule
     local bg = rect(frame, "BACKGROUND", 0.055, 0.055, 0.067, 1)
@@ -797,7 +797,7 @@ local function createFrame()
     sh2:SetPoint("BOTTOMLEFT", 1, FOOT_H + 1); sh2:SetPoint("BOTTOMRIGHT", -1, FOOT_H + 1); sh2:SetHeight(8)
 
     ---------------- search box ----------------
-    local search = CreateFrame("EditBox", "CrafterFinderSearchBox", frame)
+    local search = CreateFrame("EditBox", "CrossRealmCraftersSearchBox", frame)
     search:SetSize(324, 32)
     search:SetPoint("TOPLEFT", 14, -(HEAD_H + 14))
     search:SetAutoFocus(false)
@@ -1201,7 +1201,7 @@ end
 
 local function createFinder()
     if not frame then createFrame() end
-    finder = CreateFrame("Frame", "CrafterFinderFinder", frame)
+    finder = CreateFrame("Frame", "CrossRealmCraftersFinder", frame)
     finder:SetPoint("TOPLEFT", 1, -1)
     finder:SetPoint("BOTTOMRIGHT", -1, 1)
     finder:SetFrameLevel(frame:GetFrameLevel() + 50)
@@ -1232,7 +1232,7 @@ local function createFinder()
     finder.back:SetScript("OnClick", function() finder:Hide() end)
 
     -- text field (same style as the recipe search) and Search button
-    local edit = CreateFrame("EditBox", "CrafterFinderFinderBox", finder)
+    local edit = CreateFrame("EditBox", "CrossRealmCraftersFinderBox", finder)
     edit:SetSize(W - 64 - 112 - 90 - 20, 34)
     edit:SetPoint("TOPLEFT", 32, -(HEAD_H + 18))
     edit:SetAutoFocus(false)
@@ -1474,7 +1474,7 @@ function ns.InstallHide()
 end
 
 local function createLoader()
-    loader = CreateFrame("Frame", "CrafterFinderLoader", frame)
+    loader = CreateFrame("Frame", "CrossRealmCraftersLoader", frame)
     loader:SetPoint("TOPLEFT", 1, -HEAD_H - 1)
     loader:SetPoint("BOTTOMRIGHT", -1, 1)
     loader:SetFrameLevel(frame:GetFrameLevel() + 40)
@@ -1600,7 +1600,7 @@ function ns.ShowData(sender, data)
     state.collapsed = {}
     state.diff = nil
     if frame.updateChips then frame.updateChips() end
-    CrafterFinderSearchBox:SetText("")
+    CrossRealmCraftersSearchBox:SetText("")
     state.query = ""
     state.selected = data.recipes[1]
     local color = data.class and C_ClassColor and C_ClassColor.GetClassColor(data.class)

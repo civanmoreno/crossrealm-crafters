@@ -1,10 +1,11 @@
 # Changelog
 
 ## 1.0.7
+- Renamed to CrossRealm Crafters: addon folder and .toc are now `CrossRealmCrafters`, saved variables `CrossRealmCraftersDB`, command `/crossrealmcrafters` (`/cf` still works). Existing saved data from test versions is not migrated.
 - English by default: all texts, code comments, tests and documentation are in English. Spanish (esES / esMX) is kept as a localization.
 - Commands: the English forms are documented (`/cf search`, `view`, `minimap`, `realm`, `channel`); the Spanish words (`buscar`, `ver`, `minimapa`, `reino`, `canal`) remain as aliases. The old `/rec` alias was removed.
 - Repository cleanup before publishing: mockups, personal scripts and internal notes were removed from the repository.
-- Renamed for release: the addon is now called "CrossRealm Crafters". Only the visible name changed (.toc title, window and chat texts, README). The folder, saved variables (`CrafterFinderDB`), addon-message prefix and hidden channel are unchanged, so saved data and compatibility with 1.0.x players are kept.
+- Renamed for release: the addon is now called "CrossRealm Crafters". Only the visible name changed (.toc title, window and chat texts, README). The folder, saved variables (`CrossRealmCraftersDB`), addon-message prefix and hidden channel are unchanged, so saved data and compatibility with 1.0.x players are kept.
 
 ## 1.0.6
 - Release: a GitHub Actions workflow builds the addon zip and publishes a GitHub Release when a v* tag is pushed. Install instructions added to the README. Project links point to https://github.com/civanmoreno/crossrealm-crafters.
@@ -14,7 +15,7 @@
 
 ## 1.0.4
 - Fix: secondary professions (Cooking, First Aid) were never saved because the client's profession API returns an empty skill line and name for them; they are now identified from their first recipe, the legacy API or the window title.
-- New: a diagnostic log (`CrafterFinderDB.debuglog`, max 200 lines, on by default) records every own-profession opening: events, skill line, name, recipe count and whether it was saved or why not. `/cf debug` toggles it, `/cf debug borrar` clears it.
+- New: a diagnostic log (`CrossRealmCraftersDB.debuglog`, max 200 lines, on by default) records every own-profession opening: events, skill line, name, recipe count and whether it was saved or why not. `/cf debug` toggles it, `/cf debug borrar` clears it.
 
 ## 1.0.3
 - Fix: a profession whose recipe list loads late (e.g. Cooking) is retried instead of being skipped.
@@ -25,8 +26,8 @@
 
 ## 1.0.1
 - Renamed the addon (folder, .toc, texts, globals, addon-message prefix and hidden channel).
-- Commands: `/cf` and `/crafterfinder` (`/rec` kept as an alias).
-- Saved data is migrated automatically from `RecetarioDB` to `CrafterFinderDB`.
+- Commands: `/cf` and `/crossrealmcrafters` (`/rec` kept as an alias).
+- Saved data is migrated automatically from `RecetarioDB` to `CrossRealmCraftersDB`.
 
 ## 1.0.0
 First public release.

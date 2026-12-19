@@ -1,7 +1,7 @@
 -- CrossRealm Crafters: minimap button. No external libraries.
 -- Left click: opens/closes the crafter finder. Right click: opens/closes the main window.
--- Drag: moves the button around the minimap (angle saved in CrafterFinderDB.minimap.angle).
--- /cf minimap: shows or hides the button (CrafterFinderDB.minimap.hide). Also an entry in the addon menu if it exists.
+-- Drag: moves the button around the minimap (angle saved in CrossRealmCraftersDB.minimap.angle).
+-- /cf minimap: shows or hides the button (CrossRealmCraftersDB.minimap.hide). Also an entry in the addon menu if it exists.
 local ADDON, ns = ...
 
 local es = false
@@ -32,9 +32,9 @@ local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
 local button
 
 local function cfg()
-    if type(CrafterFinderDB) ~= "table" then return nil end
-    if type(CrafterFinderDB.minimap) ~= "table" then CrafterFinderDB.minimap = {} end
-    local m = CrafterFinderDB.minimap
+    if type(CrossRealmCraftersDB) ~= "table" then return nil end
+    if type(CrossRealmCraftersDB.minimap) ~= "table" then CrossRealmCraftersDB.minimap = {} end
+    local m = CrossRealmCraftersDB.minimap
     if type(m.angle) ~= "number" then m.angle = 225 end
     return m
 end
@@ -90,7 +90,7 @@ ns.MinimapClick = click
 
 local function create()
     if button or not Minimap then return end
-    button = CreateFrame("Button", "CrafterFinderMinimapButton", Minimap)
+    button = CreateFrame("Button", "CrossRealmCraftersMinimapButton", Minimap)
     button:SetSize(31, 31)
     button:SetFrameStrata("MEDIUM")
     button:SetFrameLevel(8)
