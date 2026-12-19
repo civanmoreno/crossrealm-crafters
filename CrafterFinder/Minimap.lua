@@ -1,7 +1,7 @@
--- CrossRealm Crafters: botón del minimapa. Sin librerías externas.
--- Clic izquierdo: abre/cierra el buscador de artesanos. Clic derecho: abre/cierra la ventana principal.
--- Arrastrar: mueve el botón alrededor del minimapa (ángulo guardado en CrafterFinderDB.minimap.angle).
--- /cf minimapa: muestra u oculta el botón (CrafterFinderDB.minimap.hide). Entrada también en el menú de addons si existe.
+-- CrossRealm Crafters: minimap button. No external libraries.
+-- Left click: opens/closes the crafter finder. Right click: opens/closes the main window.
+-- Drag: moves the button around the minimap (angle saved in CrafterFinderDB.minimap.angle).
+-- /cf minimap: shows or hides the button (CrafterFinderDB.minimap.hide). Also an entry in the addon menu if it exists.
 local ADDON, ns = ...
 
 local es = false
@@ -27,7 +27,7 @@ local T = es and {
     SHOWN = "CrossRealm Crafters: minimap button shown",
 }
 
-local ICON = "Interface\\Icons\\Trade_BlackSmithing" -- martillo y yunque; mismo icono en el menú de addons
+local ICON = "Interface\\Icons\\Trade_BlackSmithing" -- hammer and anvil; same icon in the addon menu
 local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
 local button
 
@@ -46,7 +46,7 @@ local function place()
     local c, s = math.cos(rad), math.sin(rad)
     local r = (Minimap:GetWidth() or 140) / 2 + 5
     local x, y = c * r, s * r
-    -- minimapas cuadrados (otros addons de interfaz): recortar a la esquina
+    -- square minimaps (other UI addons): crop to the corner
     local shape = GetMinimapShape and GetMinimapShape() or "ROUND"
     if shape ~= "ROUND" then
         local half = (Minimap:GetWidth() or 140) / 2 + 5
@@ -129,7 +129,7 @@ function ns.MinimapRefresh()
     end
 end
 
--- /cf minimapa
+-- /cf minimap
 function ns.MinimapToggle()
     local m = cfg()
     if not m then return nil end
@@ -141,7 +141,7 @@ function ns.MinimapMessage(visible) return visible and T.SHOWN or T.HIDDEN end
 
 function ns.MinimapInit()
     ns.MinimapRefresh()
-    -- menú de addons del cliente (AddonCompartment), si existe
+    -- the client's addon menu (AddonCompartment), if it exists
     if AddonCompartmentFrame and AddonCompartmentFrame.RegisterAddon then
         pcall(AddonCompartmentFrame.RegisterAddon, AddonCompartmentFrame, {
             text = T.TITLE,
@@ -149,7 +149,7 @@ function ns.MinimapInit()
             notCheckable = true,
             registerForAnyClick = true,
             func = function(_, data, _, _, mouse)
-                -- según la versión del cliente el botón llega como 5.º argumento o en data.buttonName
+                -- depending on the client version the button arrives as the 5th argument or in data.buttonName
                 if type(mouse) ~= "string" and type(data) == "table" then mouse = data.buttonName end
                 click(mouse)
             end,

@@ -18,14 +18,20 @@ Nothing to configure: link your profession as usual and click links in chat. Shi
 | Command | Action |
 |---|---|
 | `/cf` | open your recipes |
-| `/cf buscar <text>` (`/cf search`) | search for crafters |
-| `/cf ver <Name>` (`/cf view`) | request a player's recipes |
-| `/cf minimapa` (`/cf minimap`) | show/hide the minimap button |
-| `/cf reino [Name]` (`/cf realm`) | show a player's home realm |
-| `/cf canal` | show the hidden channel number |
+| `/cf search <text>` | search for crafters |
+| `/cf view <Name>` | request a player's recipes |
+| `/cf minimap` | show/hide the minimap button |
+| `/cf realm [Name]` | show a player's home realm |
+| `/cf channel` | show the hidden channel number |
 | `/cf chat` | toggle verbose progress messages in chat |
+| `/cf debug` / `/cf debug clear` | toggle / clear the diagnostic log |
 
-`/crafterfinder` also works, and `/rec` is kept as an alias. Data saved by the old "Recetario" name (`RecetarioDB`) is migrated automatically.
+`/crafterfinder` works as a long form of `/cf`. The Spanish words `buscar`, `ver`, `minimapa`, `reino` and `canal` are accepted as aliases of `search`, `view`, `minimap`, `realm` and `channel`.
+
+Data saved under the addon's earlier names (`RecetarioDB`) is migrated automatically.
+
+## Languages
+Texts are in English by default. Spanish clients (esES / esMX) get a full Spanish localization automatically.
 
 ## Limitations
 - **Players from other home realms**: the server does not hand over their linked professions, so it only works if **the other player also has CrossRealm Crafters installed** (requests travel as hidden addon messages). Both players should use the same version.
@@ -40,16 +46,7 @@ Manual alternative: copy the `CrafterFinder` folder from this repository to the 
 
 Source: https://github.com/civanmoreno/crafterfinder
 
-Tests (kept in the repository, not in the published package): `bash tests/check.sh`.
+## Development
+Tests live in `tests/` and are not part of the published package. `bash tests/check.sh` runs the syntax check (`luac5.1`) and the simulated-WoW-API tests (`lua5.1`).
 
 License: MIT.
-
----
-
-## Resumen en español
-CrossRealm Crafters es un addon que abre su propia ventana con las recetas de cualquier jugador al hacer clic en su enlace de profesión del chat (aunque el enlace normal no muestre nada), guarda tus recetas automáticamente (una pestaña por profesión), busca artesanos y recuerda en caché las recetas de otros.
-
-- **Uso**: no hay nada que configurar; enlaza tu profesión y haz clic en enlaces como siempre.
-- **Comandos**: `/cf` (tus recetas), `/cf buscar texto`, `/cf ver Nombre`, `/cf minimapa` (mostrar/ocultar el botón), `/cf reino [Nombre]`, `/cf canal`, `/cf chat`.
-- **Botón del minimapa**: clic izquierdo = buscar artesanos; clic derecho = tus recetas; arrástralo para moverlo.
-- **Limitación**: con jugadores de **otro reino de origen** el servidor no entrega sus profesiones, así que solo funciona si **el otro jugador también tiene el addon** instalado.

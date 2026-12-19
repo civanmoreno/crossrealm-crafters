@@ -1,7 +1,7 @@
--- CrossRealm Crafters: ventana de recetas. Estilo minimalista oscuro (fondo SÓLIDO) con acentos dorados suaves.
--- Todo dibujado con texturas de color (sin marcos de Blizzard); lista con ScrollBox.
--- Estructura: cabecera (jugador | profesión) · columna izquierda (buscador, filtros, lista)
--- · panel derecho (tarjeta del objeto, información, reactivos) · pie (contador y acciones).
+-- CrossRealm Crafters: recipe window. Dark minimalist style (SOLID background) with soft golden accents.
+-- Everything is drawn with colored textures (no Blizzard frames); the list uses a ScrollBox.
+-- Layout: header (player | profession) · left column (search, filters, list)
+-- · right panel (item card, information, reagents) · footer (counter and actions).
 local ADDON, ns = ...
 local es = (GetLocale() or ""):sub(1, 2) == "es"
 local T = es and {
@@ -50,22 +50,22 @@ local T = es and {
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 
--- paleta (maqueta/v3.html): fondo sólido, oro suave, texto cálido
+-- palette: solid background, soft gold, warm text
 local GOLD = { 0.83, 0.71, 0.42 }
 local GOLD_HI = { 0.95, 0.84, 0.56 }
 local MUTED = { 0.55, 0.54, 0.51 }
 local TEXT = { 0.91, 0.90, 0.87 }
--- dificultad: naranja, amarillo, verde, gris
+-- difficulty: orange, yellow, green, gray
 local DIFF = {
     [0] = { 1, 0.54, 0.30 }, [1] = { 0.95, 0.83, 0.29 }, [2] = { 0.37, 0.75, 0.42 }, [3] = { 0.48, 0.48, 0.48 },
 }
--- medidas
+-- measurements
 local W, H = 880, 600
-local HEAD_H, FOOT_H = 122, 46   -- 32 px más de cabecera: fila de pestañas de profesión
-local LEFT_W = 364          -- ancho de la columna izquierda (hasta el divisor)
-local CARD_W = 474          -- ancho de la tarjeta/contenido del detalle
-local CW = CARD_W - 8       -- ancho del contenido con scroll (deja sitio al indicador)
-local PAD = 14              -- relleno interior de la caja de información
+local HEAD_H, FOOT_H = 122, 46   -- 32 px extra header: row of profession tabs
+local LEFT_W = 364          -- width of the left column (up to the divider)
+local CARD_W = 474          -- width of the card/detail content
+local CW = CARD_W - 8       -- width of the scrolling content (leaves room for the indicator)
+local PAD = 14              -- inner padding of the information box
 local INFO_W = CW - 2 * PAD
 local MAX_REAG = 10
 
@@ -82,7 +82,7 @@ local function itemIcon(id)
 end
 
 --------------------------------------------------------------------------
--- Información del objeto resultante (líneas del tooltip del juego)
+-- Information of the resulting item (lines of the game's tooltip)
 --------------------------------------------------------------------------
 local infoCache = {}
 local scanTip
@@ -96,7 +96,7 @@ local function pendingText(s)
     return s == nil or s == "" or (RETRIEVING_ITEM_INFO and s == RETRIEVING_ITEM_INFO)
 end
 
--- Convierte TooltipData (C_TooltipInfo) en líneas {l, r, lc, rc}.
+-- Converts TooltipData (C_TooltipInfo) into lines {l, r, lc, rc}.
 local function linesFromData(data)
     if type(data) ~= "table" then return nil end
     if TooltipUtil and TooltipUtil.SurfaceArgs then pcall(TooltipUtil.SurfaceArgs, data) end
@@ -109,7 +109,7 @@ local function linesFromData(data)
     return out
 end
 
--- Respaldo: GameTooltip oculto y lectura de sus líneas.
+-- Fallback: hidden GameTooltip and reading its lines.
 local function linesFromTooltip(setter)
     if not scanTip then
         scanTip = CreateFrame("GameTooltip", "CrafterFinderScanTooltip", UIParent, "GameTooltipTemplate")
@@ -140,8 +140,8 @@ local function spellDescription(id)
     return desc
 end
 
--- Devuelve (info, completo). info = { item = bool, link, name, color, lines = {...} }.
--- Solo se guarda en caché cuando está completo; si no, se reintenta al llegar los datos.
+-- Returns (info, complete). info = { item = bool, link, name, color, lines = {...} }.
+-- It is only cached when complete; otherwise it is retried when the data arrives.
 local function recipeInfo(r)
     if not r or not r.id then return nil, true end
     local c = infoCache[r.id]
@@ -189,7 +189,7 @@ local function recipeInfo(r)
             if id and C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
         end
     else
-        -- encantamiento / receta sin objeto: descripción del hechizo
+        -- enchantment / recipe without an item: spell description
         local desc = spellDescription(r.id)
         if C_Spell and C_Spell.RequestLoadSpellData then C_Spell.RequestLoadSpellData(r.id) end
         if pendingText(desc) then
@@ -204,7 +204,7 @@ end
 ns.RecipeInfo = recipeInfo
 
 --------------------------------------------------------------------------
--- Utilidades de dibujo
+-- Drawing utilities
 --------------------------------------------------------------------------
 local function fs(parent, size, col, justify, layer)
     local f = parent:CreateFontString(nil, layer or "OVERLAY")
@@ -220,14 +220,14 @@ local function rect(parent, layer, r, g, b, a)
     return t
 end
 
--- Degradado suave. Los colores van en orden de lectura (izquierda→derecha, arriba→abajo).
--- Si el cliente no admite SetGradient se usa el color medio (siempre sobre un fondo sólido).
+-- Soft gradient. Colors are in reading order (left→right, top→bottom).
+-- If the client does not support SetGradient the middle color is used (always over a solid background).
 local function grad(t, orient, c1, c2)
     local ok = false
     if t.SetGradient and CreateColor then
         t:SetColorTexture(1, 1, 1, 1)
         local a, b = c1, c2
-        if orient == "VERTICAL" then a, b = c2, c1 end -- en vertical el primer color es el de abajo
+        if orient == "VERTICAL" then a, b = c2, c1 end -- in vertical the first color is the bottom one
         ok = pcall(t.SetGradient, t, orient,
             CreateColor(a[1], a[2], a[3], a[4] or 1), CreateColor(b[1], b[2], b[3], b[4] or 1))
     end
@@ -237,7 +237,7 @@ local function grad(t, orient, c1, c2)
     return t
 end
 
--- borde de 1 px con cuatro texturas
+-- 1 px border with four textures
 local function border(parent, r, g, b, a)
     local e = {}
     e.t = rect(parent, "BORDER", r, g, b, a); e.t:SetPoint("TOPLEFT"); e.t:SetPoint("TOPRIGHT"); e.t:SetHeight(1)
@@ -250,7 +250,7 @@ local function setBorder(e, r, g, b, a)
     for _, t in pairs(e) do t:SetColorTexture(r, g, b, a) end
 end
 
--- icono con marco fino (el color del marco indica la calidad) y un halo exterior tenue
+-- icon with a thin frame (the frame color indicates quality) and a faint outer halo
 local function makeIcon(parent, size)
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(size, size)
@@ -261,7 +261,7 @@ local function makeIcon(parent, size)
     f.tex:SetPoint("BOTTOMRIGHT", -1, 1)
     f.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     f.edge = border(f, 1, 1, 1, 0.12)
-    -- sombra interior sobre el icono
+    -- inner shadow over the icon
     f.shade = grad(f:CreateTexture(nil, "OVERLAY"), "VERTICAL", { 0, 0, 0, 0 }, { 0, 0, 0, 0.35 })
     f.shade:SetPoint("TOPLEFT", 1, -1); f.shade:SetPoint("BOTTOMRIGHT", -1, 1)
     function f:SetIcon(tex) self.tex:SetTexture(tex or QUESTION) end
@@ -269,7 +269,7 @@ local function makeIcon(parent, size)
     return f
 end
 
--- botón plano con borde dorado discreto
+-- flat button with a discreet golden border
 local function makeButton(parent, w, h, label, primary)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(w, h)
@@ -290,7 +290,7 @@ local function makeButton(parent, w, h, label, primary)
     return b
 end
 
--- título de sección: texto dorado en versalitas con un filete que se desvanece
+-- section title: golden small-caps text with a fading rule
 local function makeSection(parent)
     local s = CreateFrame("Frame", nil, parent)
     s:SetSize(CW, 16)
@@ -308,7 +308,7 @@ local function upper(s)
     return (s:upper():gsub("[\195][\128-\191]", function(c) return UP[c:lower()] or c end))
 end
 
--- icono de la profesión (respaldo: icono de la primera receta)
+-- profession icon (fallback: icon of the first recipe)
 local function professionIcon(data)
     local function ok(v) return (type(v) == "number" and v > 0) or (type(v) == "string" and v ~= "") end
     if C_TradeSkillUI and data.id then
@@ -327,7 +327,7 @@ local function professionIcon(data)
 end
 
 --------------------------------------------------------------------------
--- Lista
+-- List
 --------------------------------------------------------------------------
 local function updateCollapseButton()
     if not frame or not frame.collapseBtn or not state.data then return end
@@ -393,7 +393,7 @@ local function infoLine(d, i)
     return ln
 end
 
--- indicador de scroll del detalle (barra fina a la derecha)
+-- detail scroll indicator (thin bar on the right)
 local function updateThumb()
     local d = frame and frame.detail
     if not d or not d.thumb then return end
@@ -425,9 +425,9 @@ local function updateDetail()
     local er, eg, eb, ea = nc and nc[1] or GOLD[1], nc and nc[2] or GOLD[2], nc and nc[3] or GOLD[3], nc and 0.9 or 0.45
     d.icon:SetEdge(er, eg, eb, ea)
     setBorder(d.halo, er, eg, eb, nc and 0.28 or 0.14)
-    -- tarjeta: acento de calidad en el borde superior y barra lateral
+    -- card: quality accent on the top edge and a side bar
     d.cardTop:SetColorTexture(er, eg, eb, nc and 0.55 or 0.30)
-    -- dificultad como píldora
+    -- difficulty as a pill
     local c = DIFF[r.diff] or DIFF[0]
     d.pillLabel:SetText(T.DIFF[r.diff] or T.DIFF[0])
     d.pillLabel:SetTextColor(c[1], c[2], c[3])
@@ -440,7 +440,7 @@ local function updateDetail()
     local catName = state.data and state.data.cats and state.data.cats[r.cat]
     d.catText:SetText(catName or "")
 
-    -- sección «Información»: caja con las líneas del tooltip
+    -- "Information" section: box with the tooltip lines
     local lines = info and info.lines or {}
     local y = 0
     local hasInfo = #lines > 0
@@ -485,7 +485,7 @@ local function updateDetail()
         d.infoLines[i].l:Hide(); d.infoLines[i].r:Hide()
     end
 
-    -- sección «Reactivos»: tarjetas con icono, nombre, calidad y cantidad
+    -- "Reagents" section: cards with icon, name, quality and quantity
     local nr = math.min(#r.reag, MAX_REAG)
     d.secReag:SetShown(nr > 0)
     if nr > 0 then
@@ -536,7 +536,7 @@ local function updateDetail()
     updateThumb()
 end
 
--- Reintento por temporizador (por si el evento de carga no llega): máx. 6 veces.
+-- Retry by timer (in case the load event does not arrive): max 6 times.
 refreshSoon = function()
     if retries >= 6 or not C_Timer then return end
     retries = retries + 1
@@ -551,10 +551,10 @@ local function select_(r)
     if view then view.scrollBox:ForEachFrame(function(row) if row.Refresh then row:Refresh() end end) end
 end
 
--- Una sola plantilla de fila para cabeceras y recetas (el ScrollBox reutiliza los frames).
+-- A single row template for headers and recipes (the ScrollBox reuses the frames).
 local ROW_W = 338
 local function buildRow(row)
-    -- ----- receta -----
+    -- ----- recipe -----
     row.hl = grad(row:CreateTexture(nil, "HIGHLIGHT"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.10 }, { GOLD[1], GOLD[2], GOLD[3], 0.01 })
     row.hl:SetPoint("TOPLEFT", 6, -1); row.hl:SetPoint("BOTTOMRIGHT", -6, 1)
     row.sel = grad(row:CreateTexture(nil, "BACKGROUND"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.20 }, { GOLD[1], GOLD[2], GOLD[3], 0.03 })
@@ -571,12 +571,12 @@ local function buildRow(row)
     row.sub:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 10, 0)
     row.sub:SetWidth(ROW_W - 18 - 28 - 10 - 18)
     row.sub:SetWordWrap(false)
-    -- separador fino entre recetas
+    -- thin separator between recipes
     row.sep = rect(row, "ARTWORK", 1, 1, 1, 0.04)
     row.sep:SetHeight(1)
     row.sep:SetPoint("BOTTOMLEFT", 18, 0)
     row.sep:SetPoint("BOTTOMRIGHT", -10, 0)
-    -- ----- cabecera de categoría: banda dorada tenue con contador -----
+    -- ----- category header: faint golden band with counter -----
     row.band = grad(row:CreateTexture(nil, "BACKGROUND"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.14 }, { GOLD[1], GOLD[2], GOLD[3], 0.02 })
     row.band:SetPoint("BOTTOMLEFT", 6, 4); row.band:SetPoint("BOTTOMRIGHT", -6, 4); row.band:SetHeight(28)
     row.bandBar = rect(row, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.75)
@@ -633,11 +633,11 @@ local function initItem(row, d)
 end
 
 --------------------------------------------------------------------------
--- Ventana
+-- Window
 --------------------------------------------------------------------------
 local MAX_TABS = 6
 local tabsInfo = {}
--- pestañas de profesión: solo cuando se ven datos propios (data.own); la activa es la de data
+-- profession tabs: only when your own data is shown (data.own); the active one is data's
 local function updateTabs(data)
     if not frame or not frame.tabs then return end
     tabsInfo = {}
@@ -664,7 +664,7 @@ local function updateTabs(data)
     end
 end
 function ns.TabsState() return tabsInfo end
--- datos que muestra ahora la ventana (para que la carga automática sepa si debe refrescarla) y refresco de pestañas
+-- data the window shows now (so the automatic load knows whether to refresh it) and tab refresh
 function ns.CurrentView() return frame and frame:IsShown() and state.data or nil end
 function ns.RefreshTabs() if frame and frame:IsShown() and state.data then updateTabs(state.data) end end
 
@@ -681,14 +681,14 @@ local function createFrame()
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
     tinsert(UISpecialFrames, "CrafterFinderFrame")
 
-    -- fondo sólido, borde dorado discreto y un segundo filete interior casi invisible
+    -- solid background, discreet golden border and a second almost invisible inner rule
     local bg = rect(frame, "BACKGROUND", 0.055, 0.055, 0.067, 1)
     bg:SetAllPoints()
     border(frame, GOLD[1], GOLD[2], GOLD[3], 0.30)
     local inner = CreateFrame("Frame", nil, frame)
     inner:SetPoint("TOPLEFT", 3, -3); inner:SetPoint("BOTTOMRIGHT", -3, 3)
     border(inner, 1, 1, 1, 0.035)
-    -- esquinas doradas (detalle discreto)
+    -- golden corners (discreet detail)
     for _, cn in ipairs({ { "TOPLEFT", 1, -1 }, { "TOPRIGHT", -1, -1 }, { "BOTTOMLEFT", 1, 1 }, { "BOTTOMRIGHT", -1, 1 } }) do
         local h = rect(frame, "OVERLAY", GOLD[1], GOLD[2], GOLD[3], 0.75)
         h:SetSize(10, 1); h:SetPoint(cn[1], cn[2], cn[3])
@@ -696,10 +696,10 @@ local function createFrame()
         v:SetSize(1, 10); v:SetPoint(cn[1], cn[2], cn[3])
     end
 
-    ---------------- cabecera ----------------
+    ---------------- header ----------------
     local head = grad(frame:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { 1, 1, 1, 0.045 }, { 1, 1, 1, 0 })
     head:SetPoint("TOPLEFT", 1, -1); head:SetPoint("TOPRIGHT", -1, -1); head:SetHeight(HEAD_H - 1)
-    -- barra de color de clase junto al nombre
+    -- class-colored bar next to the name
     frame.accent = rect(frame, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 1)
     frame.accent:SetSize(3, 54)
     frame.accent:SetPoint("TOPLEFT", 18, -18)
@@ -727,7 +727,7 @@ local function createFrame()
     close:SetScript("OnLeave", function(self) for _, l in ipairs(self.lines) do l:SetColorTexture(MUTED[1], MUTED[2], MUTED[3], 1) end end)
     close:SetScript("OnClick", function() frame:Hide() end)
 
-    -- bloque de profesión: icono con marco + nombre + barra de habilidad
+    -- profession block: framed icon + name + skill bar
     frame.profIcon = makeIcon(frame, 50)
     frame.profIcon:SetPoint("TOPRIGHT", -50, -20)
     frame.profIcon:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.55)
@@ -745,7 +745,7 @@ local function createFrame()
     bar.shine:SetPoint("TOPLEFT", bar.fill, "TOPLEFT", 0, 0)
     bar.shine:SetPoint("TOPRIGHT", bar.fill, "TOPRIGHT", 0, 0)
     bar.shine:SetHeight(3)
-    -- marcas cada 25 %
+    -- marks every 25 %
     for i = 1, 3 do
         local tk = rect(bar, "OVERLAY", 0, 0, 0, 0.45)
         tk:SetSize(1, 8)
@@ -757,7 +757,7 @@ local function createFrame()
     frame.rank = fs(frame, 12, TEXT, "RIGHT")
     frame.rank:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, 9)
 
-    ---------------- pestañas de profesión (solo con tus propios datos) ----------------
+    ---------------- profession tabs (only with your own data) ----------------
     frame.tabs = {}
     for i = 1, MAX_TABS do
         local tb = CreateFrame("Button", nil, frame)
@@ -777,26 +777,26 @@ local function createFrame()
         frame.tabs[i] = tb
     end
 
-    ---------------- fondos de columnas y divisores ----------------
+    ---------------- column backgrounds and dividers ----------------
     local left = rect(frame, "BACKGROUND", 0.045, 0.045, 0.056, 1)
     left:SetPoint("TOPLEFT", 1, -HEAD_H); left:SetPoint("BOTTOMLEFT", 1, FOOT_H)
     left:SetWidth(LEFT_W - 1)
     local footBg = rect(frame, "BACKGROUND", 0.042, 0.042, 0.052, 1)
     footBg:SetPoint("BOTTOMLEFT", 1, 1); footBg:SetPoint("BOTTOMRIGHT", -1, 1); footBg:SetHeight(FOOT_H - 1)
-    -- divisor bajo la cabecera: filete dorado que se desvanece hacia los lados
+    -- divider under the header: golden rule fading toward the sides
     local top = grad(frame:CreateTexture(nil, "ARTWORK"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.45 }, { GOLD[1], GOLD[2], GOLD[3], 0.05 })
     top:SetPoint("TOPLEFT", 1, -HEAD_H); top:SetPoint("TOPRIGHT", -1, -HEAD_H); top:SetHeight(1)
     local foot = rect(frame, "ARTWORK", 1, 1, 1, 0.08)
     foot:SetPoint("BOTTOMLEFT", 1, FOOT_H); foot:SetPoint("BOTTOMRIGHT", -1, FOOT_H); foot:SetHeight(1)
     local mid = rect(frame, "ARTWORK", 1, 1, 1, 0.08)
     mid:SetPoint("TOPLEFT", LEFT_W, -HEAD_H - 1); mid:SetPoint("BOTTOMLEFT", LEFT_W, FOOT_H + 1); mid:SetWidth(1)
-    -- sombras interiores bajo la cabecera y sobre el pie
+    -- inner shadows under the header and over the footer
     local sh1 = grad(frame:CreateTexture(nil, "ARTWORK"), "VERTICAL", { 0, 0, 0, 0.35 }, { 0, 0, 0, 0 })
     sh1:SetPoint("TOPLEFT", 1, -HEAD_H - 1); sh1:SetPoint("TOPRIGHT", -1, -HEAD_H - 1); sh1:SetHeight(10)
     local sh2 = grad(frame:CreateTexture(nil, "ARTWORK"), "VERTICAL", { 0, 0, 0, 0 }, { 0, 0, 0, 0.30 })
     sh2:SetPoint("BOTTOMLEFT", 1, FOOT_H + 1); sh2:SetPoint("BOTTOMRIGHT", -1, FOOT_H + 1); sh2:SetHeight(8)
 
-    ---------------- buscador ----------------
+    ---------------- search box ----------------
     local search = CreateFrame("EditBox", "CrafterFinderSearchBox", frame)
     search:SetSize(324, 32)
     search:SetPoint("TOPLEFT", 14, -(HEAD_H + 14))
@@ -848,7 +848,7 @@ local function createFrame()
     clear:Hide()
     search.clear = clear
 
-    ---------------- chips de dificultad ----------------
+    ---------------- difficulty chips ----------------
     frame.chips = {}
     local function updateChips()
         for _, ch in ipairs(frame.chips) do
@@ -891,7 +891,7 @@ local function createFrame()
     chipLine:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -(HEAD_H + 14 + 32 + 8 + 24 + 9))
     chipLine:SetSize(LEFT_W - 1, 1)
 
-    ---------------- lista ----------------
+    ---------------- list ----------------
     local listTop = HEAD_H + 14 + 32 + 8 + 24 + 9 + 4
     local scrollBox = CreateFrame("Frame", nil, frame, "WowScrollBoxList")
     scrollBox:SetPoint("TOPLEFT", 6, -listTop)
@@ -910,17 +910,17 @@ local function createFrame()
     view.empty:SetText(T.EMPTY)
     view.empty:Hide()
 
-    ---------------- detalle ----------------
+    ---------------- detail ----------------
     local d = CreateFrame("Frame", nil, frame)
     d:SetPoint("TOPLEFT", LEFT_W + 1, -HEAD_H - 1)
     d:SetPoint("BOTTOMRIGHT", -1, FOOT_H + 1)
-    -- fondo sólido algo más claro que la lista, con degradado muy suave hacia abajo
+    -- solid background slightly lighter than the list, with a very soft downward gradient
     d.bg = rect(d, "BACKGROUND", 0.075, 0.075, 0.09, 1)
     d.bg:SetAllPoints()
     d.glow = grad(d:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { GOLD[1], GOLD[2], GOLD[3], 0.05 }, { GOLD[1], GOLD[2], GOLD[3], 0 })
     d.glow:SetPoint("TOPLEFT"); d.glow:SetPoint("TOPRIGHT"); d.glow:SetHeight(180)
 
-    -- tarjeta del objeto resultante
+    -- card of the resulting item
     local card = CreateFrame("Frame", nil, d)
     card:SetPoint("TOPLEFT", 20, -20)
     card:SetSize(CARD_W, 104)
@@ -930,7 +930,7 @@ local function createFrame()
     d.cardTop = rect(card, "OVERLAY", GOLD[1], GOLD[2], GOLD[3], 0.4)
     d.cardTop:SetPoint("TOPLEFT", 0, 0); d.cardTop:SetPoint("TOPRIGHT", 0, 0); d.cardTop:SetHeight(2)
     d.card = card
-    -- halo + icono grande con marco de calidad
+    -- halo + large icon with quality frame
     local haloF = CreateFrame("Frame", nil, card)
     haloF:SetSize(74, 74)
     haloF:SetPoint("LEFT", 14, -1)
@@ -942,7 +942,7 @@ local function createFrame()
     d.name:SetPoint("TOPLEFT", haloF, "TOPRIGHT", 16, -8)
     d.name:SetWidth(CARD_W - 74 - 14 - 16 - 16)
     d.name:SetWordWrap(false)
-    -- píldora de dificultad
+    -- difficulty pill
     local pill = CreateFrame("Frame", nil, card)
     pill:SetSize(80, 22)
     pill:SetPoint("TOPLEFT", d.name, "BOTTOMLEFT", 0, -10)
@@ -957,7 +957,7 @@ local function createFrame()
     d.catText:SetPoint("LEFT", pill, "RIGHT", 12, 0)
     d.catText:SetWidth(180)
     d.catText:SetWordWrap(false)
-    -- icono del resultado: tooltip normal del juego
+    -- result icon: the game's normal tooltip
     d.icon:EnableMouse(true)
     d.icon:SetScript("OnEnter", function(self)
         local r = state.selected
@@ -971,7 +971,7 @@ local function createFrame()
     end)
     d.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    -- zona con scroll: información del objeto + reactivos
+    -- scrolling area: item information + reagents
     d.scroll = CreateFrame("ScrollFrame", nil, d)
     d.scroll:SetPoint("TOPLEFT", card, "BOTTOMLEFT", 0, -22)
     d.scroll:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", -28, 14)
@@ -993,12 +993,12 @@ local function createFrame()
     end)
     d.scroll:SetScript("OnVerticalScroll", function() updateThumb() end)
     d.scroll:SetScript("OnSizeChanged", function() updateThumb() end)
-    -- indicador de scroll
+    -- scroll indicator
     d.thumb = rect(d.scroll, "OVERLAY", GOLD[1], GOLD[2], GOLD[3], 0.35)
     d.thumb:SetWidth(3)
     d.thumb:Hide()
 
-    -- información: título de sección + caja
+    -- information: section title + box
     d.secInfo = makeSection(d.content)
     d.secInfo.label:SetText(upper(T.INFO))
     d.box = CreateFrame("Frame", nil, d.content)
@@ -1010,7 +1010,7 @@ local function createFrame()
     d.box.accent:SetPoint("TOPLEFT", 0, 0); d.box.accent:SetPoint("BOTTOMLEFT", 0, 0); d.box.accent:SetWidth(2)
     d.infoLines = {}
 
-    -- reactivos: tarjetas
+    -- reagents: cards
     d.secReag = makeSection(d.content)
     d.secReag.label:SetText(upper(T.REAGENTS))
     d.reagents = {}
@@ -1028,7 +1028,7 @@ local function createFrame()
         line.text:SetWordWrap(false)
         line.qual = fs(line, 10, MUTED)
         line.qual:SetPoint("BOTTOMLEFT", line.icon, "BOTTOMRIGHT", 12, 1)
-        -- cantidad en una pequeña placa
+        -- quantity on a small plate
         line.cbg = rect(line, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.12)
         line.cbg:SetSize(48, 26)
         line.cbg:SetPoint("RIGHT", -10, 0)
@@ -1050,13 +1050,13 @@ local function createFrame()
     end
     frame.detail = d
 
-    ---------------- pie ----------------
+    ---------------- footer ----------------
     frame.count = fs(frame, 12, TEXT)
     frame.count:SetPoint("BOTTOMLEFT", 22, 16)
     local whisper = makeButton(frame, 100, 28, T.WHISPER, true)
     whisper:SetPoint("BOTTOMRIGHT", -16, 9)
     whisper:SetScript("OnClick", function()
-        -- solo un nombre de jugador (sin espacios, barras ni códigos): nunca se arma un comando con texto ajeno
+        -- only a player name (no spaces, slashes or codes): a command is never built from foreign text
         local who = state.owner and tostring(state.owner):gsub("[%c%s|/]", "")
         if who and who ~= "" then ChatFrame_OpenChat("/w " .. who .. " ") end
     end)
@@ -1077,7 +1077,7 @@ local function createFrame()
     findBtn:SetPoint("RIGHT", collapse, "LEFT", -8, 0)
     findBtn:SetScript("OnClick", function() ns.OpenFinder("") end)
     frame.findBtn = findBtn
-    -- aviso de datos de caché / antiguos (naranja, entre el contador y los botones)
+    -- notice for cached / old data (orange, between the counter and the buttons)
     frame.notice = fs(frame, 12, { 1, 0.65, 0.2 })
     frame.notice:SetPoint("LEFT", frame.count, "RIGHT", 24, 0)
     frame.notice:SetPoint("RIGHT", findBtn, "LEFT", -14, 0)
@@ -1086,17 +1086,17 @@ local function createFrame()
 end
 
 --------------------------------------------------------------------------
--- Buscador de artesanos: panel que cubre la ventana. Core.lua hace la búsqueda en vivo
--- (ns.Search / ns.SearchState / ns.OpenCrafter) y avisa con ns.FinderUpdate cada vez que cambia algo.
+-- Crafter finder: panel that covers the window. Core.lua does the live search
+-- (ns.Search / ns.SearchState / ns.OpenCrafter) and calls ns.FinderUpdate every time something changes.
 --------------------------------------------------------------------------
 local finder
 local FROWS, FROW_H = 8, 42
 local FROW_W = W - 64 - 16
 local FCHIPS = 7
 local fOffset = 0
-local fProf        -- filtro de profesión (nombre en minúsculas) o nil = todas
+local fProf        -- profession filter (lowercase name) or nil = all
 
--- resultados que pasan el filtro de profesión
+-- results that pass the profession filter
 local function filteredResults(st)
     if not fProf then return st.results end
     local out = {}
@@ -1107,19 +1107,19 @@ local function filteredResults(st)
 end
 
 local function whisperName(name)
-    -- solo un nombre de jugador (sin espacios, barras ni códigos): nunca se arma un comando con texto ajeno
+    -- only a player name (no spaces, slashes or codes): a command is never built from foreign text
     local who = tostring(name or ""):gsub("[%c%s|/]", "")
     if who ~= "" then ChatFrame_OpenChat("/w " .. who .. " ") end
 end
 
--- chips de profesión: «Todas» + las profesiones que han aparecido en los resultados
+-- profession chips: "All" + the professions that appeared in the results
 local function updateProfChips(st)
     local seen, list = {}, {}
     for _, r in ipairs(st.results) do
         local k = tostring(r.prof):lower()
         if not seen[k] then seen[k] = true; list[#list + 1] = { key = k, name = r.prof } end
     end
-    if fProf and not seen[fProf] then fProf = nil end   -- la profesión filtrada ya no existe (nueva búsqueda)
+    if fProf and not seen[fProf] then fProf = nil end   -- the filtered profession no longer exists (new search)
     table.sort(list, function(a, b) return a.key < b.key end)
     for i = 1, FCHIPS do
         local ch = finder.chips[i]
@@ -1156,7 +1156,7 @@ local function renderFinder(msgOverride)
     else finder.status:SetTextColor(MUTED[1], MUTED[2], MUTED[3]) end
     local maxOff = math.max(0, n - FROWS)
     fOffset = math.max(0, math.min(maxOff, fOffset))
-    -- barra de scroll (solo si hay más filas de las visibles)
+    -- scroll bar (only if there are more rows than visible)
     finder.track:SetShown(n > FROWS)
     if n > FROWS then
         local th = FROWS * FROW_H
@@ -1177,7 +1177,7 @@ local function renderFinder(msgOverride)
             row.info:SetText(lv .. T.FRECIPES:format(r.count) .. ex)
         end
     end
-    -- sin resultados al terminar: explicación clara; sin canal ni grupo: otra
+    -- no results at the end: clear explanation; no channel or group: another one
     local empty = (total == 0) and ((st.status == "done" and T.FNOBODY) or (st.status == "noroute" and T.FNOROUTE)) or ""
     if total > 0 and n == 0 then empty = T.FNOFILTER end
     finder.empty:SetText(empty or "")
@@ -1191,7 +1191,7 @@ local function runSearch()
     if not ok then renderFinder(why == "cooldown" and T.FCOOL or T.FSHORT) else fOffset = 0; renderFinder() end
 end
 
--- botón Limpiar: vacía el texto, cierra la búsqueda en curso y quita filtros y resultados
+-- Clear button: empties the text, closes the search in progress and removes filters and results
 local function clearSearch()
     if ns.SearchCancel then ns.SearchCancel("limpiar") end
     fProf = nil; fOffset = 0
@@ -1231,7 +1231,7 @@ local function createFinder()
     finder.back:SetPoint("RIGHT", close, "LEFT", -8, 0)
     finder.back:SetScript("OnClick", function() finder:Hide() end)
 
-    -- campo de texto (mismo estilo que el buscador de recetas) y botón Buscar
+    -- text field (same style as the recipe search) and Search button
     local edit = CreateFrame("EditBox", "CrafterFinderFinderBox", finder)
     edit:SetSize(W - 64 - 112 - 90 - 20, 34)
     edit:SetPoint("TOPLEFT", 32, -(HEAD_H + 18))
@@ -1265,7 +1265,7 @@ local function createFinder()
     finder.status = fs(finder, 13, MUTED)
     finder.status:SetPoint("TOPLEFT", edit, "BOTTOMLEFT", 2, -12)
 
-    -- filtro por profesión: «Todas» + las profesiones de los resultados
+    -- profession filter: "All" + the professions of the results
     finder.chips = {}
     local prev
     for i = 1, FCHIPS do
@@ -1287,7 +1287,7 @@ local function createFinder()
         prev = ch
     end
 
-    -- lista de resultados (se va llenando); rueda del ratón o barra para ver más
+    -- results list (filled as they arrive); mouse wheel or bar to see more
     finder.rows = {}
     local listTop = HEAD_H + 18 + 34 + 12 + 18 + 24 + 14 + 12
     finder.track = CreateFrame("Button", nil, finder)
@@ -1298,7 +1298,7 @@ local function createFinder()
     finder.thumb:SetSize(8, 40)
     finder.thumb:SetPoint("TOP")
     local thumbBg = rect(finder.thumb, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.55); thumbBg:SetAllPoints()
-    -- clic en la barra: salta a esa posición (si el cliente da el cursor); arriba/abajo si no
+    -- click on the bar: jumps to that position (if the client gives the cursor); up/down otherwise
     finder.track:SetScript("OnClick", function(self)
         local st = ns.SearchState()
         local n = #filteredResults(st)
@@ -1333,11 +1333,11 @@ local function createFinder()
         row.whisper = makeButton(row, 96, 26, T.WHISPER, false)
         row.whisper:SetPoint("RIGHT", -10, 0)
         row.whisper:SetScript("OnClick", function() if row.res then whisperName(row.res.who) end end)
-        -- abre su ventana de profesión (lista completa de recetas)
+        -- opens their profession window (full recipe list)
         row.view = makeButton(row, 108, 26, T.FVIEW, true)
         row.view:SetPoint("RIGHT", row.whisper, "LEFT", -8, 0)
         row.view:SetScript("OnClick", function() if row.res then ns.OpenCrafter(row.res) end end)
-        -- clic en la fila: lista completa con la petición de siempre (abre la ventana normal de recetas)
+        -- click on the row: full list with the usual request (opens the normal recipe window)
         row:SetScript("OnClick", function() if row.res then ns.OpenCrafter(row.res) end end)
         row:Hide()
         finder.rows[i] = row
@@ -1357,13 +1357,13 @@ function ns.FinderUpdate() if finder and finder:IsShown() then renderFinder() en
 function ns.FinderHide() if finder then finder:Hide() end end
 function ns.FinderShown() return finder ~= nil and finder:IsShown() and true or false end
 
--- /cf buscar [texto] y el botón «Buscar artesanos»: abre el panel y, si hay texto, busca
+-- /cf search [text] and the "Find crafters" button: opens the panel and, if there is text, searches
 function ns.OpenFinder(text)
     ns.UserOpen()
     if not frame then createFrame() end
     ns.InstallHide()
     if not finder then createFinder() end
-    -- si hay una carga en curso, el panel la cubre sin cancelarla
+    -- if a load is in progress, the panel covers it without cancelling it
     finder.back:SetEnabled(state.data ~= nil)
     if (text or "") ~= "" then finder.edit:SetText(ns.CleanSearch and ns.CleanSearch(text) or "") end
     finder:Show()
@@ -1374,7 +1374,7 @@ function ns.OpenFinder(text)
     if (text or "") ~= "" then runSearch() end
 end
 
--- botón del minimapa: clic izquierdo = buscador abierto/cerrado; clic derecho = ventana principal
+-- minimap button: left click = finder open/closed; right click = main window
 function ns.ToggleFinder()
     if frame and frame:IsShown() and finder and finder:IsShown() then frame:Hide() else ns.OpenFinder() end
 end
@@ -1385,17 +1385,17 @@ function ns.ToggleMain()
 end
 
 --------------------------------------------------------------------------
--- Estado de carga: la ventana se abre al instante del clic con un indicador animado,
--- el paso actual, el progreso real de los trozos y, si falla, el error con «Reintentar».
--- Core.lua solo llama a ns.LoadStart / LoadStep / LoadProgress / LoadFail; ShowData la sustituye
--- por las recetas en la misma ventana.
+-- Loading state: the window opens the instant you click, with an animated indicator,
+-- the current step, the real chunk progress and, on failure, the error with "Retry".
+-- Core.lua only calls ns.LoadStart / LoadStep / LoadProgress / LoadFail; ShowData replaces it
+-- with the recipes in the same window.
 --------------------------------------------------------------------------
 local ld = {}            -- { status = "loading"|"error"|nil, target, prof, step, t0, cur, total, title, detail, onCancel, onRetry }
 local loader
 
--- Regla: si el usuario cierra la ventana (X o Escape), NADA puede volver a abrirla salvo un clic nuevo
--- en un enlace o /cf. Respuestas tardías, duplicadas, reintentos y temporizadores solo pueden ACTUALIZAR una
--- ventana ya visible. Un permiso de apertura (ns.UserOpen) lo dan el clic, /cf y «Reintentar»; se retira al cerrar.
+-- Rule: if the user closes the window (X or Escape), NOTHING can open it again except a new click
+-- on a link or /cf. Late or duplicate replies, retries and timers can only UPDATE an
+-- already visible window. An opening permission (ns.UserOpen) is granted by the click, /cf and "Retry"; it is withdrawn on close.
 local OPEN_GRACE = 40
 local openUntil = 0
 function ns.UserOpen() openUntil = GetTime() + OPEN_GRACE end
@@ -1434,7 +1434,7 @@ end
 local function loadSweep(_, dt)
     if not (loader and ld.status == "loading") then return end
     if not (ld.total and ld.total > 0) then
-        -- barra que se mueve: segmento que rebota de lado a lado
+        -- moving bar: a segment bouncing from side to side
         local p = (GetTime() * 0.9) % 2
         if p > 1 then p = 2 - p end
         p = p * p * (3 - 2 * p)
@@ -1449,27 +1449,27 @@ local function loadSweep(_, dt)
     if sec ~= ld.shownSec then ld.shownSec = sec; renderLoad() end
 end
 
--- X, Escape y «Cancelar» acaban aquí (idempotente): cancela la petición en curso
+-- X, Escape and "Cancel" end up here (idempotent): cancels the request in progress
 function ns.LoadCancel()
     local cancel = (ld.status == "loading") and ld.onCancel or nil
     stopLoad()
     if cancel then pcall(cancel) end
 end
 
--- Cerrar la ventana (X o Escape) cancela la petición en curso, con la carga o con datos ya mostrados: sus
--- temporizadores y respuestas quedan invalidados. Se instala SIEMPRE (también si la ventana se abrió sin carga,
--- p. ej. /cf ver con datos en caché).
+-- Closing the window (X or Escape) cancels the request in progress, during the load or with data already shown: its
+-- timers and replies are invalidated. It is ALWAYS installed (also if the window was opened without a load,
+-- e.g. /cf view with cached data).
 function ns.InstallHide()
     if not frame then return end
     frame:SetScript("OnHide", function()
         openUntil = 0
-        -- cerrar la ventana cierra el buscador: las respuestas que lleguen después se ignoran
-        if ns.SearchCancel then pcall(ns.SearchCancel, "ventana cerrada (X o Escape)") end
+        -- closing the window closes the finder: replies arriving afterwards are ignored
+        if ns.SearchCancel then pcall(ns.SearchCancel, "window closed (X or Escape)") end
         if finder then finder:Hide() end
         local wasLoading = ld.status == "loading"
         ns.LoadCancel()
         if loader then stopLoad() end
-        if not wasLoading and ns.CancelRequest then pcall(ns.CancelRequest, "ventana cerrada (X o Escape)") end
+        if not wasLoading and ns.CancelRequest then pcall(ns.CancelRequest, "window closed (X or Escape)") end
     end)
 end
 
@@ -1487,7 +1487,7 @@ local function createLoader()
     loader.step:SetPoint("TOP", loader.title, "BOTTOM", 0, -16)
     loader.step:SetWidth(560)
     loader.step:SetWordWrap(true)
-    -- pista de la barra (300 x 6): segmento animado o relleno de progreso real
+    -- bar track (300 x 6): animated segment or real progress fill
     loader.track = CreateFrame("Frame", nil, loader)
     loader.track:SetSize(300, 6)
     loader.track:SetPoint("CENTER", 0, -10)
@@ -1514,13 +1514,13 @@ local function createLoader()
     loader.close:SetScript("OnClick", function() stopLoad(); frame:Hide() end)
     loader:SetScript("OnUpdate", loadSweep)
     loader:Hide()
-    -- cerrar la ventana (X o Escape) mientras carga cancela la petición
+    -- closing the window (X or Escape) while loading cancels the request
     ns.InstallHide()
 end
 
 -- info = { target, prof, guid, skillLine, step, onCancel, onRetry }
 function ns.LoadStart(info)
-    ns.UserOpen()   -- el clic en el enlace (o «Reintentar») es una apertura pedida por el usuario
+    ns.UserOpen()   -- clicking the link (or "Retry") is an opening requested by the user
     if not frame then createFrame() end
     if not loader then createLoader() end
     local plain = ns.Plain or function(s) return (tostring(s or ""):gsub("|", "")) end
@@ -1575,7 +1575,7 @@ function ns.LoadFail(title, detail)
 end
 
 function ns.LoadActive() return ld.status == "loading" end
--- cierra la ventana de CrossRealm Crafters (p. ej. antes de dejar abrir la ventana nativa de Blizzard)
+-- closes the CrossRealm Crafters window (e.g. before letting Blizzard's native window open)
 function ns.HideWindow() if frame and frame:IsShown() then frame:Hide() end end
 function ns.WindowShown() return frame ~= nil and frame:IsShown() and true or false end
 function ns.LoadState()
@@ -1587,11 +1587,11 @@ function ns.ShowData(sender, data)
     if not mayShow("ShowData") then return false end
     if not frame then createFrame() end
     ns.InstallHide()
-    -- las recetas sustituyen a la carga en la misma ventana (sin cerrarla ni volver a abrirla)
+    -- the recipes replace the load in the same window (without closing or reopening it)
     if ld.status then ld.status = nil end
     if loader then loader:Hide() end
     if finder then finder:Hide() end
-    -- el nombre del jugador y los textos que se pintan nunca llevan «|» (colores, enlaces |H, texturas |T)
+    -- the player name and the drawn texts never carry "|" (colors, |H links, |T textures)
     local plain = ns.Plain or function(s) return (tostring(s or ""):gsub("|", "")) end
     local owner = plain(data.owner or sender, 64)
     data.name = data.name and plain(data.name, 60) or data.name
@@ -1615,10 +1615,10 @@ function ns.ShowData(sender, data)
         meta = meta .. (meta ~= "" and " · " or "") .. LOCALIZED_CLASS_NAMES_MALE[data.class]
     end
     frame.meta:SetText(meta)
-    -- reino de origen del dueño (realmID del GUID) y si coincide con el tuyo
+    -- home realm of the owner (GUID realmID) and whether it matches yours
     local okr, realmTxt = pcall(function() return ns.HomeRealmShort and data.guid and ns.HomeRealmShort(data.guid, true) end)
     frame.realm:SetText((okr and realmTxt) or "")
-    -- profesión: icono, nombre y barra de habilidad
+    -- profession: icon, name and skill bar
     frame.profIcon:SetIcon(professionIcon(data))
     frame.rankName:SetText(data.name or "")
     local barW = 250
@@ -1628,7 +1628,7 @@ function ns.ShowData(sender, data)
         frame.bar.fill:SetWidth(math.max(1, (barW - 2) * frac))
         frame.bar.fill:Show(); frame.bar.shine:Show()
     elseif data.rankName then
-        -- enlace ajeno: solo se conoce el rango (por el spellID) y su máximo, no los puntos actuales
+        -- someone else's link: only the rank (from the spellID) and its max are known, not the current points
         frame.rank:SetText(data.rankName .. " · " .. T.MAX .. " " .. (data.max or 0))
         frame.bar.fill:Hide(); frame.bar.shine:Hide()
     else
@@ -1644,7 +1644,7 @@ function ns.ShowData(sender, data)
     updateDetail()
 end
 
--- recargar nombres de objeto cuando el cliente los descargue
+-- reload item names when the client downloads them
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 pcall(ev.RegisterEvent, ev, "ITEM_DATA_LOAD_RESULT")

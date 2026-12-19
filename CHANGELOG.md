@@ -1,6 +1,9 @@
 # Changelog
 
 ## 1.0.7
+- English by default: all texts, code comments, tests and documentation are in English. Spanish (esES / esMX) is kept as a localization.
+- Commands: the English forms are documented (`/cf search`, `view`, `minimap`, `realm`, `channel`); the Spanish words (`buscar`, `ver`, `minimapa`, `reino`, `canal`) remain as aliases. The old `/rec` alias was removed.
+- Repository cleanup before publishing: mockups, personal scripts and internal notes were removed from the repository.
 - Renamed for release: the addon is now called "CrossRealm Crafters" (previously "Crafter Finder"). Only the visible name changed (.toc title, window and chat texts, README). The folder, saved variables (`CrafterFinderDB`), addon-message prefix and hidden channel are unchanged, so saved data and compatibility with 1.0.x players are kept.
 
 ## 1.0.6
