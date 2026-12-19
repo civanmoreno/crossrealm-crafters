@@ -4,7 +4,7 @@
 - English by default: all texts, code comments, tests and documentation are in English. Spanish (esES / esMX) is kept as a localization.
 - Commands: the English forms are documented (`/cf search`, `view`, `minimap`, `realm`, `channel`); the Spanish words (`buscar`, `ver`, `minimapa`, `reino`, `canal`) remain as aliases. The old `/rec` alias was removed.
 - Repository cleanup before publishing: mockups, personal scripts and internal notes were removed from the repository.
-- Renamed for release: the addon is now called "CrossRealm Crafters" (previously "Crafter Finder"). Only the visible name changed (.toc title, window and chat texts, README). The folder, saved variables (`CrafterFinderDB`), addon-message prefix and hidden channel are unchanged, so saved data and compatibility with 1.0.x players are kept.
+- Renamed for release: the addon is now called "CrossRealm Crafters". Only the visible name changed (.toc title, window and chat texts, README). The folder, saved variables (`CrafterFinderDB`), addon-message prefix and hidden channel are unchanged, so saved data and compatibility with 1.0.x players are kept.
 
 ## 1.0.6
 - Release: a GitHub Actions workflow builds the addon zip and publishes a GitHub Release when a v* tag is pushed. Install instructions added to the README. Project links point to https://github.com/civanmoreno/crossrealm-crafters.
@@ -24,18 +24,18 @@
 - Fix: secondary professions (Cooking, First Aid) were missing or empty in your own recipes window. Tabs no longer skip professions by position (it varies by client), the parent profession name is used, and recipes are saved even if the game omits the learned flag.
 
 ## 1.0.1
-- Renamed the addon from "Recetario" to "Crafter Finder" (folder, .toc, texts, globals, addon-message prefix and hidden channel).
+- Renamed the addon (folder, .toc, texts, globals, addon-message prefix and hidden channel).
 - Commands: `/cf` and `/crafterfinder` (`/rec` kept as an alias).
 - Saved data is migrated automatically from `RecetarioDB` to `CrafterFinderDB`.
 
 ## 1.0.0
 First public release.
-- Clicking a profession link in chat opens Crafter Finder's own window with that player's recipes (no need to open the native profession window).
+- Clicking a profession link in chat opens the addon's own window with that player's recipes (no need to open the native profession window).
 - Your own recipes are saved automatically for every profession, with a tab per profession.
 - Crafter search: find players who can craft something, with profession filter and "view recipes".
 - Minimap button (left click: crafter search, right click: your recipes, drag to move, `/cf minimapa` to hide).
 - Cache of other players' recipes, shown with a notice and date when the owner is offline.
-- Players from other home realms: reached through hidden addon messages (the other player needs Crafter Finder).
+- Players from other home realms: reached through hidden addon messages (the other player needs the addon).
 - Safety limits on incoming messages, searches, replies and saved data.
 - Removed all debug/diagnostic code (`/cf log`, `/cf diag`, detailed logs).
 

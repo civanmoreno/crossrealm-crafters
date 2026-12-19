@@ -1,7 +1,5 @@
 # CrossRealm Crafters
 
-*(Formerly "Crafter Finder". The folder and saved data keep the old internal name `CrafterFinder`.)*
-
 World of Warcraft addon (WoW Forever / Interface 16001) that shows other players' profession recipes in its own clean window when you click their profession link in chat, lets you search for crafters, and keeps your own recipes ready to share.
 
 ## What it does
