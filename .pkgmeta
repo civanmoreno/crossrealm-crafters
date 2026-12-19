@@ -3,6 +3,7 @@ package-as: CrafterFinder
 ignore:
   - tests
   - maqueta
+  - curseforge
   - NOTAS.md
   - .gitignore
   - "*.png"

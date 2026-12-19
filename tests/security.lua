@@ -1,5 +1,5 @@
--- Pruebas de seguridad de Crafter Finder con la API de WoW simulada (lua5.1).
--- Uso: lua5.1 tests/security.lua <carpeta Crafter Finder>     (sale con código 1 si algo falla)
+-- Pruebas de seguridad de CrossRealm Crafters con la API de WoW simulada (lua5.1).
+-- Uso: lua5.1 tests/security.lua <carpeta CrossRealm Crafters>     (sale con código 1 si algo falla)
 -- Todo lo que llega por la red (susurro o canal CrafterFinderNet) se trata como no confiable.
 local ROOT = arg and arg[1] or "CrafterFinder"
 local FILES = { "Core.lua", "UI.lua", "Minimap.lua" }
@@ -791,7 +791,7 @@ group("9d fallo: el error se ve dentro de la ventana (qué pasó y qué hacer) y
     local st = ns.LoadState()
     check(st.status == "error", "estado = error (" .. tostring(st.status) .. ")")
     check(st.title == ns.L.FAIL_TITLE, "título del error")
-    check(st.detail:find("Alice", 1, true) and st.detail:find("instale Crafter Finder", 1, true) and st.detail:find("grupo o hermandad", 1, true),
+    check(st.detail:find("Alice", 1, true) and st.detail:find("instale CrossRealm Crafters", 1, true) and st.detail:find("grupo o hermandad", 1, true),
         "explica qué pasó y qué puede hacer el usuario")
     check(not chatHas("no se pudieron obtener"), "con la ventana visible el fallo NO sale en el chat")
     check(shownN == 0, "no se muestra nada")
@@ -804,11 +804,11 @@ group("9d fallo: el error se ve dentro de la ventana (qué pasó y qué hacer) y
     advance(40)
     check(#SENT > sent0, "se repite la petición por addon")
     check(ns.LoadState().status == "error", "y vuelve a fallar con su error")
-    -- el otro tiene Crafter Finder pero sin datos de esa profesión (E)
+    -- el otro tiene CrossRealm Crafters pero sin datos de esa profesión (E)
     clickLink(LINK_ALICE); advance(5)
     deliver(envelope(chanNonce(), "E^nodata"), "CHANNEL", "Alice-Realm")   -- (por susurro con el reino desconocido se ignora)
     st = ns.LoadState()
-    check(st.status == "error" and st.detail:find("tiene Crafter Finder", 1, true), "«sin datos» (E) también se explica en la ventana")
+    check(st.status == "error" and st.detail:find("tiene CrossRealm Crafters", 1, true), "«sin datos» (E) también se explica en la ventana")
     -- respuesta interrumpida
     clickLink(LINK_ALICE); advance(5)
     local msgs = mkReply({ recs = { "1^1^2^100^Receta 1^900:2", "2^1^1^101^Receta 2^901:1" }, size = 20, sid = "9002" })
@@ -826,13 +826,13 @@ group("9g avisos de progreso fuera del chat salvo /cf chat (v0.10.4)", function(
     advance(5)
     local noisy = false
     for _, l in ipairs(CHAT) do if l:find("CrafterFinder", 1, true) then noisy = true end end
-    check(not noisy, "sin /cf chat no hay avisos de Crafter Finder en el chat: " .. table.concat(CHAT, " | "))
+    check(not noisy, "sin /cf chat no hay avisos de CrossRealm Crafters en el chat: " .. table.concat(CHAT, " | "))
     check(not CrafterFinderDB.chat, "/cf chat desactivado por defecto")
     SlashCmdList.CRAFTERFINDER("chat")
     check(CrafterFinderDB.chat == true, "/cf chat lo activa")
     CHAT = {}
     clickLink(LINK_ALICE); advance(5)
-    check(chatHas("Crafter Finder:"), "con /cf chat vuelven los mensajes detallados")
+    check(chatHas("CrossRealm Crafters:"), "con /cf chat vuelven los mensajes detallados")
     SlashCmdList.CRAFTERFINDER("chat")
     check(not CrafterFinderDB.chat, "/cf chat lo desactiva")
     -- fallo definitivo con la ventana cerrada: una sola línea gris discreta
@@ -1123,7 +1123,7 @@ group("10c sin respuestas: «Nadie ha respondido» al terminar; respuestas tard�
     local nonce = searchNonce()
     advance(13)
     check(ns.SearchState().status == "done" and ns.SearchState().n == 0, "búsqueda terminada sin resultados")
-    check(anyText("Nadie ha respondido"), "mensaje claro de que nadie respondió (solo con Crafter Finder; otro reino)")
+    check(anyText("Nadie ha respondido"), "mensaje claro de que nadie respondió (solo con CrossRealm Crafters; otro reino)")
     deliver(envelope(nonce, resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
     check(ns.SearchState().n == 0, "respuesta tardía (fuera de ventana) ignorada")
     -- sin canal ni hermandad ni grupo
@@ -1341,7 +1341,7 @@ group("12a Intro busca; el filtro de profesión, Limpiar, «Ver recetas» y la b
     noErrors("panel gráfico")
 end)
 
--- 11) (v0.11.1) fallback: el otro no tiene Crafter Finder / no responde → se abre la ventana NATIVA de Blizzard
+-- 11) (v0.11.1) fallback: el otro no tiene CrossRealm Crafters / no responde → se abre la ventana NATIVA de Blizzard
 local function origTradeCalls()
     local n = 0
     for _, c in ipairs(ORIG_CALLS) do if c.link == LINK_ALICE and c.button == "LeftButton" then n = n + 1 end end
@@ -1361,12 +1361,12 @@ group("11a sin respuesta del otro jugador: se llama de nuevo al manejador origin
     advance(40)
     check(origTradeCalls() == 2, "sin respuesta: segunda llamada al original (ventana nativa) = " .. origTradeCalls())
     check(alpha == 1 and mouse == true, "la ventana nativa vuelve a ser visible y clicable")
-    check(ns.WindowShown() == false, "la ventana de Crafter Finder se cierra para no tapar la nativa")
+    check(ns.WindowShown() == false, "la ventana de CrossRealm Crafters se cierra para no tapar la nativa")
     check(shownN == 0, "no se muestran datos falsos")
     noErrors("fallback nativo")
     ProfessionsFrame = nil
 end)
-group("11b el otro tiene Crafter Finder pero responde «sin datos» (E): también se abre la ventana nativa", function()
+group("11b el otro tiene CrossRealm Crafters pero responde «sin datos» (E): también se abre la ventana nativa", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
     clickLink(LINK_ALICE); advance(5)
     local c0 = origTradeCalls()
@@ -1448,7 +1448,7 @@ group("13a botón del minimapa: clics, arrastre, tooltip, ocultar con /cf minima
     -- clic izquierdo: abre el buscador; otra vez: lo cierra
     b.scripts.OnClick(b, "LeftButton")
     check(CrafterFinderFinder and CrafterFinderFinder:IsShown() and ns.FinderShown(), "clic izquierdo abre el panel de buscar artesanos")
-    check(CrafterFinderFrame:IsShown(), "…y la ventana de Crafter Finder")
+    check(CrafterFinderFrame:IsShown(), "…y la ventana de CrossRealm Crafters")
     b.scripts.OnClick(b, "LeftButton")
     check(not CrafterFinderFrame:IsShown() and not CrafterFinderFinder:IsShown(), "segundo clic izquierdo lo cierra")
     check(ns.SearchState().status == "idle", "cerrar no deja búsquedas en curso")
@@ -1483,7 +1483,7 @@ group("13a botón del minimapa: clics, arrastre, tooltip, ocultar con /cf minima
     SlashCmdList.CRAFTERFINDER("minimapa")
     check(CrafterFinderDB.minimap.hide == false and CrafterFinderMinimapButton:IsShown(), "/cf minimapa lo vuelve a mostrar")
     -- menú de addons
-    check(COMPARTMENT and COMPARTMENT.text == "Crafter Finder" and type(COMPARTMENT.func) == "function", "registrado en el menú de addons")
+    check(COMPARTMENT and COMPARTMENT.text == "CrossRealm Crafters" and type(COMPARTMENT.func) == "function", "registrado en el menú de addons")
     COMPARTMENT.func(nil, { buttonName = "LeftButton" })
     check(CrafterFinderFinder:IsShown(), "el menú de addons abre el buscador")
     noErrors("minimapa")

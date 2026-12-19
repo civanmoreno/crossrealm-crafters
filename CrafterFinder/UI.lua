@@ -1,4 +1,4 @@
--- Crafter Finder: ventana de recetas. Estilo minimalista oscuro (fondo SÓLIDO) con acentos dorados suaves.
+-- CrossRealm Crafters: ventana de recetas. Estilo minimalista oscuro (fondo SÓLIDO) con acentos dorados suaves.
 -- Todo dibujado con texturas de color (sin marcos de Blizzard); lista con ScrollBox.
 -- Estructura: cabecera (jugador | profesión) · columna izquierda (buscador, filtros, lista)
 -- · panel derecho (tarjeta del objeto, información, reactivos) · pie (contador y acciones).
@@ -12,13 +12,13 @@ local T = es and {
     LOADING = "Cargando recetas", WAITING = "Esperando respuesta… %d s", CHUNKS = "Trozos recibidos: %d de %d",
     CANCEL = "Cancelar", RETRY = "Reintentar", CLOSE = "Cerrar",
     FIND = "Buscar artesanos", FTITLE = "Buscar artesanos",
-    FSUB = "Escribe una profesión o un objeto («encantamiento», «capa»). Se pregunta en vivo a los jugadores conectados con Crafter Finder.",
+    FSUB = "Escribe una profesión o un objeto («encantamiento», «capa»). Se pregunta en vivo a los jugadores conectados con CrossRealm Crafters.",
     FPLACE = "Profesión, objeto o receta", FGO = "Buscar", FBACK = "Volver a las recetas",
     FSEARCHING = "Buscando… %d respuestas", FSEARCHING1 = "Buscando… 1 respuesta", FFOUND = "%d artesanos encontrados",
     FFOUND1 = "1 artesano encontrado", FIDLE = "Escribe al menos 2 letras y pulsa Intro.",
     FSHORT = "Escribe al menos 2 letras.", FCOOL = "Espera unos segundos entre búsquedas.",
-    FNOBODY = "Nadie ha respondido.\n\nSolo responden jugadores conectados que tengan Crafter Finder y alguna profesión con coincidencias. Puede que la búsqueda no llegue a jugadores de otro reino de origen.",
-    FNOROUTE = "No hay por dónde preguntar.\n\nLa búsqueda usa el canal oculto de Crafter Finder, la hermandad y el grupo, y ahora no hay ninguno disponible. Prueba de nuevo en unos segundos.",
+    FNOBODY = "Nadie ha respondido.\n\nSolo responden jugadores conectados que tengan CrossRealm Crafters y alguna profesión con coincidencias. Puede que la búsqueda no llegue a jugadores de otro reino de origen.",
+    FNOROUTE = "No hay por dónde preguntar.\n\nLa búsqueda usa el canal oculto de CrossRealm Crafters, la hermandad y el grupo, y ahora no hay ninguno disponible. Prueba de nuevo en unos segundos.",
     FRECIPES = "%d recetas", FHINT = "Clic en un resultado o en «Ver recetas» para abrir su profesión · rueda del ratón para ver más",
     FCLEAR = "Limpiar", FVIEW = "Ver recetas", FFOUNDF = "%d de %d artesanos (filtrados por profesión)",
     FNOFILTER = "Ningún artesano de esa profesión.\n\nElige «Todas» para ver el resto de resultados.",
@@ -33,13 +33,13 @@ local T = es and {
     LOADING = "Loading recipes", WAITING = "Waiting for a reply… %d s", CHUNKS = "Chunks received: %d of %d",
     CANCEL = "Cancel", RETRY = "Retry", CLOSE = "Close",
     FIND = "Find crafters", FTITLE = "Find crafters",
-    FSUB = "Type a profession or an item (\"enchanting\", \"cloak\"). Players online with Crafter Finder are asked live.",
+    FSUB = "Type a profession or an item (\"enchanting\", \"cloak\"). Players online with CrossRealm Crafters are asked live.",
     FPLACE = "Profession, item or recipe", FGO = "Search", FBACK = "Back to recipes",
     FSEARCHING = "Searching… %d replies", FSEARCHING1 = "Searching… 1 reply", FFOUND = "%d crafters found",
     FFOUND1 = "1 crafter found", FIDLE = "Type at least 2 letters and press Enter.",
     FSHORT = "Type at least 2 letters.", FCOOL = "Wait a few seconds between searches.",
-    FNOBODY = "Nobody replied.\n\nOnly online players running Crafter Finder with a matching profession answer. The search may not reach players from another home realm.",
-    FNOROUTE = "Nowhere to ask.\n\nThe search uses Crafter Finder's hidden channel, your guild and your group, and none is available right now. Try again in a few seconds.",
+    FNOBODY = "Nobody replied.\n\nOnly online players running CrossRealm Crafters with a matching profession answer. The search may not reach players from another home realm.",
+    FNOROUTE = "Nowhere to ask.\n\nThe search uses CrossRealm Crafters's hidden channel, your guild and your group, and none is available right now. Try again in a few seconds.",
     FRECIPES = "%d recipes", FHINT = "Click a result or \"View recipes\" to open their profession · mouse wheel for more",
     FCLEAR = "Clear", FVIEW = "View recipes", FFOUNDF = "%d of %d crafters (filtered by profession)",
     FNOFILTER = "No crafters with that profession.\n\nPick \"All\" to see the other results.",
@@ -1575,7 +1575,7 @@ function ns.LoadFail(title, detail)
 end
 
 function ns.LoadActive() return ld.status == "loading" end
--- cierra la ventana de Crafter Finder (p. ej. antes de dejar abrir la ventana nativa de Blizzard)
+-- cierra la ventana de CrossRealm Crafters (p. ej. antes de dejar abrir la ventana nativa de Blizzard)
 function ns.HideWindow() if frame and frame:IsShown() then frame:Hide() end end
 function ns.WindowShown() return frame ~= nil and frame:IsShown() and true or false end
 function ns.LoadState()

@@ -30,7 +30,7 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           awk -v v="$VERSION" '/^## /{p=($2==v);next} p' CHANGELOG.md > notes.md
-          [ -s notes.md ] || echo "Crafter Finder ${VERSION}" > notes.md
+          [ -s notes.md ] || echo "CrossRealm Crafters ${VERSION}" > notes.md
           cat notes.md
 
       - name: Create GitHub Release
@@ -38,4 +38,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "$GITHUB_REF_NAME" "CrafterFinder-${GITHUB_REF_NAME#v}.zip" \
-            --title "Crafter Finder ${GITHUB_REF_NAME}" --notes-file notes.md
+            --title "CrossRealm Crafters ${GITHUB_REF_NAME}" --notes-file notes.md

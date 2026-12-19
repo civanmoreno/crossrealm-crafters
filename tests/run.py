@@ -192,7 +192,7 @@ click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
 drain(); drain()
 local sawFail, sawQ = false, false
 local nMsg = 0
-for i = CHAT_N, #CHAT do if CHAT[i] and CHAT[i]:find("Crafter Finder: no se pudieron") then nMsg = nMsg + 1 end end
+for i = CHAT_N, #CHAT do if CHAT[i] and CHAT[i]:find("CrossRealm Crafters: no se pudieron") then nMsg = nMsg + 1 end end
 assert(nMsg == 1, "un solo mensaje de error, hubo " .. nMsg)
 for i = CHAT_N, #CHAT do if CHAT[i] and (CHAT[i]:find("Probando el respaldo") or CHAT[i]:find("no responde")) then error("mensaje antiguo: " .. CHAT[i]) end end
 for i = CHAT_N, #CHAT do if CHAT[i] and CHAT[i]:find("no se pudieron obtener") then sawFail = true end end
@@ -394,14 +394,14 @@ C_TradeSkillUI.GetChildProfessionInfo = nil
 C_TradeSkillUI.GetProfessionInfoBySkillLineID = nil
 C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 171, professionName = "Alquimia", skillLevel = 412, maxSkillLevel = 450} end
 CrafterFinderDB.cache = {}
--- la ventana de Crafter Finder se abre por la API del juego
+-- la ventana de CrossRealm Crafters se abre por la API del juego
 CrafterFinderDB.cache = {}
 LINKED = false; ORIG_SET = function() LINKED = true end
 LINKRECS = linkB
 click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alquimia]", "LeftButton")
 ev(nil, "TRADE_SKILL_LIST_UPDATE")
 drain()
-assert(CrafterFinderDB.cache["Alice|alquimia"] and #CrafterFinderDB.cache["Alice|alquimia"].recipes == 40, "Crafter Finder se abre por la API")
+assert(CrafterFinderDB.cache["Alice|alquimia"] and #CrafterFinderDB.cache["Alice|alquimia"].recipes == 40, "CrossRealm Crafters se abre por la API")
 assert(SlashCmdList.CRAFTERFINDER and CrafterFinderDB.diag == nil and CrafterFinderDB.log == nil, "sin registros de depuración")
 print("interceptación OK")
 -- información del objeto: datos aún no en caché y luego disponibles
@@ -661,7 +661,7 @@ do
   local n2 = #CHAT
   SlashCmdList.CRAFTERFINDER("reino")
   o = lastChat(n2)
-  assert(o:find("reino de origen 6922", 1, true) and o:find("otro reino de origen: solo funciona si tiene Crafter Finder", 1, true), "otro reino: " .. o)
+  assert(o:find("reino de origen 6922", 1, true) and o:find("otro reino de origen: solo funciona si tiene CrossRealm Crafters", 1, true), "otro reino: " .. o)
   -- por nombre, conocido por el chat, con nombre de reino
   UnitExists = function() return false end
   ev(nil, "CHAT_MSG_SAY", "hola", "Kai-Zul'jin", "", "", "", "", "", 0, "", "", 91, "Player-6934-KAI")

@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.7
+- Renamed for release: the addon is now called "CrossRealm Crafters" (previously "Crafter Finder"). Only the visible name changed (.toc title, window and chat texts, README). The folder, saved variables (`CrafterFinderDB`), addon-message prefix and hidden channel are unchanged, so saved data and compatibility with 1.0.x players are kept.
+
 ## 1.0.6
 - Release: a GitHub Actions workflow builds the addon zip and publishes a GitHub Release when a v* tag is pushed. Install instructions added to the README. Project links point to https://github.com/civanmoreno/crafterfinder.
 

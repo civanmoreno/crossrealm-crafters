@@ -1,4 +1,4 @@
--- Crafter Finder: datos, captura de recetas propias y protocolo por mensajes ocultos de addon.
+-- CrossRealm Crafters: datos, captura de recetas propias y protocolo por mensajes ocultos de addon.
 local ADDON, ns = ...
 _G.CrafterFinderNS = ns
 
@@ -22,70 +22,70 @@ local MAX_CACHE_TIMERS = 3    -- respuestas de caché programadas a la vez
 
 local es = (GetLocale() or ""):sub(1, 2) == "es"
 local L = es and {
-    LOADING = "Crafter Finder: recibiendo recetas de %s… (%d/%d)",
-    LOADED = "Crafter Finder: recibidas %d recetas de %s.",
-    LOADED_CACHE = "Crafter Finder: recibidas %d recetas de %s DE CACHÉ (las envió %s; datos del %s, puede que ya no estén al día).",
+    LOADING = "CrossRealm Crafters: recibiendo recetas de %s… (%d/%d)",
+    LOADED = "CrossRealm Crafters: recibidas %d recetas de %s.",
+    LOADED_CACHE = "CrossRealm Crafters: recibidas %d recetas de %s DE CACHÉ (las envió %s; datos del %s, puede que ya no estén al día).",
     NOTICE_CACHE = "DATOS DE CACHÉ: los envió %s (no el dueño). Guardados el %s; pueden no estar al día.",
     NOTICE_OLD = "DATOS ANTIGUOS: guardados el %s de una consulta anterior; pueden no estar al día.",
-    NO_ADDON = "Crafter Finder: no se pudieron obtener las recetas de %s (el servidor no devolvió datos y no tiene Crafter Finder). Inténtalo de nuevo.",
-    API_ASK = "Crafter Finder: pidiendo al juego las recetas de %s…",
-    API_OK = "Crafter Finder: el juego devolvió %d recetas de %s (sin necesitar su addon).",
-    API_FAIL = "Crafter Finder: el servidor no devolvió datos de la profesión de %s. Probando el respaldo por mensajes de addon (solo funciona si tiene Crafter Finder).",
-    NO_DATA = "Crafter Finder: %s aún no ha abierto su profesión con el addon. No hay más vías para ver sus recetas.",
-    NO_OWN = "Crafter Finder: abre una de tus profesiones para guardar tus recetas.",
-    SAVED = "Crafter Finder: guardadas %d recetas de %s.",
-    HELP = "Crafter Finder: /cf (mis recetas) · /cf buscar texto (buscar artesanos) · /cf minimapa (botón del minimapa) · /cf ver Nombre · /cf reino [Nombre] · /cf canal (canal oculto) · /cf chat (mensajes detallados) · /cf debug (diagnóstico)",
+    NO_ADDON = "CrossRealm Crafters: no se pudieron obtener las recetas de %s (el servidor no devolvió datos y no tiene CrossRealm Crafters). Inténtalo de nuevo.",
+    API_ASK = "CrossRealm Crafters: pidiendo al juego las recetas de %s…",
+    API_OK = "CrossRealm Crafters: el juego devolvió %d recetas de %s (sin necesitar su addon).",
+    API_FAIL = "CrossRealm Crafters: el servidor no devolvió datos de la profesión de %s. Probando el respaldo por mensajes de addon (solo funciona si tiene CrossRealm Crafters).",
+    NO_DATA = "CrossRealm Crafters: %s aún no ha abierto su profesión con el addon. No hay más vías para ver sus recetas.",
+    NO_OWN = "CrossRealm Crafters: abre una de tus profesiones para guardar tus recetas.",
+    SAVED = "CrossRealm Crafters: guardadas %d recetas de %s.",
+    HELP = "CrossRealm Crafters: /cf (mis recetas) · /cf buscar texto (buscar artesanos) · /cf minimapa (botón del minimapa) · /cf ver Nombre · /cf reino [Nombre] · /cf canal (canal oculto) · /cf chat (mensajes detallados) · /cf debug (diagnóstico)",
     LOAD_GAME = "Pidiendo al juego…", LOAD_ADDON = "Preguntando a %s por el addon…",
     LOAD_RECV = "Recibiendo las recetas de %s…",
     FAIL_TITLE = "No se pudieron obtener las recetas",
-    FAIL_NOADDON = "El servidor no devolvió datos de %s y no respondió por el addon.\n\nQué puedes hacer: pídele que instale Crafter Finder (y abra su profesión una vez), o haz grupo o hermandad con %s y pulsa Reintentar.",
-    FAIL_NODATA = "%s tiene Crafter Finder, pero aún no ha abierto esa profesión con el addon.\n\nQué puedes hacer: pídele que abra su profesión una vez y pulsa Reintentar.",
+    FAIL_NOADDON = "El servidor no devolvió datos de %s y no respondió por el addon.\n\nQué puedes hacer: pídele que instale CrossRealm Crafters (y abra su profesión una vez), o haz grupo o hermandad con %s y pulsa Reintentar.",
+    FAIL_NODATA = "%s tiene CrossRealm Crafters, pero aún no ha abierto esa profesión con el addon.\n\nQué puedes hacer: pídele que abra su profesión una vez y pulsa Reintentar.",
     FAIL_STALL = "La respuesta de %s se interrumpió (llegaron %d de %d trozos).\n\nQué puedes hacer: pulsa Reintentar; si se repite, haz grupo o hermandad con esa persona.",
     REALM_WORD = "reino de origen", REALM_WORD_SHORT = "Reino de origen",
     REALM_SAME_SHORT = "igual que el tuyo", REALM_DIFF_SHORT = "distinto del tuyo (%s)",
     REALM_SAME_NOTE = "mismo reino de origen que el tuyo", REALM_DIFF_NOTE = "otro reino de origen (el tuyo es %s)",
-    REALM_NOTICE = "Crafter Finder: %s: %s%s.",
-    REALM_OWN = "Crafter Finder: tu %s.",
-    REALM_NO_OWN = "Crafter Finder: no se pudo leer tu GUID.",
-    REALM_HINT = "Crafter Finder: selecciona a un jugador o escribe /cf reino Nombre.",
-    REALM_UNKNOWN = "Crafter Finder: no conozco el GUID de %s (necesito verlo en el chat, el grupo, como objetivo o haber abierto su enlace).",
-    REALM_SELF = "Crafter Finder: ese eres tú.",
-    REALM_OTHER = "Crafter Finder: %s: %s — %s",
+    REALM_NOTICE = "CrossRealm Crafters: %s: %s%s.",
+    REALM_OWN = "CrossRealm Crafters: tu %s.",
+    REALM_NO_OWN = "CrossRealm Crafters: no se pudo leer tu GUID.",
+    REALM_HINT = "CrossRealm Crafters: selecciona a un jugador o escribe /cf reino Nombre.",
+    REALM_UNKNOWN = "CrossRealm Crafters: no conozco el GUID de %s (necesito verlo en el chat, el grupo, como objetivo o haber abierto su enlace).",
+    REALM_SELF = "CrossRealm Crafters: ese eres tú.",
+    REALM_OTHER = "CrossRealm Crafters: %s: %s — %s",
     REALM_SAME_FULL = "mismo reino de origen: el enlace normal debería abrir",
-    REALM_DIFF_FULL = "otro reino de origen: solo funciona si tiene Crafter Finder",
+    REALM_DIFF_FULL = "otro reino de origen: solo funciona si tiene CrossRealm Crafters",
     REALM_TIP = "Reino de origen %s",
 } or {
-    LOADING = "Crafter Finder: receiving recipes from %s… (%d/%d)",
-    LOADED = "Crafter Finder: received %d recipes from %s.",
-    LOADED_CACHE = "Crafter Finder: received %d recipes of %s FROM CACHE (sent by %s; data from %s, may be outdated).",
+    LOADING = "CrossRealm Crafters: receiving recipes from %s… (%d/%d)",
+    LOADED = "CrossRealm Crafters: received %d recipes from %s.",
+    LOADED_CACHE = "CrossRealm Crafters: received %d recipes of %s FROM CACHE (sent by %s; data from %s, may be outdated).",
     NOTICE_CACHE = "CACHED DATA: sent by %s (not the owner). Saved %s; may be outdated.",
     NOTICE_OLD = "OLD DATA: saved %s from an earlier lookup; may be outdated.",
-    NO_ADDON = "Crafter Finder: could not get %s's recipes (the server returned no data and they don't run Crafter Finder). Try again.",
-    API_ASK = "Crafter Finder: asking the game for %s's recipes…",
-    API_OK = "Crafter Finder: the game returned %d recipes of %s (no addon needed).",
-    API_FAIL = "Crafter Finder: the server returned no profession data for %s. Trying the addon-message fallback (only works if they run Crafter Finder).",
-    NO_DATA = "Crafter Finder: %s has not opened their profession with the addon yet. No other way to see their recipes.",
-    NO_OWN = "Crafter Finder: open one of your professions to save your recipes.",
-    SAVED = "Crafter Finder: saved %d recipes of %s.",
-    HELP = "Crafter Finder: /cf (my recipes) · /cf search text (find crafters) · /cf view Name · /cf reino [Name] (home realm) · /cf chat (verbose chat messages)",
+    NO_ADDON = "CrossRealm Crafters: could not get %s's recipes (the server returned no data and they don't run CrossRealm Crafters). Try again.",
+    API_ASK = "CrossRealm Crafters: asking the game for %s's recipes…",
+    API_OK = "CrossRealm Crafters: the game returned %d recipes of %s (no addon needed).",
+    API_FAIL = "CrossRealm Crafters: the server returned no profession data for %s. Trying the addon-message fallback (only works if they run CrossRealm Crafters).",
+    NO_DATA = "CrossRealm Crafters: %s has not opened their profession with the addon yet. No other way to see their recipes.",
+    NO_OWN = "CrossRealm Crafters: open one of your professions to save your recipes.",
+    SAVED = "CrossRealm Crafters: saved %d recipes of %s.",
+    HELP = "CrossRealm Crafters: /cf (my recipes) · /cf search text (find crafters) · /cf view Name · /cf reino [Name] (home realm) · /cf chat (verbose chat messages)",
     LOAD_GAME = "Asking the game…", LOAD_ADDON = "Asking %s through the addon…",
     LOAD_RECV = "Receiving %s's recipes…",
     FAIL_TITLE = "Could not get the recipes",
-    FAIL_NOADDON = "The server returned no data for %s and they did not answer through the addon.\n\nWhat you can do: ask them to install Crafter Finder (and open their profession once), or group up or join a guild with %s and press Retry.",
-    FAIL_NODATA = "%s runs Crafter Finder but has not opened that profession with the addon yet.\n\nWhat you can do: ask them to open their profession once and press Retry.",
+    FAIL_NOADDON = "The server returned no data for %s and they did not answer through the addon.\n\nWhat you can do: ask them to install CrossRealm Crafters (and open their profession once), or group up or join a guild with %s and press Retry.",
+    FAIL_NODATA = "%s runs CrossRealm Crafters but has not opened that profession with the addon yet.\n\nWhat you can do: ask them to open their profession once and press Retry.",
     FAIL_STALL = "%s's reply was interrupted (%d of %d chunks arrived).\n\nWhat you can do: press Retry; if it keeps happening, group up or join a guild with them.",
     REALM_WORD = "home realm", REALM_WORD_SHORT = "Home realm",
     REALM_SAME_SHORT = "same as yours", REALM_DIFF_SHORT = "different from yours (%s)",
     REALM_SAME_NOTE = "same home realm as yours", REALM_DIFF_NOTE = "other home realm (yours is %s)",
-    REALM_NOTICE = "Crafter Finder: %s: %s%s.",
-    REALM_OWN = "Crafter Finder: your %s.",
-    REALM_NO_OWN = "Crafter Finder: could not read your GUID.",
-    REALM_HINT = "Crafter Finder: target a player or type /cf reino Name.",
-    REALM_UNKNOWN = "Crafter Finder: I don't know %s's GUID (I need to see them in chat, group, as target, or have opened their link).",
-    REALM_SELF = "Crafter Finder: that is you.",
-    REALM_OTHER = "Crafter Finder: %s: %s — %s",
+    REALM_NOTICE = "CrossRealm Crafters: %s: %s%s.",
+    REALM_OWN = "CrossRealm Crafters: your %s.",
+    REALM_NO_OWN = "CrossRealm Crafters: could not read your GUID.",
+    REALM_HINT = "CrossRealm Crafters: target a player or type /cf reino Name.",
+    REALM_UNKNOWN = "CrossRealm Crafters: I don't know %s's GUID (I need to see them in chat, group, as target, or have opened their link).",
+    REALM_SELF = "CrossRealm Crafters: that is you.",
+    REALM_OTHER = "CrossRealm Crafters: %s: %s — %s",
     REALM_SAME_FULL = "same home realm: the normal link should open",
-    REALM_DIFF_FULL = "other home realm: only works if they run Crafter Finder",
+    REALM_DIFF_FULL = "other home realm: only works if they run CrossRealm Crafters",
 }
 ns.L = L
 
@@ -1227,7 +1227,7 @@ function ns.Search(text)
     local msg = "S^" .. clean(q)
     if useChan then enqueue(envelope("-", nonce, msg), nil, true) end
     for _, dist in ipairs(routes) do enqueue(envelope("-", nonce, msg), nil, dist) end
-    note(("Crafter Finder: buscando «%s»…"):format(q))
+    note(("CrossRealm Crafters: buscando «%s»…"):format(q))
     C_Timer.After(SEARCH_WINDOW, function()
         if curSearch == s and s.status == "searching" then
             s.status = "done"
@@ -1906,7 +1906,7 @@ local function finishApi(try, reason)
     return false
 end
 
--- Devuelve true si el clic queda atendido por Crafter Finder.
+-- Devuelve true si el clic queda atendido por CrossRealm Crafters.
 local function startApi(link, text, target, hint, guid, skillLine, orig, self)
     local try = { target = target, hint = hint, guid = guid, skillLine = skillLine, link = link, t = GetTime() }
     try.spellID = tonumber(tostring(link):match("^trade:[^:]+:(%d+)"))
@@ -1960,12 +1960,12 @@ local function startApi(link, text, target, hint, guid, skillLine, orig, self)
         end
         if ns.LoadStep then pcall(ns.LoadStep, L.LOAD_ADDON:format(plain(shortName(target), 40))) end
         -- sin aviso aquí: ns.Request prueba el respaldo por addon y, solo si tampoco responde, dice un único mensaje
-        -- si el otro no responde / no tiene Crafter Finder, se deja abrir la ventana nativa de Blizzard
+        -- si el otro no responde / no tiene CrossRealm Crafters, se deja abrir la ventana nativa de Blizzard
         local expectSeq = reqSeq + 1   -- ns.Request numera la petición del respaldo con reqSeq+1
         local function nativeFallback()
             if db and db.noNativeFallback then return end   -- solo para pruebas: dejar visible el panel de error
             if expectSeq ~= reqSeq or not orig then return end   -- un clic nuevo o cancelar la anularon
-            pcall(function() if ns.HideWindow then ns.HideWindow() end end)   -- cerrar la ventana de Crafter Finder cancela la petición
+            pcall(function() if ns.HideWindow then ns.HideWindow() end end)   -- cerrar la ventana de CrossRealm Crafters cancela la petición
             showNative()
             local okc, errc = pcall(ns.SecureCall, orig, self, link, text, "LeftButton")
         end
@@ -1985,7 +1985,7 @@ function ns.OnApiEvent(event)
         end
     end
 end
--- true si el clic queda atendido por Crafter Finder (no se llama al original)
+-- true si el clic queda atendido por CrossRealm Crafters (no se llama al original)
 local function handleTradeLink(link, text, button, orig, self)
     if type(link) ~= "string" or not link:find("^trade:") then return false end
     local target, hint, guid, skillLine, spellID = parseTradeLink(link, text)
@@ -2093,7 +2093,7 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         reg(ns.PREFIX)
         local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
         ns.version = (getMeta and getMeta(ADDON, "Version")) or "?"
-        note("Crafter Finder v" .. ns.version .. " cargado")
+        note("CrossRealm Crafters v" .. ns.version .. " cargado")
         C_Timer.After(6, ns.QueueScrape)
         C_Timer.After(14, function() if ns.AutoLoadMissing then ns.AutoLoadMissing() end end)
         wrapAllChatFrames()
@@ -2150,31 +2150,31 @@ SlashCmdList.CRAFTERFINDER = function(msg)
         ns.ShowOwn()
     elseif cmd == "chat" then
         if CrafterFinderDB then CrafterFinderDB.chat = not CrafterFinderDB.chat end
-        say(CrafterFinderDB and CrafterFinderDB.chat and "Crafter Finder: mensajes detallados en el chat ACTIVADOS (/cf chat para quitarlos)"
-            or "Crafter Finder: mensajes detallados en el chat desactivados (el progreso se ve en la ventana de carga)")
+        say(CrafterFinderDB and CrafterFinderDB.chat and "CrossRealm Crafters: mensajes detallados en el chat ACTIVADOS (/cf chat para quitarlos)"
+            or "CrossRealm Crafters: mensajes detallados en el chat desactivados (el progreso se ve en la ventana de carga)")
     elseif cmd == "debug" then
         if not CrafterFinderDB then return end
         local sub = rest and rest:lower() or ""
         if sub == "borrar" or sub == "clear" then
             CrafterFinderDB.debuglog = {}
-            say("Crafter Finder: registro de diagnóstico vaciado.")
+            say("CrossRealm Crafters: registro de diagnóstico vaciado.")
         elseif CrafterFinderDB.debug ~= false and sub ~= "on" then
             CrafterFinderDB.debug = false
-            say("Crafter Finder: diagnóstico desactivado (/cf debug lo vuelve a activar).")
+            say("CrossRealm Crafters: diagnóstico desactivado (/cf debug lo vuelve a activar).")
         else
             CrafterFinderDB.debug = true
             CrafterFinderDB.debuglog = {}
-            say("Crafter Finder: diagnóstico ACTIVADO (eco en el chat). Abre cada profesión (cocina, primeros auxilios…) una vez, espera 5 s y haz /reload; el registro queda en SavedVariables/CrafterFinder.lua, tabla debuglog (máx. 200 líneas). /cf debug lo desactiva; /cf debug borrar lo vacía.")
+            say("CrossRealm Crafters: diagnóstico ACTIVADO (eco en el chat). Abre cada profesión (cocina, primeros auxilios…) una vez, espera 5 s y haz /reload; el registro queda en SavedVariables/CrafterFinder.lua, tabla debuglog (máx. 200 líneas). /cf debug lo desactiva; /cf debug borrar lo vacía.")
             ns.DebugSnapshot("al activar")
         end
     elseif cmd == "canal" or cmd == "channel" then
         ns.JoinChannel()
         C_Timer.After(3, function()
-            say(("Crafter Finder: canal oculto %s → número %s (0 = no unido)"):format("CrafterFinderNet", tostring(ns.ChannelId())))
+            say(("CrossRealm Crafters: canal oculto %s → número %s (0 = no unido)"):format("CrafterFinderNet", tostring(ns.ChannelId())))
         end)
     elseif cmd == "reino" or cmd == "realm" then
         local ok, err = pcall(ns.RealmCommand, rest)
-        if not ok then say("Crafter Finder: " .. tostring(err)) end
+        if not ok then say("CrossRealm Crafters: " .. tostring(err)) end
     elseif cmd == "minimapa" or cmd == "minimap" then
         if ns.MinimapToggle then
             local vis = ns.MinimapToggle()
@@ -2183,7 +2183,7 @@ SlashCmdList.CRAFTERFINDER = function(msg)
     elseif cmd == "buscar" or cmd == "search" then
         if ns.OpenFinder then
             local ok, err = pcall(ns.OpenFinder, rest)
-            if not ok then say("Crafter Finder: " .. tostring(err)) end
+            if not ok then say("CrossRealm Crafters: " .. tostring(err)) end
         end
     elseif (cmd == "ver" or cmd == "view") and rest ~= "" then
         if ns.UserOpen then ns.UserOpen() end

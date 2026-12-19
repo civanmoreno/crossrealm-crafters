@@ -1,4 +1,4 @@
--- Crafter Finder: botón del minimapa. Sin librerías externas.
+-- CrossRealm Crafters: botón del minimapa. Sin librerías externas.
 -- Clic izquierdo: abre/cierra el buscador de artesanos. Clic derecho: abre/cierra la ventana principal.
 -- Arrastrar: mueve el botón alrededor del minimapa (ángulo guardado en CrafterFinderDB.minimap.angle).
 -- /cf minimapa: muestra u oculta el botón (CrafterFinderDB.minimap.hide). Entrada también en el menú de addons si existe.
@@ -10,21 +10,21 @@ do
     es = ok and (loc == "esES" or loc == "esMX")
 end
 local T = es and {
-    TITLE = "Crafter Finder",
+    TITLE = "CrossRealm Crafters",
     LEFT = "Clic izquierdo: buscar artesanos",
     RIGHT = "Clic derecho: mis recetas (ventana principal)",
     DRAG = "Arrastrar: mover el botón",
     HIDE = "/cf minimapa: ocultar este botón",
-    HIDDEN = "Crafter Finder: botón del minimapa oculto (/cf minimapa para mostrarlo)",
-    SHOWN = "Crafter Finder: botón del minimapa visible",
+    HIDDEN = "CrossRealm Crafters: botón del minimapa oculto (/cf minimapa para mostrarlo)",
+    SHOWN = "CrossRealm Crafters: botón del minimapa visible",
 } or {
-    TITLE = "Crafter Finder",
+    TITLE = "CrossRealm Crafters",
     LEFT = "Left-click: find crafters",
     RIGHT = "Right-click: my recipes (main window)",
     DRAG = "Drag: move the button",
     HIDE = "/cf minimap: hide this button",
-    HIDDEN = "Crafter Finder: minimap button hidden (/cf minimap to show it)",
-    SHOWN = "Crafter Finder: minimap button shown",
+    HIDDEN = "CrossRealm Crafters: minimap button hidden (/cf minimap to show it)",
+    SHOWN = "CrossRealm Crafters: minimap button shown",
 }
 
 local ICON = "Interface\\Icons\\Trade_BlackSmithing" -- martillo y yunque; mismo icono en el menú de addons
