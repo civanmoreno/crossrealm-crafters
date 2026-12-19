@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.9
+- New: your professions load with one click, no need to open each one with the K key. Clicking the tab of a profession that is not loaded yet (or the new "Load <profession>" button) casts that profession's spell through a secure button, exactly like the spellbook button, so the game allows it and nothing is blocked. The game's window stays invisible, the recipes are read, the window is closed and your recipes appear in the tab. One click loads one profession (the game allows one cast per click).
+- Safe by design: the profession is identified by the game itself, so a list is never saved under another profession; nothing is touched in combat or if you already had a profession window open. If the game does not open it, you get a friendly message with "Try again".
+- Redesigned the "profession not loaded yet" message: short, friendly and centered in the window instead of an error-like block of text.
+
 ## 1.0.8
 - Fix: removed the automatic background loading of your professions. The game blocks addons from opening a profession by themselves (ADDON_ACTION_BLOCKED, error notices on login), and the read then picked up another open profession's list (Enchanting saved as First Aid). The addon no longer calls OpenTradeSkill at all.
 - Professions are saved when you open them yourself (K key or spellbook); a list the client cannot attribute to a profession is never saved under another one.

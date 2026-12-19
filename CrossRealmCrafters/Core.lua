@@ -705,7 +705,8 @@ function ns.HookWindows()
         if type(fr) == "table" and not hookedWindows[name] and type(fr.HookScript) == "function" then
             local ok = pcall(fr.HookScript, fr, "OnShow", function()
                 dlog("window " .. name .. " shown")
-                if not (apiTry and not apiTry.done) then ns.QueueScrape() end
+                if apiTry and not apiTry.done then return end
+                if ns.ClickLoadActive and ns.ClickLoadActive() then ns.ClickLoadNative() else ns.QueueScrape() end
             end)
             if ok then hookedWindows[name] = true end
         end
@@ -1844,6 +1845,86 @@ local function closeNative()
     showNative()
 end
 
+--------------------------------------------------------------------------
+-- Loading one of your professions from a player click.
+-- The game blocks addons from opening a profession on their own (OpenTradeSkill is protected, even from a click),
+-- but a SecureActionButton that casts the profession's spell is the same action as the spellbook button, so it is
+-- allowed when the player clicks it (the UI builds those buttons: the tab and the notice's button). Here we only
+-- react: while the window of that profession opens we keep it invisible, read it with ns.Scrape (the game
+-- itself says which profession it is, so no other profession's list is ever saved under this one), close it
+-- and refresh our window. One click = one profession (a click can only cast one spell).
+--------------------------------------------------------------------------
+local clickLoad                   -- { id, name, t, userWindow, done }
+local loadFail = {}               -- [lower name] = reason of the last failure
+local loadSeq = 0
+local CL_STEPS = { 0.25, 0.6, 1.0, 1.5, 2.2, 3.0, 4.0, 5.0 }
+
+local function nativeShown()
+    for _, n in ipairs({ "ProfessionsFrame", "TradeSkillFrame", "CraftFrame" }) do
+        local fr = rawget(_G, n)
+        if type(fr) == "table" and type(fr.IsShown) == "function" then
+            local ok, sh = pcall(fr.IsShown, fr)
+            if ok and sh then return true end
+        end
+    end
+    return false
+end
+
+function ns.ClickLoadActive() return clickLoad ~= nil and not clickLoad.done end
+function ns.LoadFailure(name) return loadFail[tostring(name or ""):lower()] end
+function ns.LoadInProgress(id, name)
+    local c = clickLoad
+    if not c or c.done then return false end
+    return (id ~= nil and c.id == id) or tostring(c.name or ""):lower() == tostring(name or ""):lower()
+end
+
+-- the profession window opened by our own click must not be seen
+function ns.ClickLoadNative(event)
+    local c = clickLoad
+    if c and not c.done and not c.userWindow and (event == nil or event:find("^TRADE_SKILL")) then hideNative() end
+end
+
+local function clickLoadFinish(c, ok, why)
+    if c.done then return end
+    c.done = true
+    if not c.userWindow then
+        closeNative()
+        if nativeShown() then dlog("CLICK LOAD the game's window did not close; it is left visible", true) end
+    end
+    if ok then loadFail[tostring(c.name):lower()] = nil else loadFail[tostring(c.name):lower()] = tostring(why or "failed") end
+    dlog(("CLICK LOAD %s (%s) → %s%s"):format(tostring(c.name), tostring(c.id), ok and "OK" or "FAILED", ok and "" or (": " .. tostring(why))), true)
+    if clickLoad == c then clickLoad = nil end
+    if ns.RefreshOwn then pcall(ns.RefreshOwn, c.id, c.name) end
+end
+
+local function clickLoadPoll(c, last)
+    if c.done or c ~= clickLoad then return end
+    local n, name, why = ns.Scrape()
+    if n and tostring(name or ""):lower() == tostring(c.name or ""):lower() then
+        clickLoadFinish(c, true)
+    elseif last then
+        clickLoadFinish(c, false, why or (n and ("read " .. tostring(name)) or "no data"))
+    end
+end
+
+-- Called from PreClick of the secure button (before the cast). false = nothing started.
+function ns.ClickLoadBegin(id, name)
+    if type(name) ~= "string" or name == "" then return false end
+    local key = name:lower()
+    if InCombatLockdown and InCombatLockdown() then loadFail[key] = "combat"; return false end
+    if apiTry and not apiTry.done then return false end
+    if clickLoad and not clickLoad.done then return false end
+    loadSeq = loadSeq + 1
+    local c = { id = id, name = name, t = GetTime(), userWindow = nativeShown(), seq = loadSeq }
+    clickLoad = c
+    loadFail[key] = nil
+    dlog(("CLICK LOAD %s (%s) started by a click (game window already open: %s)"):format(name, tostring(id), tostring(c.userWindow)), true)
+    for i, step in ipairs(CL_STEPS) do
+        C_Timer.After(step, function() xpcall(function() clickLoadPoll(c, i == #CL_STEPS) end, geterrorhandler()) end)
+    end
+    return true
+end
+
 -- Cancels the request in progress (Cancel button, X, Escape or a click of our own): nothing arriving afterwards is shown.
 -- Idempotent and also valid with data already shown: invalidates (reqSeq) every pending request, timer or
 -- reply. It only closes the native window if a link attempt was in progress (not your own profession).
@@ -2121,6 +2202,8 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         if apiTry and not apiTry.done then
             if event:find("^TRADE_SKILL") then hideNative() end
             if event:find("^TRADE_SKILL") or event == "SKILL_LINES_CHANGED" then ns.OnApiEvent(event) end
+        elseif ns.ClickLoadActive() then
+            ns.ClickLoadNative(event)      -- our own click is loading it: hidden, read and closed by ns.ClickLoadBegin's timers
         else
             ns.QueueScrape()
         end
@@ -2193,6 +2276,21 @@ end
 -- Tabs of your own window: ALL of the character's professions (primary and secondary ones with
 -- recipes). Those the game says you have but that were never opened appear with scanned=false.
 -- Returns list { id, name, scanned, count, cur, max, prof } (the game's first, in its order, then the remaining saved ones).
+-- Name of the spell that opens a profession (what the spellbook button casts). It is taken from the profession's
+-- spellbook slot (the first one opens the window); if the client does not give it, the profession name is used.
+function ns.ProfessionSpell(offset, fallback)
+    local slot = (tonumber(offset) or 0) + 1
+    local ok, r
+    if C_SpellBook and C_SpellBook.GetSpellBookItemName then
+        local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
+        ok, r = pcall(C_SpellBook.GetSpellBookItemName, slot, bank)
+    elseif GetSpellBookItemName then
+        ok, r = pcall(GetSpellBookItemName, slot, "spell")
+    end
+    if ok and type(r) == "string" and r ~= "" and not (issecretvalue and issecretvalue(r)) then return r end
+    return fallback
+end
+
 function ns.OwnTabs()
     local me = db and db.chars and db.chars[myKey()]
     local out, seen = {}, {}
@@ -2219,14 +2317,15 @@ function ns.OwnTabs()
         for i = 1, math.max(cnt, 6) do
             local idx = list[i]
             if idx then
-                local ok, n, _, rank, maxr, _, _, line = pcall(GetProfessionInfo, idx)
+                local ok, n, _, rank, maxr, _, offset, line = pcall(GetProfessionInfo, idx)
                 if ok and NO_RECIPES[tonumber(line) or 0] then n = nil end
                 if ok and type(n) == "string" and n ~= "" then
                     local p = saved(tonumber(line), n)
+                    local spell = ns.ProfessionSpell(offset, n)
                     if p then
-                        add({ id = p.id, name = p.name, scanned = true, count = #(p.recipes or {}), cur = safeNum(rank), max = safeNum(maxr), prof = p })
+                        add({ id = p.id, name = p.name, scanned = true, count = #(p.recipes or {}), cur = safeNum(rank), max = safeNum(maxr), prof = p, spell = spell })
                     else
-                        add({ id = tonumber(line), name = clean(n), scanned = false, count = 0, cur = safeNum(rank), max = safeNum(maxr) })
+                        add({ id = tonumber(line), name = clean(n), scanned = false, count = 0, cur = safeNum(rank), max = safeNum(maxr), spell = spell })
                     end
                 end
             end
@@ -2288,8 +2387,21 @@ function ns.ShowOwn(hint, skillLine, silent)
     else
         -- profession not opened yet: no saved recipes (the window says it has to be opened once)
         data.cur, data.max, data.cats, data.recipes, data.unscanned = tab.cur, tab.max, {}, {}, true
+        data.spell = tab.spell
+        data.loading = ns.LoadInProgress(id, name) or nil
+        data.loadFail = ns.LoadFailure(name)
     end
     ns.ShowData(data.owner, data)
+end
+
+-- after a load finishes: fill in the window if it is showing that profession, otherwise just the tabs
+function ns.RefreshOwn(id, name)
+    local cur = ns.CurrentView and ns.CurrentView()
+    if cur and cur.own and ((id and cur.id == id) or tostring(cur.name or ""):lower() == tostring(name or ""):lower()) then
+        ns.ShowOwn(name, id, true)
+    elseif ns.RefreshTabs then
+        ns.RefreshTabs()
+    end
 end
 
 --------------------------------------------------------------------------

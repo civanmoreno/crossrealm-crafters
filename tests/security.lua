@@ -37,6 +37,12 @@ function CreateFrame(kind, name)
     rawset(f, "Hide", function() if vis then vis = false; if sc.OnHide then sc.OnHide(f) end end end)
     rawset(f, "SetShown", function(self, v) if v then self:Show() else self:Hide() end end)
     rawset(f, "IsShown", function() return vis end)
+    -- secure buttons: attributes and hooks (PreClick/PostClick) so clicks can be simulated
+    local attrs, hooks = {}, {}
+    rawset(f, "SetAttribute", function(_, k, v) attrs[k] = v end)
+    rawset(f, "GetAttribute", function(_, k) return attrs[k] end)
+    rawset(f, "HookScript", function(_, e, fn) hooks[e] = hooks[e] or {}; hooks[e][#hooks[e] + 1] = fn end)
+    rawset(f, "hooks", hooks)
     if kind == "EditBox" then
         local txt = ""
         rawset(f, "SetText", function(self, t) txt = t or "" end)
@@ -715,6 +721,8 @@ local LINK_ALICE, LINK_CAROL = "trade:Player-1-ALI:13920:171", "trade:Player-1-C
 local function clickLink(link, text)
     ChatFrame1.scripts.OnHyperlinkClick(ChatFrame1, link, text or "[Alchemy]", "LeftButton")
 end
+-- selecting a tab = its PostClick hook (the secure action itself is simulated by clickTab)
+local function tabSelect(tbn) for _, fn in ipairs(tbn.hooks.PostClick or {}) do fn(tbn) end end
 local function anyText(s) for _, t in ipairs(TEXTS) do if tostring(t):find(s, 1, true) then return true end end return false end
 local function chatHas(s) for _, l in ipairs(CHAT) do if l:find(s, 1, true) then return true end end return false end
 
@@ -1535,19 +1543,19 @@ group("14a character with TWO professions (+ unopened cooking): saved separately
     check(shown and shown.name == "Blacksmithing" and tabs[2].active, "the last saved profession (Blacksmithing) opens and its tab is active")
     -- switch tabs
     local tb = CrossRealmCraftersFrame.tabs
-    tb[1].scripts.OnClick(tb[1])
+    tabSelect(tb[1])
     check(shown.name == "Alchemy" and #shown.recipes == 3, "clicking the Alchemy tab shows its 3 recipes")
     check(ns.TabsState()[1].active and not ns.TabsState()[2].active, "the active tab changes")
     check(CrossRealmCraftersDB.lastTab and CrossRealmCraftersDB.lastTab.name == "Alchemy", "the last chosen one is remembered")
     -- profession not scanned yet: notice
     TEXTS = {}
-    tb[3].scripts.OnClick(tb[3])
+    tabSelect(tb[3])
     check(shown.unscanned and #shown.recipes == 0 and shown.name == "Cooking", "unloaded Cooking: window without recipes")
     local warned = false
-    for _, t in ipairs(TEXTS) do if tostring(t):find("once", 1, true) then warned = true end end
-    check(warned, "notice 'open this profession once to load its recipes'")
+    for _, t in ipairs(TEXTS) do if tostring(t):find("Load Cooking", 1, true) then warned = true end end
+    check(warned, "friendly notice with a 'Load Cooking' button")
     -- remembered after reloading the UI
-    tb[2].scripts.OnClick(tb[2])
+    tabSelect(tb[2])
     local saved = CrossRealmCraftersDB
     boot("Bob", "Player-2-BOB", saved)
     ns.ShowOwn()
@@ -1604,7 +1612,7 @@ group("14b character with COOKING in another GetProfessions position (no archaeo
     tabs = ns.TabsState()
     check(tabs[2].scanned, "the Cooking tab now shows as loaded")
     local tb = CrossRealmCraftersFrame.tabs
-    tb[2].scripts.OnClick(tb[2])
+    tabSelect(tb[2])
     check(shown.name == "Cooking" and #shown.recipes == 3 and not shown.unscanned, "the Cooking tab shows its 3 recipes")
     -- with explicit learned=false unlearned recipes are NOT saved
     cur = { sl = 185, name = "Cooking", ids = { 31, 32 }, learned = false }
@@ -1802,9 +1810,38 @@ local function autoClient(opts)
         if st.open then st.closes = st.closes + 1; st.alphaAtClose[#st.alphaAtClose + 1] = st.alpha end
         st.open, st.cur, st.frameShown = nil, nil, false
     end
+    -- the game's reaction to the secure spell cast of a profession (what the spellbook button does)
+    st.casts = 0
+    st.cast = function(spell)
+        if opts.blocked then return end
+        local id
+        for k, v in pairs(st.lines) do if v[1] == spell then id = k end end
+        if not id then return end
+        st.casts = st.casts + 1
+        st.open, st.frameShown = id, true
+        if opts.stale then st.cur = { sl = 197, name = "Tailoring", ids = { 401, 402 } }
+        else st.cur = { sl = id, name = st.lines[id][1], ids = st.lines[id][2] } end
+        ev(nil, "TRADE_SKILL_SHOW"); ev(nil, "TRADE_SKILL_LIST_UPDATE")
+        st.alphaAfterShow = st.alpha
+    end
+    if opts.userWindow then st.frameShown = true end
     local rest = st.restore
     st.restore = function() rest(); T.OpenTradeSkill, T.CloseTradeSkill = origOpen, origClose; InCombatLockdown = nil end
     return st
+end
+-- simulates a click on the tab with that name: PreClick → secure action (casts the spell) → PostClick
+local function clickTab(st, name)
+    local idx
+    for i, t in ipairs(ns.TabsState()) do if t.name == name then idx = i end end
+    assert(idx, "tab " .. name .. " not found")
+    local tb = CrossRealmCraftersFrame.tabs[idx]
+    for _, fn in ipairs(tb.hooks.PreClick or {}) do fn(tb) end
+    if tb:GetAttribute("type") == "spell" then st.cast(tb:GetAttribute("spell")) end
+    for _, fn in ipairs(tb.hooks.PostClick or {}) do fn(tb) end
+    return tb
+end
+local function tabAttr(name)
+    for i, t in ipairs(ns.TabsState()) do if t.name == name then return CrossRealmCraftersFrame.tabs[i]:GetAttribute("type") end end
 end
 local function evilly(extra)
     local db = { chars = { Player = { name = "Player", class = "MAGE", level = 60, guid = "Player-0000-00000000", last = 197,
@@ -1860,6 +1897,115 @@ group("15c opening a profession by hand saves exactly that profession and never 
     noErrors("manual open")
     st.restore()
 end)
+group("15d one click on an unloaded tab casts its spell (secure), reads it hidden, closes it and fills the tab", function()
+    boot("Player", "Player-0000-00000000", evilly())
+    local st = autoClient()
+    ns.ShowOwn("Tailoring", 197); advance(1)
+    check(tabAttr("Tailoring") == nil, "a loaded tab has no cast attribute (its click only selects it)")
+    check(tabAttr("Cooking") == "spell" and tabAttr("First Aid") == "spell" and tabAttr("Enchanting") == "spell", "unloaded tabs cast their profession spell")
+    local cookTab
+    for i, t in ipairs(ns.TabsState()) do if t.name == "Cooking" then cookTab = CrossRealmCraftersFrame.tabs[i] end end
+    check(cookTab:GetAttribute("spell") == "Cooking", "the spell is the profession's")
+    clickTab(st, "Cooking")
+    check(st.casts == 1, "the click cast the spell once")
+    check(st.alphaAfterShow == 0, "the game's window is invisible from the very moment it opens")
+    check(shown and shown.unscanned and shown.loading, "meanwhile the tab says it is loading")
+    advance(6)
+    local profs = CrossRealmCraftersDB.chars.Player.profs
+    check(profs[185] and profs[185].name == "Cooking" and #profs[185].recipes == 3, "Cooking saved with its 3 recipes")
+    check(st.closes == 1 and not st.frameShown, "the game's window was closed")
+    check(st.alpha == 1, "the game's window alpha is restored")
+    check(shown and shown.name == "Cooking" and #shown.recipes == 3 and not shown.unscanned, "the window now shows the recipes")
+    check(tabAttr("Cooking") == nil, "after loading, the tab no longer casts")
+    check(st.opens == 0, "the addon never calls OpenTradeSkill itself (" .. st.opens .. ")")
+    -- the next profession: another click
+    clickTab(st, "First Aid"); advance(6)
+    check(profs[129] and #profs[129].recipes == 2 and profs[185] and #profs[185].recipes == 3, "First Aid saved, Cooking kept")
+    clickTab(st, "Enchanting"); advance(6)
+    check(profs[333] and #profs[333].recipes == 4, "Enchanting saved with its own 4 recipes")
+    check(profs[185].recipes[1].id ~= 301 and profs[129].recipes[1].id == 201, "no list ended up under another profession")
+    check(st.casts == 3 and st.closes == 3 and st.alpha == 1, "one cast and one close per click")
+    local blob = table.concat(CrossRealmCraftersDB.debuglog or {}, "\n")
+    check(not blob:find("ADDON_ACTION", 1, true), "no blocked-action lines")
+    noErrors("click load")
+    st.restore()
+end)
+
+group("15e if the game does not open it (blocked) or gives another profession's list: friendly failure, nothing wrong saved", function()
+    boot("Player", "Player-0000-00000000", evilly())
+    local st = autoClient({ blocked = true })
+    ns.ShowOwn("Cooking", 185); advance(1)
+    clickTab(st, "Cooking")
+    check(shown.loading, "loading is shown right after the click")
+    advance(8)
+    check(shown and shown.unscanned and not shown.loading and shown.loadFail, "after the wait it reports the failure")
+    check(CrossRealmCraftersDB.chars.Player.profs[185] == nil, "nothing saved")
+    check(st.alpha == 1 and st.closes == 0, "nothing hidden or closed")
+    clickTab(st, "Cooking"); check(shown.loading, "Try again works")
+    advance(8)
+    st.restore()
+    -- the game answers with a stale list of ANOTHER profession (Tailoring's): never saved as Cooking
+    boot("Player", "Player-0000-00000000", evilly())
+    st = autoClient({ stale = true })
+    ns.ShowOwn("Cooking", 185); advance(1)
+    clickTab(st, "Cooking"); advance(8)
+    local profs = CrossRealmCraftersDB.chars.Player.profs
+    check(profs[185] == nil, "Cooking is not saved with Tailoring's list")
+    check(shown and shown.unscanned and shown.loadFail, "failure reported")
+    check(st.closes == 1 and st.alpha == 1 and not st.frameShown, "the game's window is closed and visible again")
+    noErrors("failed load")
+    st.restore()
+end)
+
+group("15f combat and a window the player already has open", function()
+    boot("Player", "Player-0000-00000000", evilly())
+    local st = autoClient()
+    ns.ShowOwn("Tailoring", 197); advance(1)
+    InCombatLockdown = function() return true end
+    local tb = clickTab(st, "Cooking")
+    check(st.casts == 1, "(the game decides about the cast in combat)")
+    check(not ns.ClickLoadActive(), "in combat nothing is started on our side")
+    advance(8)
+    check(st.closes == 0 and st.alpha == 1, "nothing hidden or closed by us in combat (the game's window stays as the game left it)")
+    InCombatLockdown = nil
+    st.restore()
+    -- the player already has the game's window open: it is not hidden or closed
+    boot("Player", "Player-0000-00000000", evilly())
+    st = autoClient({ userWindow = true })
+    ns.ShowOwn("Tailoring", 197); advance(1)
+    clickTab(st, "Cooking"); advance(8)
+    check(st.alphaAfterShow == 1 and st.closes == 0 and st.frameShown, "the player's own window is left alone")
+    check(CrossRealmCraftersDB.chars.Player.profs[185] and #CrossRealmCraftersDB.chars.Player.profs[185].recipes == 3, "but the profession was saved")
+    noErrors("combat/user window")
+    st.restore()
+end)
+
+group("15g the notice of an unloaded profession is short and friendly (EN/ES) and its button casts too", function()
+    boot("Player", "Player-0000-00000000", evilly())
+    local st = autoClient()
+    TEXTS = {}
+    ns.ShowOwn("Cooking", 185); advance(1)
+    check(anyText("Cooking isn't loaded yet") and anyText("One click and your recipes show up here.") and anyText("Load Cooking"), "idle texts")
+    check(not anyText("has not been loaded"), "the old error-like notice is gone")
+    local btn = CrossRealmCraftersFrame.unl.btn
+    check(btn:GetAttribute("type") == "spell" and btn:GetAttribute("spell") == "Cooking", "the notice button casts the profession spell")
+    for _, fn in ipairs(btn.hooks.PreClick) do fn(btn) end
+    st.cast(btn:GetAttribute("spell"))
+    for _, fn in ipairs(btn.hooks.PostClick) do fn(btn) end
+    check(anyText("Loading Cooking…"), "loading text")
+    advance(6)
+    check(shown and #shown.recipes == 3 and not shown.unscanned, "loaded from the notice button")
+    st.restore()
+    GetLocale = function() return "esES" end
+    boot("Player", "Player-0000-00000000", evilly())
+    st = autoClient()
+    TEXTS = {}
+    ns.ShowOwn("Cooking", 185); advance(1)
+    check(anyText("Cooking aún no está cargada") and anyText("Cargar Cooking"), "Spanish texts")
+    GetLocale = function() return "enUS" end
+    st.restore()
+end)
+
 -- 16) Localization: English by default; Spanish only for esES/esMX clients (and Spanish command aliases)
 group("16a enUS shows English texts; esES/esMX show the Spanish localization; Spanish command aliases work", function()
     boot("Alice", "Player-1-AAA")

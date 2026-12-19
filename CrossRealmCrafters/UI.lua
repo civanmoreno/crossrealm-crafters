@@ -22,7 +22,9 @@ local T = es and {
     FRECIPES = "%d recetas", FHINT = "Clic en un resultado o en «Ver recetas» para abrir su profesión · rueda del ratón para ver más",
     FCLEAR = "Limpiar", FVIEW = "Ver recetas", FFOUNDF = "%d de %d artesanos (filtrados por profesión)",
     FNOFILTER = "Ningún artesano de esa profesión.\n\nElige «Todas» para ver el resto de resultados.",
-    UNSCANNED = "Esta profesión aún no se ha cargado.\n\nPara cargarla, ábrela tú una vez en el juego (tecla K o desde el libro de hechizos), espera un par de segundos y cierra la ventana. Se guardará sola.",
+    UTITLE = "%s aún no está cargada", USUB = "Un clic y tus recetas aparecen aquí.", UBTN = "Cargar %s",
+    UWAIT = "Cargando %s…", UWAITSUB = "Un momento.",
+    UFAIL = "No se pudo cargar %s", UFAILSUB = "El juego no la abrió. Ábrela una vez con la tecla K y se guardará sola.", URETRY = "Reintentar",
 } or {
     SEARCH = "Search recipe, category or reagent", ALL = "All", RECIPES = "%d of %d recipes", REAGENTS = "Reagents", WHISPER = "Whisper",
     LEVEL = "Level %d", EMPTY = "No results", INFO = "Information", NREAG = "%d reagents", ONEREAG = "1 reagent",
@@ -41,7 +43,9 @@ local T = es and {
     FRECIPES = "%d recipes", FHINT = "Click a result or \"View recipes\" to open their profession · mouse wheel for more",
     FCLEAR = "Clear", FVIEW = "View recipes", FFOUNDF = "%d of %d crafters (filtered by profession)",
     FNOFILTER = "No crafters with that profession.\n\nPick \"All\" to see the other results.",
-    UNSCANNED = "This profession has not been loaded yet.\n\nTo load it, open it yourself once in the game (K key or from the spellbook), wait a couple of seconds and close the window. It is saved by itself.",
+    UTITLE = "%s isn't loaded yet", USUB = "One click and your recipes show up here.", UBTN = "Load %s",
+    UWAIT = "Loading %s…", UWAITSUB = "Just a moment.",
+    UFAIL = "Couldn't load %s", UFAILSUB = "The game didn't open it. Open it once with the K key and it will be saved by itself.", URETRY = "Try again",
 }
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
@@ -369,8 +373,8 @@ local function rebuildList()
     end
     provider = CreateDataProvider(flat)
     view.scrollBox:SetDataProvider(provider)
-    view.empty:SetText(state.data.unscanned and T.UNSCANNED or T.EMPTY)
-    view.empty:SetShown(#flat == 0)
+    view.empty:SetText(T.EMPTY)
+    view.empty:SetShown(#flat == 0 and not state.data.unscanned)
     frame.count:SetText(T.RECIPES:format(shown, #state.data.recipes))
     if frame.search and frame.search.clear then frame.search.clear:SetShown((state.query or "") ~= "") end
     updateCollapseButton()
@@ -633,6 +637,26 @@ end
 --------------------------------------------------------------------------
 local MAX_TABS = 6
 local tabsInfo = {}
+
+-- A SecureActionButton that casts the profession's spell (the same action as the spellbook button) is allowed
+-- when the player clicks it. Attributes can only change out of combat; the rest is done by the Core.
+local combatPending = false
+local function secureLoad(btn, spell, need)
+    if InCombatLockdown and InCombatLockdown() then combatPending = true; return end
+    if need and type(spell) == "string" and spell ~= "" then
+        btn:SetAttribute("type", "spell")
+        btn:SetAttribute("spell", spell)
+    else
+        btn:SetAttribute("type", nil)
+        btn:SetAttribute("spell", nil)
+    end
+end
+local function secureButton(parent)
+    local ok, b = pcall(CreateFrame, "Button", nil, parent, "SecureActionButtonTemplate")
+    if not ok or not b then b = CreateFrame("Button", nil, parent) end
+    if b.RegisterForClicks then b:RegisterForClicks("AnyUp", "AnyDown") end
+    return b
+end
 -- profession tabs: only when your own data is shown (data.own); the active one is data's
 local function updateTabs(data)
     if not frame or not frame.tabs then return end
@@ -642,19 +666,22 @@ local function updateTabs(data)
     for i = 1, MAX_TABS do
         local tb, d = frame.tabs[i], tabs[i]
         tb.def = d
-        tb:SetShown(d ~= nil)
+        local inCombat = InCombatLockdown and InCombatLockdown()
+        if not inCombat then tb:SetShown(d ~= nil) end   -- secure frames cannot be shown/resized in combat
         if d then
             local on = data and ((data.id ~= nil and data.id == d.id) or tostring(data.name or ""):lower() == tostring(d.name):lower()) or false
             local name = plain(d.name, 24)
             tb.label:SetText(name)
-            tb:SetWidth(math.max(80, math.min(150, 28 + #name * 7)))
+            if not inCombat then tb:SetWidth(math.max(80, math.min(150, 28 + #name * 7))) end
             local r, g, b = GOLD[1], GOLD[2], GOLD[3]
             if not d.scanned and not on then r, g, b = MUTED[1], MUTED[2], MUTED[3] end
             tb.bg:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], on and 0.22 or 0.04)
             setBorder(tb.edge, GOLD[1], GOLD[2], GOLD[3], on and 0.70 or 0.14)
             tb.label:SetTextColor(on and 1 or r, on and 1 or g, on and 1 or b)
-            tabsInfo[#tabsInfo + 1] = { name = name, active = on, scanned = d.scanned, id = d.id }
+            tabsInfo[#tabsInfo + 1] = { name = name, active = on, scanned = d.scanned, id = d.id, spell = d.spell }
         end
+        -- an unloaded profession: the click on its tab casts its spell (secure) and Core reads it hidden
+        secureLoad(tb, d and d.spell, d and not d.scanned)
     end
 end
 function ns.TabsState() return tabsInfo end
@@ -754,7 +781,7 @@ local function createFrame()
     ---------------- profession tabs (only with your own data) ----------------
     frame.tabs = {}
     for i = 1, MAX_TABS do
-        local tb = CreateFrame("Button", nil, frame)
+        local tb = secureButton(frame)
         tb:SetSize(100, 26)
         if i == 1 then tb:SetPoint("TOPLEFT", frame, "TOPLEFT", 18, -(HEAD_H - 34))
         else tb:SetPoint("LEFT", frame.tabs[i - 1], "RIGHT", 4, 0) end
@@ -763,7 +790,12 @@ local function createFrame()
         tb.hl = rect(tb, "HIGHLIGHT", 1, 1, 1, 0.08); tb.hl:SetAllPoints()
         tb.label = fs(tb, 12, GOLD, "CENTER")
         tb.label:SetPoint("CENTER")
-        tb:SetScript("OnClick", function(self)
+        -- not SetScript("OnClick"): that would replace the secure action. Our logic goes before/after it.
+        tb:HookScript("PreClick", function(self)
+            local d = self.def
+            if d and not d.scanned and self:GetAttribute("type") == "spell" and ns.ClickLoadBegin then ns.ClickLoadBegin(d.id, d.name) end
+        end)
+        tb:HookScript("PostClick", function(self)
             local d = self.def
             if d and ns.ShowOwn then ns.ShowOwn(d.name, d.id) end
         end)
@@ -903,6 +935,44 @@ local function createFrame()
     view.empty:SetPoint("CENTER", scrollBox)
     view.empty:SetText(T.EMPTY)
     view.empty:Hide()
+
+    ---------------- notice of an unloaded profession (covers the body) ----------------
+    local u = CreateFrame("Frame", nil, frame)
+    u:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -HEAD_H - 1)
+    u:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, FOOT_H + 1)
+    u:SetFrameLevel((frame:GetFrameLevel() or 1) + 40)
+    u:EnableMouse(true)
+    u.bg = rect(u, "BACKGROUND", 0.055, 0.055, 0.067, 1)
+    u.bg:SetAllPoints()
+    u.glow = grad(u:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { GOLD[1], GOLD[2], GOLD[3], 0.06 }, { GOLD[1], GOLD[2], GOLD[3], 0 })
+    u.glow:SetPoint("TOPLEFT"); u.glow:SetPoint("TOPRIGHT"); u.glow:SetHeight(200)
+    u.icon = makeIcon(u, 56)
+    u.icon:SetPoint("CENTER", u, "CENTER", 0, 60)
+    u.icon:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.55)
+    u.title = fs(u, 20, { 1, 1, 1 }, "CENTER")
+    u.title:SetPoint("TOP", u.icon, "BOTTOM", 0, -18)
+    u.sub = fs(u, 13, MUTED, "CENTER")
+    u.sub:SetPoint("TOP", u.title, "BOTTOM", 0, -10)
+    u.sub:SetWidth(380)
+    u.sub:SetWordWrap(true)
+    u.btn = secureButton(u)
+    u.btn:SetSize(220, 34)
+    u.btn:SetPoint("TOP", u.sub, "BOTTOM", 0, -26)
+    u.btn.bg = rect(u.btn, "BACKGROUND", GOLD[1], GOLD[2], GOLD[3], 0.16); u.btn.bg:SetAllPoints()
+    u.btn.edge = border(u.btn, GOLD[1], GOLD[2], GOLD[3], 0.55)
+    u.btn.hl = rect(u.btn, "HIGHLIGHT", 1, 1, 1, 0.08); u.btn.hl:SetAllPoints()
+    u.btn.label = fs(u.btn, 13, GOLD_HI, "CENTER")
+    u.btn.label:SetPoint("CENTER")
+    u.btn:HookScript("PreClick", function(self)
+        local d = state.data
+        if d and d.unscanned and self:GetAttribute("type") == "spell" and ns.ClickLoadBegin then ns.ClickLoadBegin(d.id, d.name) end
+    end)
+    u.btn:HookScript("PostClick", function()
+        local d = state.data
+        if d and d.unscanned and ns.ShowOwn then ns.ShowOwn(d.name, d.id) end
+    end)
+    u:Hide()
+    frame.unl = u
 
     ---------------- detail ----------------
     local d = CreateFrame("Frame", nil, frame)
@@ -1577,6 +1647,29 @@ function ns.LoadState()
         title = ld.title, detail = ld.detail, loader = loader }
 end
 
+-- short, friendly notice for a profession that is not loaded yet (idle / loading / failed)
+local function updateUnloaded(data)
+    local u = frame and frame.unl
+    if not u then return end
+    if not (data and data.unscanned) then u:Hide(); return end
+    local name = (ns.Plain or function(s) return (tostring(s or ""):gsub("|", "")) end)(data.name or "", 40)
+    u.icon:SetIcon(professionIcon(data))
+    local canLoad = type(data.spell) == "string" and data.spell ~= ""
+    if data.loading then
+        u.title:SetText(T.UWAIT:format(name)); u.sub:SetText(T.UWAITSUB); u.btn.label:SetText(T.UWAIT:format(name))
+        u.btn:SetAlpha(0.5)
+    elseif data.loadFail then
+        u.title:SetText(T.UFAIL:format(name)); u.sub:SetText(T.UFAILSUB); u.btn.label:SetText(T.URETRY)
+        u.btn:SetAlpha(canLoad and 1 or 0)
+    else
+        u.title:SetText(T.UTITLE:format(name)); u.sub:SetText(T.USUB); u.btn.label:SetText(T.UBTN:format(name))
+        u.btn:SetAlpha(canLoad and 1 or 0)
+    end
+    secureLoad(u.btn, data.spell, true)
+    u:Show()
+end
+function ns.UnloadedState() return frame and frame.unl and { shown = frame.unl:IsShown() } or nil end
+
 function ns.ShowData(sender, data)
     if not mayShow("ShowData") then return false end
     if not frame then createFrame() end
@@ -1636,6 +1729,7 @@ function ns.ShowData(sender, data)
     frame:Raise()
     rebuildList()
     updateDetail()
+    updateUnloaded(data)
 end
 
 -- reload item names when the client downloads them
@@ -1643,6 +1737,16 @@ local ev = CreateFrame("Frame")
 ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 pcall(ev.RegisterEvent, ev, "ITEM_DATA_LOAD_RESULT")
 pcall(ev.RegisterEvent, ev, "SPELL_DATA_LOAD_RESULT")
-ev:SetScript("OnEvent", function()
+pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
+ev:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_ENABLED" then
+        -- tab attributes could not change in combat: bring them up to date now
+        if combatPending then
+            combatPending = false
+            ns.RefreshTabs()
+            if frame and frame:IsShown() and state.data then updateUnloaded(state.data) end
+        end
+        return
+    end
     if frame and frame:IsShown() and state.selected then updateDetail() end
 end)
