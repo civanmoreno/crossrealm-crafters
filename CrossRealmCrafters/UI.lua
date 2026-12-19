@@ -389,7 +389,7 @@ local function rebuildList()
             local collapsed = state.collapsed[ci] and not searching
             flat[#flat + 1] = { header = true, cat = ci, name = cname, collapsed = collapsed, n = #g }
             if not collapsed then
-                for _, r in ipairs(g) do flat[#flat + 1] = { recipe = r } end
+                for k, r in ipairs(g) do flat[#flat + 1] = { recipe = r, alt = (k % 2 == 0) } end
             end
         end
     end
@@ -581,6 +581,9 @@ local function buildRow(row)
     row.hl:SetPoint("TOPLEFT", 6, -1); row.hl:SetPoint("BOTTOMRIGHT", -6, 1)
     row.sel = grad(row:CreateTexture(nil, "BACKGROUND"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.20 }, { GOLD[1], GOLD[2], GOLD[3], 0.03 })
     row.sel:SetPoint("TOPLEFT", 6, -1); row.sel:SetPoint("BOTTOMRIGHT", -6, 1)
+    -- subtle alternating rows
+    row.zebra = rect(row, "BACKGROUND", 1, 1, 1, 0.028)
+    row.zebra:SetPoint("TOPLEFT", 6, -1); row.zebra:SetPoint("BOTTOMRIGHT", -6, 1)
     row.selBar = rect(row, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 1)
     row.selBar:SetPoint("TOPLEFT", 6, -3); row.selBar:SetPoint("BOTTOMLEFT", 6, 3); row.selBar:SetWidth(3)
     row.icon = makeIcon(row, 28)
@@ -651,6 +654,7 @@ local function initItem(row, d)
     row.band:SetShown(isHeader); row.bandBar:SetShown(isHeader); row.sign:SetShown(isHeader); row.cat:SetShown(isHeader)
     row.pill:SetShown(isHeader); row.n:SetShown(isHeader)
     row.sep:SetShown(not isHeader)
+    row.zebra:SetShown(not isHeader and d.alt == true)
     row.hl:SetShown(not isHeader); row.hhl:SetShown(isHeader)
     if isHeader then
         row.recipe = nil
@@ -683,6 +687,7 @@ local tabsInfo = {}
 -- when the player clicks it. Attributes can only change out of combat; the rest is done by the Core.
 local combatPending = false
 local function secureLoad(btn, spell, need)
+    if not btn then combatPending = true; return end
     if InCombatLockdown and InCombatLockdown() then combatPending = true; return end
     -- protected calls: a refused attribute change must never stop the window from being drawn
     local ok, err
@@ -693,15 +698,56 @@ local function secureLoad(btn, spell, need)
     end
     if not ok and ns.dlog then ns.dlog("UI secure attributes refused: " .. tostring(err)) end
 end
-local function secureButton(parent)
-    local ok, b = pcall(CreateFrame, "Button", nil, parent, "SecureActionButtonTemplate")
-    if not ok or not b then b = CreateFrame("Button", nil, parent) end
-    if b.RegisterForClicks then b:RegisterForClicks("AnyUp", "AnyDown") end
-    return b
+-- IMPORTANT (combat lock): a protected frame must NEVER be a child of the window, or the window becomes
+-- protected too and cannot be hidden (X / Escape / toggle) during combat. The visible buttons are plain frames;
+-- the secure part is an invisible overlay parented to UIParent, anchored over the visible button. It is only
+-- created / shown / hidden out of combat (deferred to PLAYER_REGEN_ENABLED), so opening and closing never depend on it.
+local overlays = {}
+local function syncOverlays()
+    if InCombatLockdown and InCombatLockdown() then combatPending = true; return end
+    local open = frame and frame:IsShown()
+    for _, o in ipairs(overlays) do
+        local v = o.visual
+        pcall(function()
+            local a = v:GetAlpha()
+            if type(a) ~= "number" then a = 1 end
+            if open and v:IsVisible() and a > 0 then
+                o:SetFrameLevel((v:GetFrameLevel() or 1) + 10)
+                o:Show()
+            else
+                o:Hide()
+            end
+        end)
+    end
 end
+local function makeOverlay(visual, pre, post)
+    if InCombatLockdown and InCombatLockdown() then combatPending = true; return nil end
+    local ok, o = pcall(function()
+        local b = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+        b:SetFrameStrata("HIGH")
+        b:SetAllPoints(visual)
+        b:RegisterForClicks("AnyUp", "AnyDown")
+        b:HookScript("OnEnter", function() if visual.LockHighlight then visual:LockHighlight() end end)
+        b:HookScript("OnLeave", function() if visual.UnlockHighlight then visual:UnlockHighlight() end end)
+        if pre then b:HookScript("PreClick", function(self) pre(visual, self) end) end
+        if post then b:HookScript("PostClick", function(self) post(visual, self) end) end
+        b:Hide()
+        return b
+    end)
+    if not ok or not o then
+        if ns.dlog then ns.dlog("UI secure overlay not created: " .. tostring(o)) end
+        return nil
+    end
+    o.visual = visual
+    overlays[#overlays + 1] = o
+    return o
+end
+ns.SyncOverlays = syncOverlays
+local ensureOverlays   -- defined once the window exists (creates the missing overlays, out of combat only)
 -- profession tabs: only when your own data is shown (data.own); the active one is data's
 local function updateTabs(data)
     if not frame or not frame.tabs then return end
+    if ensureOverlays then ensureOverlays() end
     tabsInfo = {}
     local tabs = (data and data.own and ns.OwnTabs) and ns.OwnTabs() or {}
     local plain = ns.Plain or function(s) return (tostring(s or ""):gsub("|", "")) end
@@ -721,13 +767,12 @@ local function updateTabs(data)
     for i = 1, MAX_TABS do
         local tb, d = frame.tabs[i], tabs[i]
         tb.def = d
-        local inCombat = InCombatLockdown and InCombatLockdown()
-        if not inCombat then pcall(tb.SetShown, tb, d ~= nil) end   -- secure frames cannot be shown/resized in combat
+        tb:SetShown(d ~= nil)   -- plain frame: safe also in combat
         if d then
             local on = data and ((data.id ~= nil and data.id == d.id) or tostring(data.name or ""):lower() == tostring(d.name):lower()) or false
             local name = plain(d.name, 24)
             tb.label:SetText(name)
-            if not inCombat then pcall(tb.SetWidth, tb, math.max(104, math.min(176, 46 + #name * 7))) end
+            tb:SetWidth(math.max(104, math.min(176, 46 + #name * 7)))
             local r, g, b = GOLD[1], GOLD[2], GOLD[3]
             if not d.scanned and not on then r, g, b = MUTED[1], MUTED[2], MUTED[3] end
             tb.bg:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], on and 0.22 or 0.04)
@@ -744,8 +789,9 @@ local function updateTabs(data)
             tabsInfo[#tabsInfo + 1] = { name = name, active = on, scanned = d.scanned, id = d.id, spell = d.spell }
         end
         -- an unloaded profession: the click on its tab casts its spell (secure) and Core reads it hidden
-        secureLoad(tb, d and d.spell, d and not d.scanned)
+        secureLoad(tb.sec, d and d.spell, d and not d.scanned)
     end
+    syncOverlays()
 end
 function ns.TabsState() return tabsInfo end
 -- data the window shows now (so the automatic load knows whether to refresh it) and tab refresh
@@ -783,8 +829,17 @@ local function createFrame()
         end
     end
     tinsert(UISpecialFrames, "CrossRealmCraftersFrame")
+    pcall(function()
+        frame:HookScript("OnHide", syncOverlays)
+        frame:HookScript("OnShow", syncOverlays)
+    end)
 
     -- solid background, discreet golden border and a second almost invisible inner rule
+    -- soft drop shadow around the window (outside the frame, purely decorative)
+    for i, a in ipairs({ 0.22, 0.12, 0.06 }) do
+        local sd = rect(frame, "BACKGROUND", 0, 0, 0, a)
+        sd:SetPoint("TOPLEFT", -i * 3, i * 3); sd:SetPoint("BOTTOMRIGHT", i * 3, -i * 3)
+    end
     local bg = rect(frame, "BACKGROUND", 0.055, 0.055, 0.067, 1)
     bg:SetAllPoints()
     border(frame, GOLD[1], GOLD[2], GOLD[3], 0.30)
@@ -864,7 +919,7 @@ local function createFrame()
     ---------------- profession tabs (only with your own data) ----------------
     frame.tabs = {}
     for i = 1, MAX_TABS do
-        local tb = secureButton(frame)
+        local tb = CreateFrame("Button", nil, frame)
         tb:SetSize(100, 26)
         if i == 1 then tb:SetPoint("TOPLEFT", frame, "TOPLEFT", 18, -(HEAD_H - 34))
         else tb:SetPoint("LEFT", frame.tabs[i - 1], "RIGHT", 4, 0) end
@@ -881,20 +936,17 @@ local function createFrame()
         tb.under = rect(tb, "OVERLAY", GOLD_HI[1], GOLD_HI[2], GOLD_HI[3], 1)
         tb.under:SetPoint("BOTTOMLEFT", 0, 0); tb.under:SetPoint("BOTTOMRIGHT", 0, 0); tb.under:SetHeight(2)
         tb.under:Hide()
-        -- not SetScript("OnClick"): that would replace the secure action. Our logic goes before/after it.
+        -- the visible tab always selects the profession (also in combat, when the overlay does not exist or is hidden)
         local function tabShow(self)
             local d = self.def
             if d and ns.ShowOwn then ns.ShowOwn(d.name, d.id) end
         end
-        local okHook = pcall(function()
-            tb:HookScript("PreClick", function(self)
-                local d = self.def
-                if d and not d.scanned and self:GetAttribute("type") == "spell" and ns.ClickLoadBegin then ns.ClickLoadBegin(d.id, d.name) end
-            end)
-            tb:HookScript("PostClick", tabShow)
-        end)
-        -- if the secure hooks cannot be set, the tab still selects the profession (without the one-click load)
-        if not okHook then tb:SetScript("OnClick", tabShow) end
+        tb:SetScript("OnClick", tabShow)
+        tb.tabPre = function(self, sec)
+            local d = self.def
+            if d and not d.scanned and sec:GetAttribute("type") == "spell" and ns.ClickLoadBegin then ns.ClickLoadBegin(d.id, d.name) end
+        end
+        tb.tabPost = tabShow
         tb:Hide()
         frame.tabs[i] = tb
     end
@@ -1057,7 +1109,7 @@ local function createFrame()
         u.sub:SetPoint("TOP", u.title, "BOTTOM", 0, -10)
         u.sub:SetWidth(380)
         u.sub:SetWordWrap(true)
-        u.btn = secureButton(u)
+        u.btn = CreateFrame("Button", nil, u)
         u.btn:SetSize(220, 34)
         u.btn:SetPoint("TOP", u.sub, "BOTTOM", 0, -26)
         u.btn.bg = rect(u.btn, "BACKGROUND", GOLD[1], GOLD[2], GOLD[3], 0.16); u.btn.bg:SetAllPoints()
@@ -1065,14 +1117,15 @@ local function createFrame()
         u.btn.hl = rect(u.btn, "HIGHLIGHT", 1, 1, 1, 0.08); u.btn.hl:SetAllPoints()
         u.btn.label = fs(u.btn, 13, GOLD_HI, "CENTER")
         u.btn.label:SetPoint("CENTER")
-        u.btn:HookScript("PreClick", function(self)
+        u.btn.tabPre = function(_, sec)
             local d = state.data
-            if d and d.unscanned and self:GetAttribute("type") == "spell" and ns.ClickLoadBegin then ns.ClickLoadBegin(d.id, d.name) end
-        end)
-        u.btn:HookScript("PostClick", function()
+            if d and d.unscanned and sec:GetAttribute("type") == "spell" and ns.ClickLoadBegin then ns.ClickLoadBegin(d.id, d.name) end
+        end
+        u.btn.tabPost = function()
             local d = state.data
             if d and d.unscanned and ns.ShowOwn then ns.ShowOwn(d.name, d.id) end
-        end)
+        end
+        u.btn:SetScript("OnClick", u.btn.tabPost)
     end)
     if okU then
         frame.unl = u
@@ -1859,7 +1912,8 @@ end
 local function updateUnloaded(data)
     local u = frame and frame.unl
     if not u then return end
-    if not (data and data.unscanned) then u:Hide(); return end
+    if ensureOverlays then ensureOverlays() end
+    if not (data and data.unscanned) then u:Hide(); syncOverlays(); return end
     local name = (ns.Plain or function(s) return (tostring(s or ""):gsub("|", "")) end)(data.name or "", 40)
     u.icon:SetIcon(ADDON_ICON)
     local canLoad = type(data.spell) == "string" and data.spell ~= ""
@@ -1873,8 +1927,19 @@ local function updateUnloaded(data)
         u.title:SetText(T.UTITLE:format(name)); u.sub:SetText(T.USUB); u.btn.label:SetText(T.UBTN:format(name))
         u.btn:SetAlpha(canLoad and 1 or 0)
     end
-    secureLoad(u.btn, data.spell, true)
+    secureLoad(u.btn.sec, data.spell, true)
     u:Show()
+    syncOverlays()
+end
+
+-- creates the secure overlays that are still missing (never in combat: they are protected frames)
+ensureOverlays = function()
+    if not frame or (InCombatLockdown and InCombatLockdown()) then return end
+    local function mk(v)
+        if v and not rawget(v, "sec") then v.sec = makeOverlay(v, v.tabPre, v.tabPost) end
+    end
+    for i = 1, MAX_TABS do mk(frame.tabs and frame.tabs[i]) end
+    if frame.unl then mk(frame.unl.btn) end
 end
 function ns.UnloadedState() return frame and frame.unl and { shown = frame.unl:IsShown() } or nil end
 
@@ -1937,6 +2002,7 @@ function ns.ShowData(sender, data)
     rebuildList()
     updateDetail()
     updateUnloaded(data)
+    syncOverlays()
 end
 
 -- reload item names when the client downloads them
@@ -1948,11 +2014,13 @@ pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
 ev:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_ENABLED" then
         -- tab attributes could not change in combat: bring them up to date now
+        if ensureOverlays then ensureOverlays() end
         if combatPending then
             combatPending = false
             ns.RefreshTabs()
             if frame and frame:IsShown() and state.data then updateUnloaded(state.data) end
         end
+        syncOverlays()   -- also hides overlays left over if the window was closed during combat
         return
     end
     if frame and frame:IsShown() and state.selected then updateDetail() end

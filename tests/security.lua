@@ -722,7 +722,10 @@ local function clickLink(link, text)
     ChatFrame1.scripts.OnHyperlinkClick(ChatFrame1, link, text or "[Alchemy]", "LeftButton")
 end
 -- selecting a tab = its PostClick hook (the secure action itself is simulated by clickTab)
-local function tabSelect(tbn) for _, fn in ipairs(tbn.hooks.PostClick or {}) do fn(tbn) end end
+local function tabSelect(tbn)
+    local sec = rawget(tbn, "sec") or tbn   -- the overlay outside the window
+    for _, fn in ipairs(sec.hooks.PostClick or {}) do fn(sec) end
+end
 local function anyText(s) for _, t in ipairs(TEXTS) do if tostring(t):find(s, 1, true) then return true end end return false end
 local function chatHas(s) for _, l in ipairs(CHAT) do if l:find(s, 1, true) then return true end end return false end
 
@@ -1949,14 +1952,14 @@ local function clickTab(st, name)
     local idx
     for i, t in ipairs(ns.TabsState()) do if t.name == name then idx = i end end
     assert(idx, "tab " .. name .. " not found")
-    local tb = CrossRealmCraftersFrame.tabs[idx]
+    local tb = CrossRealmCraftersFrame.tabs[idx].sec   -- the secure overlay (outside the window)
     for _, fn in ipairs(tb.hooks.PreClick or {}) do fn(tb) end
     if tb:GetAttribute("type") == "spell" then st.cast(tb:GetAttribute("spell")) end
     for _, fn in ipairs(tb.hooks.PostClick or {}) do fn(tb) end
     return tb
 end
 local function tabAttr(name)
-    for i, t in ipairs(ns.TabsState()) do if t.name == name then return CrossRealmCraftersFrame.tabs[i]:GetAttribute("type") end end
+    for i, t in ipairs(ns.TabsState()) do if t.name == name then return CrossRealmCraftersFrame.tabs[i].sec:GetAttribute("type") end end
 end
 local function evilly(extra)
     local db = { chars = { Player = { name = "Player", class = "MAGE", level = 60, guid = "Player-0000-00000000", last = 197,
@@ -2019,7 +2022,7 @@ group("15d one click on an unloaded tab casts its spell (secure), reads it hidde
     check(tabAttr("Tailoring") == nil, "a loaded tab has no cast attribute (its click only selects it)")
     check(tabAttr("Cooking") == "spell" and tabAttr("First Aid") == "spell" and tabAttr("Enchanting") == "spell", "unloaded tabs cast their profession spell")
     local cookTab
-    for i, t in ipairs(ns.TabsState()) do if t.name == "Cooking" then cookTab = CrossRealmCraftersFrame.tabs[i] end end
+    for i, t in ipairs(ns.TabsState()) do if t.name == "Cooking" then cookTab = CrossRealmCraftersFrame.tabs[i].sec end end
     check(cookTab:GetAttribute("spell") == "Cooking", "the spell is the profession's")
     clickTab(st, "Cooking")
     check(st.casts == 1, "the click cast the spell once")
@@ -2095,6 +2098,31 @@ group("15f combat and a window the player already has open", function()
     st.restore()
 end)
 
+group("15h combat lock: no protected frame is ever a child of the window; closing works in combat", function()
+    local realCF, bad, secureN = CreateFrame, 0, 0
+    CreateFrame = function(kind, name, parent, tpl)
+        if type(tpl) == "string" and tpl:find("Secure") then
+            secureN = secureN + 1
+            if parent ~= UIParent then bad = bad + 1 end
+        end
+        return realCF(kind, name, parent, tpl)
+    end
+    boot("Player", "Player-0000-00000000", evilly())
+    local st = autoClient()
+    ns.ShowOwn("Cooking", 185); advance(1)
+    check(secureN > 0 and bad == 0, "secure buttons exist (" .. secureN .. ") and none is parented to the window")
+    InCombatLockdown = function() return true end
+    CrossRealmCraftersFrame:Hide()
+    check(not CrossRealmCraftersFrame:IsShown(), "the window closes during combat")
+    ns.ShowOwn("Cooking", 185); advance(1)
+    check(CrossRealmCraftersFrame:IsShown(), "the window opens during combat")
+    CrossRealmCraftersFrame:Hide()
+    check(not CrossRealmCraftersFrame:IsShown(), "and closes again")
+    noErrors("combat lock")
+    CreateFrame = realCF
+    st.restore()
+end)
+
 group("15g the notice of an unloaded profession is short and friendly (EN/ES) and its button casts too", function()
     boot("Player", "Player-0000-00000000", evilly())
     local st = autoClient()
@@ -2102,7 +2130,7 @@ group("15g the notice of an unloaded profession is short and friendly (EN/ES) an
     ns.ShowOwn("Cooking", 185); advance(1)
     check(anyText("Cooking isn't loaded yet") and anyText("One click and your recipes show up here.") and anyText("Load Cooking"), "idle texts")
     check(not anyText("has not been loaded"), "the old error-like notice is gone")
-    local btn = CrossRealmCraftersFrame.unl.btn
+    local btn = CrossRealmCraftersFrame.unl.btn.sec
     check(btn:GetAttribute("type") == "spell" and btn:GetAttribute("spell") == "Cooking", "the notice button casts the profession spell")
     for _, fn in ipairs(btn.hooks.PreClick) do fn(btn) end
     st.cast(btn:GetAttribute("spell"))

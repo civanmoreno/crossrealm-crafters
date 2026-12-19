@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+- Fix: the window could get stuck open during combat (X, Escape and the command did nothing). Cause: the profession tabs and the "Load profession" button were secure (protected) buttons parented to the window, which made the whole window protected in combat. They are now plain buttons; the secure click-to-load part is an invisible overlay outside the window that is only created and updated out of combat (postponed to the end of combat otherwise). Opening and closing no longer depend on any protected frame.
+- Look: soft shadow around the window, subtle alternating rows in the recipe list, hover highlight on the profession tabs and the load button.
+
 ## 1.1.0
 - Visual polish of the main window and the crafter search; nothing about loading or the communication between players was touched.
 - Recipe list: each row shows the item's icon, its name in the item's quality color, a small dot with the difficulty and a subtitle ("Optimal · 3 reagents"). Hovering a recipe shows the game's own item tooltip. Names take their color as soon as the game has the item data.
