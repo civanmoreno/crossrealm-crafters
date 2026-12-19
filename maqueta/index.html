@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Maqueta Recetario 1.1.x — 3 variantes de estilo</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b0d12 radial-gradient(ellipse at 30% 0%,#1d2a3a 0,#0b0d12 70%) fixed;color:#ddd;font:14px/1.3 "Segoe UI",Tahoma,Arial,sans-serif;padding:24px 28px 60px}
+h1{font-size:22px;color:#f5e6b3;margin-bottom:4px}
+.lead{color:#9aa;margin-bottom:22px;max-width:900px}
+.variant{margin-bottom:56px}
+.vhead{display:flex;align-items:baseline;gap:14px;margin-bottom:10px}
+.vhead h2{font-size:18px;color:#fff}
+.vhead span{color:#8a97a6;font-size:13px}
+.vhead b{background:#f5c542;color:#000;border-radius:4px;padding:1px 8px;font-size:13px}
+.pair{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.cap{color:#7f8b99;font-size:12px;margin:0 0 6px 2px;text-transform:uppercase;letter-spacing:.08em}
+
+/* ===== ventana (820x560 = tamaño real) ===== */
+.win{position:relative;width:820px;height:560px;display:flex;flex-direction:column;color:var(--text);font-family:var(--font);background:var(--bg);border:var(--frame-border);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+.win .title{height:44px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;background:var(--title-bg);border-bottom:var(--line)}
+.win .logo{width:30px;height:30px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe9a0,#b8860b 60%,#5c3d00);border:2px solid var(--accent);display:grid;place-items:center;color:#2a1a00;font-weight:700;font-size:15px}
+.win .title h3{font-size:var(--title-size);color:var(--title-color);font-weight:600;letter-spacing:var(--title-ls);font-family:var(--title-font,inherit)}
+.win .title .who{margin-left:auto;font-size:12px;color:var(--muted)}
+.win .title .who b{color:#c69b6d}
+.win .x{width:24px;height:24px;display:grid;place-items:center;border:1px solid var(--line-c);border-radius:var(--btn-radius);color:var(--muted);cursor:pointer;margin-left:10px}
+.win .x:hover{color:#fff;background:#8b1d1d}
+.tabs{flex:none;display:flex;gap:4px;padding:8px 12px 0;background:var(--tabs-bg);border-bottom:var(--line)}
+.tab{display:flex;align-items:center;gap:8px;padding:6px 14px 7px;color:var(--muted);cursor:pointer;border:1px solid transparent;border-bottom:none;border-radius:var(--tab-radius) var(--tab-radius) 0 0;position:relative;top:1px;font-size:13px}
+.tab:hover{color:var(--text);background:var(--hover)}
+.tab.on{color:var(--tab-on-color);background:var(--tab-on-bg);border-color:var(--line-c)}
+.tab.on::after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:2px;background:var(--accent)}
+.tab.off{opacity:.45}
+.tab .count{font-size:11px;color:var(--muted)}
+.ico{flex:none;width:24px;height:24px;border-radius:var(--ico-radius);display:grid;place-items:center;font-size:14px;color:#fff;border:1px solid rgba(0,0,0,.6);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+.ico.q{border:2px solid var(--qc,#555)}
+.search{flex:none;display:flex;gap:8px;align-items:center;padding:10px 14px;background:var(--search-bg);border-bottom:var(--line)}
+.search .box{flex:1;display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;background:var(--input-bg);border:1px solid var(--line-c);border-radius:var(--btn-radius);color:var(--muted)}
+.search .box:focus-within{border-color:var(--accent)}
+.search input{flex:1;background:none;border:0;outline:0;color:var(--text);font:inherit}
+.btn{height:30px;padding:0 14px;display:inline-flex;align-items:center;gap:6px;background:var(--btn-bg);color:var(--btn-color);border:1px solid var(--btn-border);border-radius:var(--btn-radius);font:600 12px var(--font);cursor:pointer;white-space:nowrap}
+.btn:hover{filter:brightness(1.25)}
+.btn.sm{height:24px;padding:0 10px;font-size:11px}
+.chips{display:flex;gap:6px}
+.chip{padding:3px 10px;border:1px solid var(--line-c);border-radius:20px;font-size:11px;color:var(--muted);cursor:pointer}
+.chip.on{color:var(--accent);border-color:var(--accent)}
+.body{flex:1;display:flex;min-height:0}
+.list{width:380px;flex:none;overflow:hidden;background:var(--list-bg);border-right:var(--line);position:relative}
+.cat{display:flex;align-items:center;gap:8px;height:30px;padding:0 12px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--cat-color);background:var(--cat-bg);border-bottom:1px solid var(--line-c)}
+.cat i{font-style:normal;color:var(--muted);font-weight:400;margin-left:auto;letter-spacing:0;text-transform:none}
+.row{display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border-bottom:1px solid var(--row-line);cursor:default}
+.row:nth-child(even){background:var(--row-alt)}
+.row:hover,.row.hov{background:var(--hover);box-shadow:inset 2px 0 0 var(--accent)}
+.row.sel{background:var(--sel);box-shadow:inset 2px 0 0 var(--accent)}
+.row .nm{flex:1;min-width:0}
+.row .nm div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:600}
+.row .nm small{display:block;font-size:11px;color:var(--muted);margin-top:1px}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}
+.detail{flex:1;padding:16px 18px;background:var(--detail-bg);overflow:hidden;position:relative}
+.detail .top{display:flex;gap:14px;align-items:center;margin-bottom:12px}
+.detail .ico{width:52px;height:52px;font-size:26px;border-width:2px}
+.detail h4{font-size:17px}
+.detail .sub{color:var(--muted);font-size:12px;margin-top:2px}
+.detail .sep{height:1px;background:var(--line-c);margin:12px 0}
+.detail .stat{font-size:12.5px;line-height:1.55}
+.detail .lbl{color:var(--accent);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin:12px 0 6px}
+.reag{display:flex;align-items:center;gap:10px;padding:4px 0;font-size:13px}
+.reag .ico{width:28px;height:28px;font-size:14px}
+.reag em{font-style:normal;color:var(--muted);margin-left:auto;font-size:12px}
+.foot{height:34px;flex:none;display:flex;align-items:center;padding:0 14px;gap:14px;border-top:var(--line);background:var(--title-bg);font-size:12px;color:var(--muted)}
+.foot .btn{margin-left:auto}
+.bar{width:150px;height:8px;border-radius:4px;background:#000a;border:1px solid var(--line-c);overflow:hidden}
+.bar b{display:block;height:100%;background:linear-gradient(#e8c15a,#a97b17)}
+
+/* resultados del buscador */
+.res{flex:1;overflow:hidden;background:var(--list-bg)}
+.rh{display:flex;align-items:center;gap:10px;height:42px;padding:0 14px;background:var(--cat-bg);border-bottom:1px solid var(--line-c);border-top:1px solid var(--line-c)}
+.rh .nm{font-weight:700;font-size:14px}
+.rh .n{margin-left:auto;font-size:12px;color:var(--accent)}
+.crafter{display:flex;align-items:center;gap:12px;height:40px;padding:0 14px 0 52px;border-bottom:1px solid var(--row-line);font-size:12.5px}
+.crafter:nth-child(odd){background:var(--row-alt)}
+.crafter:hover{background:var(--hover);box-shadow:inset 2px 0 0 var(--accent)}
+.crafter .on{width:8px;height:8px;border-radius:50%;background:#3fd16b;box-shadow:0 0 6px #3fd16b99}
+.crafter .away{background:#e0a030;box-shadow:0 0 6px #e0a03099}
+.crafter .pn{font-weight:700;min-width:96px}
+.crafter .meta{color:var(--muted);flex:1;font-size:11.5px}
+.crafter .lv{color:var(--text);min-width:60px;font-size:12px}
+
+/* tooltip */
+.tip{position:absolute;z-index:9;width:250px;padding:9px 11px;background:var(--tip-bg);border:1px solid var(--tip-border);border-radius:var(--tip-radius);box-shadow:0 6px 18px #000a;font-size:12px;line-height:1.45;pointer-events:none;color:#fff;display:none}
+.tip .t{font-size:14px;font-weight:700}
+.tip .g{color:#ffd100}.tip .gr{color:#1eff00}.tip .m{color:#9d9d9d}
+
+/* calidades */
+.q0{color:#9d9d9d}.q1{color:#fff}.q2{color:#1eff00}.q3{color:#0070dd}.q3b{color:#4aa3ff}.q4{color:#c06cff}.q5{color:#ff8000}
+
+/* ===== VARIANTE A: clásico oscuro con bordes dorados ===== */
+.va{--font:"Segoe UI",Tahoma,sans-serif;--bg:#0f1117;--title-bg:linear-gradient(#262016,#15120d);--tabs-bg:#12100c;--search-bg:#12141b;--list-bg:#0c0e13;--detail-bg:linear-gradient(#141720,#0d0f15);--cat-bg:#181510;--cat-color:#f1c23b;--text:#e8e4d8;--muted:#8d887a;--accent:#f1c23b;--line-c:#4a3d1c;--line:1px solid #4a3d1c;--hover:#231d10;--sel:#2e2411;--row-alt:#0e1015;--row-line:#171a22;--frame-border:3px double #b8902a;--radius:6px;--shadow:0 0 0 1px #000,0 18px 50px #000c,0 0 30px #f1c23b14;--title-size:17px;--title-color:#f5d97a;--title-ls:.04em;--title-font:Georgia,"Times New Roman",serif;--tab-radius:5px;--tab-on-color:#f5d97a;--tab-on-bg:#1d180e;--ico-radius:3px;--input-bg:#07080b;--btn-bg:linear-gradient(#5a1d1d,#3a1010);--btn-color:#f5d97a;--btn-border:#b8902a;--btn-radius:4px;--tip-bg:#0a0a12ee;--tip-border:#b8902a;--tip-radius:4px}
+/* ===== VARIANTE B: pergamino / cuero ===== */
+.vb{--font:Georgia,"Palatino Linotype",serif;--bg:#4a3220;--title-bg:linear-gradient(#6a4a2c,#4a3220);--tabs-bg:#3a2616;--search-bg:#e4cf9f;--list-bg:#ecd9a8;--detail-bg:#f1e1b6;--cat-bg:#d4b87a;--cat-color:#4a2a0c;--text:#2a1a0a;--muted:#7a6040;--accent:#8a3a0a;--line-c:#8b6a3a;--line:2px solid #2d1c0e;--hover:#e0c88c;--sel:#d8b873;--row-alt:#e6d19b;--row-line:#cdb67f;--frame-border:6px ridge #6b4423;--radius:10px;--shadow:0 0 0 2px #1a0f06,0 18px 50px #000c;--title-size:19px;--title-color:#f3deb0;--title-ls:.05em;--tab-radius:8px;--tab-on-color:#2a1a0a;--tab-on-bg:#ecd9a8;--ico-radius:4px;--input-bg:#f6ecc8;--btn-bg:linear-gradient(#8a5a2a,#5a3818);--btn-color:#f8e6b8;--btn-border:#2d1c0e;--btn-radius:5px;--tip-bg:#2a1a0cf2;--tip-border:#c9a15a;--tip-radius:6px}
+.vb .tab{color:#d9bf8c}.vb .tab:hover{color:#fff;background:#5a3e24}.vb .tab.on{color:#2a1a0a}
+.vb .title .who{color:#d9bf8c}.vb .x{color:#f3deb0}
+.vb .foot{color:#d9bf8c}.vb .search .box{color:#7a6040}
+.vb .row .nm small,.vb .crafter .meta{color:#7a6040}
+.vb .win,.vb{}
+.vb .q1{color:#2a1a0a}.vb .q2{color:#1a7a10}.vb .q3,.vb .q3b{color:#0a4aa0}.vb .q4{color:#7a2ab0}.vb .q5{color:#b85a00}.vb .q0{color:#6a6a6a}
+.vb .list,.vb .detail{background-image:repeating-linear-gradient(0deg,#0000 0 3px,#8b6a3a0d 3px 4px)}
+.vb .cat{font-family:Georgia,serif}
+.vb .lbl{color:#8a3a0a}.vb .bar b{background:linear-gradient(#c8782a,#8a3a0a)}
+.vb .dot{box-shadow:0 0 0 1px #0006}
+.vb .crafter .lv{color:#2a1a0a}
+.vb .tip .q1{color:#fff}.vb .tip .q2{color:#1eff00}.vb .tip .q3,.vb .tip .q3b{color:#4aa3ff}.vb .tip .q4{color:#c06cff}.vb .tip .q5{color:#ff8000}.vb .tip .q0{color:#9d9d9d}
+.btn.ghost{background:transparent;color:var(--text);border-color:var(--line-c)}
+.vb .btn.ghost{color:#2a1a0a;border-color:#8b6a3a}
+.vb .tip{color:#fff}.vb .tip .m{color:#bba}.vb .tip .g{color:#ffd100}.vb .tip .gr{color:#1eff00}
+.vb .rh .n{color:#8a3a0a}
+/* ===== VARIANTE C: moderno minimalista ===== */
+.vc{--font:Inter,"Segoe UI",system-ui,sans-serif;--bg:#101216f2;--title-bg:transparent;--tabs-bg:transparent;--search-bg:transparent;--list-bg:transparent;--detail-bg:#ffffff06;--cat-bg:transparent;--cat-color:#7e8aa0;--text:#e6e9ef;--muted:#6f7a8c;--accent:#4cc9f0;--line-c:#ffffff14;--line:1px solid #ffffff0f;--hover:#ffffff0d;--sel:#4cc9f01c;--row-alt:transparent;--row-line:transparent;--frame-border:1px solid #ffffff1c;--radius:14px;--shadow:0 24px 70px #000c;--title-size:15px;--title-color:#fff;--title-ls:0;--tab-radius:8px;--tab-on-color:#fff;--tab-on-bg:#ffffff0f;--ico-radius:7px;--input-bg:#ffffff0a;--btn-bg:#4cc9f022;--btn-color:#4cc9f0;--btn-border:#4cc9f055;--btn-radius:8px;--tip-bg:#161a22f5;--tip-border:#ffffff22;--tip-radius:10px}
+.vc .tab.on::after{left:14px;right:14px;height:2px;border-radius:2px;bottom:-2px}
+.vc .tab{border-radius:8px;top:0;margin-bottom:6px}.vc .tab.on{border-color:transparent}
+.vc .tabs,.vc .title{border-bottom:0}
+.vc .logo{border-radius:9px;background:linear-gradient(135deg,#4cc9f0,#7b5cff);border:0;color:#fff}
+.vc .row{margin:1px 8px;border-radius:8px;height:42px;border-bottom:0;padding:0 10px}
+.vc .row:hover,.vc .row.hov{box-shadow:none}.vc .row.sel{box-shadow:none}
+.vc .cat{background:none;border:0;padding:12px 18px 4px;height:36px;font-size:11px}
+.vc .list{border-right:1px solid #ffffff0f}
+.vc .rh{margin:10px 10px 2px;border-radius:8px;border:0;background:#ffffff08}
+.vc .crafter{border-bottom:0;margin:0 10px;border-radius:8px}
+.vc .crafter:nth-child(odd){background:none}.vc .crafter:hover{box-shadow:none}
+.vc .foot{border-top:1px solid #ffffff0f;background:transparent}
+.vc .bar b{background:linear-gradient(90deg,#4cc9f0,#7b5cff)}
+.vc .btn{background:var(--btn-bg)}
+.vc .detail{border-left:0}
+.vc .chip{border-radius:8px}
+</style>
+</head>
+<body>
+<h1>Recetario — maqueta de interfaz (tamaño real 820×560)</h1>
+<p class="lead">Tres propuestas de estilo para la ventana del addon. Cada una muestra: <b>(1)</b> la lista de recetas con pestañas de profesión, calidad en colores, hover y tooltip, y <b>(2)</b> la vista del buscador agrupada por receta con botones de susurrar. Pasa el ratón por las filas para ver el hover y el tooltip. Todo son datos de ejemplo.</p>
+<div id="app"></div>
+
+<script>
+var PROFS=[
+ {n:"Alquimia",i:"⚗",c:"#3aa1d6",lv:"300/300",on:1,k:41},
+ {n:"Herrería",i:"⚒",c:"#a8a8b0",lv:"300/300",k:57},
+ {n:"Encantamiento",i:"✦",c:"#b06cf0",lv:"285/300",k:36},
+ {n:"Peletería",i:"❖",c:"#c8884a",lv:"—",off:1,k:0},
+ {n:"Cocina",i:"♨",c:"#e07a3a",lv:"225/300",k:22}
+];
+// q: 1 blanco, 2 verde, 3 azul, 4 morado, 5 naranja, 0 gris. d = dificultad
+var CATS=[
+ {n:"Pociones",r:[
+  {n:"Poción de maná superior",q:1,d:"Óptima",dc:"#ff8040",i:"⚗",c:"#3d7ad6",rg:3,t:["Usar: Restaura de 1500 a 2500 p. de maná.","Requiere nivel 55"]},
+  {n:"Poción de curación mayor",q:1,d:"Media",dc:"#ffd100",i:"⚗",c:"#c0392b",rg:2,t:["Usar: Restaura de 700 a 900 p. de salud.","Requiere nivel 40"]},
+  {n:"Poción de poder rúnico",q:2,d:"Óptima",dc:"#ff8040",i:"⚗",c:"#7a3fd6",rg:3,t:["Usar: Aumenta tu poder con hechizos en 120 durante 15 s.","Requiere nivel 60"]},
+  {n:"Poción de velocidad salvaje",q:3,d:"Fácil",dc:"#40bf40",i:"⚗",c:"#e0b030",rg:4,t:["Usar: Aumenta tu celeridad en 500 durante 20 s.","Requiere nivel 68"]}
+ ]},
+ {n:"Frascos y elixires",r:[
+  {n:"Frasco de titanio supremo",q:3,d:"Óptima",dc:"#ff8040",i:"⚱",c:"#2a6ad6",rg:5,t:["Usar: +125 de aguante durante 1 h. Persiste tras la muerte.","Requiere nivel 70"]},
+  {n:"Elixir de Maestro cazador",q:2,d:"Media",dc:"#ffd100",i:"⚱",c:"#3a9a4a",rg:3,t:["Usar: +80 de agilidad durante 1 h.","Requiere nivel 65"]},
+  {n:"Elixir de ira",q:1,d:"Trivial",dc:"#9d9d9d",i:"⚱",c:"#a04030",rg:2,t:["Usar: +45 de poder de ataque durante 1 h."]}
+ ]},
+ {n:"Transmutaciones",r:[
+  {n:"Transmutar: Rubí de gran fuego",q:4,d:"Óptima",dc:"#ff8040",i:"◆",c:"#c8143a",rg:3,t:["Crea una gema de gran poder. Cooldown: 20 h."]},
+  {n:"Transmutar: Titanio puro",q:5,d:"Media",dc:"#ffd100",i:"◆",c:"#d0d8e8",rg:2,t:["Convierte 10 barras de saronita en titanio."]}
+ ]}
+];
+var REAG=[["Brotes de Terrapaja",4,2,"✿","#3a9a4a"],["Lágrima de sirena",2,3,"💧","#3aa1d6"],["Vial de cristal",1,1,"⚱","#9aa7b8"]];
+var PROF2=[
+ {n:"Alquimia",l:"Alquimia",q:1,i:"⚗",c:"#3d7ad6",rs:"Poción de maná superior",who:[
+  ["Thalindra","300/300","En línea","Villa Libre (R. 6798)",1],["Mardok","300/300","En línea","Lunargenta (R. 6798)",1],["Pocimosa","287/300","Ausente","Orgrimmar (R. 6922)",0]]},
+ {n:"Herrería",l:"Herrería",q:4,i:"⚒",c:"#a8a8b0",rs:"Hojalba de titanio",who:[
+  ["Brunhild","300/300","En línea","Dalaran (R. 6798)",1],["Hierroviejo","300/300","En línea","Forjaz (R. 6924)",1]]},
+ {n:"Encantamiento",l:"Encantamiento",q:3,i:"✦",c:"#b06cf0",rs:"Encantar arma: Poder de hechizo supremo",who:[
+  ["Elon","300/300","En línea","Dalaran (R. 6798)",1],["Velarian","285/300","En línea","Shattrath (R. 6934)",1],["Runasanta","262/300","Ausente","Entrañas (R. 6922)",0]]}
+];
+var names=["Alquimia","Herrería","Encantamiento"];
+
+function ico(i,c,qc,extra){return '<div class="ico'+(qc?' q':'')+'" style="background:linear-gradient(145deg,'+c+','+c+'88 55%,#000a);'+(qc?'--qc:'+qc+';':'')+(extra||'')+'">'+i+'</div>';}
+var QCOL={0:"#9d9d9d",1:"#fff",2:"#1eff00",3:"#0070dd",4:"#a335ee",5:"#ff8000"};
+function recRow(r,idx,cls){
+  return '<div class="row '+(cls||'')+'" data-t="'+encodeURIComponent(JSON.stringify(r))+'">'+ico(r.i,r.c,QCOL[r.q])+
+   '<div class="nm"><div class="q'+r.q+'">'+r.n+'</div><small>'+r.d+' · '+r.rg+' reactivos</small></div>'+
+   '<span class="dot" style="background:'+r.dc+'" title="'+r.d+'"></span></div>';
+}
+function recipesWin(cls,logoTxt){
+  var tabs=PROFS.map(function(p){return '<div class="tab'+(p.on?' on':'')+(p.off?' off':'')+'">'+ico(p.i,p.c,null,'width:22px;height:22px;')+'<span>'+p.n+'</span><span class="count">'+(p.off?'sin cargar':p.k)+'</span></div>';}).join('');
+  var list=CATS.map(function(c,ci){return '<div class="cat">▾ '+c.n+'<i>'+c.r.length+'</i></div>'+c.r.map(function(r,ri){return recRow(r,ri,(ci==0&&ri==2)?'hov':(ci==1&&ri==0?'sel':''));}).join('');}).join('');
+  var s=CATS[0].r[2];
+  return '<div class="win" data-win>'+
+   '<div class="title"><div class="logo">'+logoTxt+'</div><h3>Recetario</h3><span class="who">Evilly · <b>Guerrero</b> · nivel 80</span><div class="x">✕</div></div>'+
+   '<div class="tabs">'+tabs+'</div>'+
+   '<div class="search"><div class="box">🔍︎<input placeholder="Buscar receta, categoría o reactivo…"></div><div class="chips"><span class="chip on">Todas</span><span class="chip">Óptima</span><span class="chip">Media</span><span class="chip">Fácil</span></div></div>'+
+   '<div class="body"><div class="list">'+list+'</div>'+
+   '<div class="detail"><div class="top">'+ico(s.i,s.c,QCOL[s.q])+'<div><h4 class="q'+s.q+'">'+s.n+'</h4><div class="sub">Alquimia · Pociones · <span style="color:'+s.dc+'">'+s.d+'</span></div></div></div>'+
+   '<div class="stat">'+s.t.map(function(t,i){return '<div class="'+(i?'m':'gr')+'" style="'+(i?'color:var(--muted)':'color:#1eff00')+'">'+t+'</div>';}).join('')+'</div><div class="sep"></div>'+
+   '<div class="lbl">Reactivos</div>'+REAG.map(function(g,i){return '<div class="reag">'+ico(g[3],g[4],QCOL[g[2]==1?1:g[2]])+'<span class="q'+g[2]+'">'+g[0]+'</span><em>×'+g[1]+'</em></div>';}).join('')+
+   '<div class="lbl">Habilidad</div><div class="bar"><b style="width:100%"></b></div>'+
+   '</div></div>'+
+   '<div class="foot"><span>14 de 35 recetas</span><div class="bar" style="width:110px"><b style="width:100%"></b></div><span>300 / 300</span><div class="btn sm">✉ Susurrar a Evilly</div></div>'+
+   '<div class="tip"></div></div>';
+}
+function searchWin(cls,logoTxt){
+  var groups=PROF2.map(function(g){
+    return '<div class="rh">'+ico(g.i,g.c,QCOL[g.q],'width:28px;height:28px;')+'<span class="nm q'+g.q+'">'+g.rs+'</span><span class="n">'+g.l+' · '+g.who.length+' artesanos</span></div>'+
+     g.who.map(function(w){return '<div class="crafter"><span class="on'+(w[4]?'':' away')+'"></span><span class="pn">'+w[0]+'</span><span class="lv">'+w[1]+'</span><span class="meta">'+w[2]+' · '+w[3]+'</span><div class="btn sm">✉ Susurrar</div><div class="btn sm ghost">Ver recetas</div></div>';}).join('');
+  }).join('');
+  return '<div class="win">'+
+   '<div class="title"><div class="logo">'+logoTxt+'</div><h3>Buscar artesanos</h3><span class="who">3 profesiones · 8 artesanos respondieron</span><div class="x">✕</div></div>'+
+   '<div class="search"><div class="box">🔍︎<input value="titanio"></div><div class="btn">Buscar</div><div class="btn ghost">Limpiar</div></div>'+
+   '<div class="res">'+groups+'</div>'+
+   '<div class="foot"><span>Resultados agrupados por receta</span><span>Búsqueda en vivo · espera 3 s entre peticiones</span></div>'+
+   '</div>';
+}
+var V=[["va","A — Clásico oscuro con bordes dorados","Marco doble dorado, títulos con serifa, aspecto de interfaz clásica de WoW.","⚒"],
+       ["vb","B — Pergamino y cuero","Marco de cuero marrón, listas sobre pergamino con texto tinta; cálido y de fantasía.","⚒"],
+       ["vc","C — Moderno minimalista","Sin marcos pesados, esquinas redondeadas, acento cian, mucho aire; estilo ElvUI/Material.","⚒"]];
+document.getElementById("app").innerHTML=V.map(function(v){
+ return '<section class="variant '+v[0]+'"><div class="vhead"><b>'+v[1].split(" ")[0]+'</b><h2>'+v[1].slice(4)+'</h2><span>'+v[2]+'</span></div><div class="pair">'+
+  '<div><div class="cap">1 · Ventana de recetas</div>'+recipesWin(v[0],v[3])+'</div>'+
+  '<div><div class="cap">2 · Buscador agrupado por receta</div>'+searchWin(v[0],v[3])+'</div></div></section>';}).join('');
+
+// tooltips
+function tipHtml(r){
+ return '<div class="t q'+r.q+'" style="'+(r.q==1?'color:#fff':'')+'">'+r.n+'</div><div class="g">'+r.d+'</div>'+r.t.map(function(t,i){return '<div class="'+(i?'m':'gr')+'">'+t+'</div>';}).join('')+'<div class="m" style="margin-top:4px">Reactivos: '+r.rg+'</div>';
+}
+function showTip(row){
+ var win=row.closest(".win"),tip=win.querySelector(".tip"),r=JSON.parse(decodeURIComponent(row.dataset.t));
+ tip.innerHTML=tipHtml(r);tip.style.display="block";
+ var wr=win.getBoundingClientRect(),rr=row.getBoundingClientRect();
+ tip.style.left=Math.min(rr.right-wr.left-70,wr.width-262)+"px";tip.style.top=(rr.bottom-wr.top-4)+"px";
+}
+document.querySelectorAll(".row").forEach(function(row){
+ row.addEventListener("mouseenter",function(){showTip(row);});
+ row.addEventListener("mouseleave",function(){row.closest(".win").querySelector(".tip").style.display="none";});
+});
+document.querySelectorAll(".row.hov").forEach(showTip);
+</script>
+</body>
+</html>
