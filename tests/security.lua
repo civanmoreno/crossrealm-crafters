@@ -2270,11 +2270,10 @@ group("17d recipe rows: name in the item's quality color, difficulty dot and sub
     init(row, { recipe = r })
     check(col and math.abs(col[1] - 0.64) < 1e-6 and math.abs(col[3] - 0.93) < 1e-6, "the name takes the quality color of the result item")
     check(anyText("Medium  ·  1 reagent"), "subtitle: difficulty and reagents")
-    local shownTip
-    GameTooltip.SetHyperlink = function() shownTip = true; return true end
     row.OnEnter(row)
-    check(shownTip, "hovering a recipe shows the item tooltip")
-    GameTooltip.SetHyperlink = nil
+    check(ns.TipState().shown and ns.TipState().kind == "recipe", "hovering a recipe shows the addon's own item tooltip")
+    row.OnLeave(row)
+    check(not ns.TipState().shown, "leaving the row hides the tooltip")
     -- a recipe that was never opened gets its color from the item quality alone
     local r3 = { id = 9, cat = 1, diff = 0, icon = 1, name = "Other Cloak", reag = {} }
     local row3, col3 = mkRow(), nil

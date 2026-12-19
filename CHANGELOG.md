@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0
+- New look: modern minimalist style (the one chosen from the mock-up). Solid near-black window with a single hairline border, cyan accent instead of gold, cool grey text, clean sans-serif font (Arial Narrow; Korean, Chinese and Russian clients keep the game's own font), no corner ornaments or gradients.
+- Profession tabs are flat pills: the active one has a faint white fill and a short cyan underline, the others are muted, unloaded ones dimmer.
+- Search box and difficulty/profession filters: flat fields with a hairline outline, cyan when focused or selected.
+- Recipe list: flat rows with hover and selection washes (no side bar, no zebra stripes), small muted category headings with the count on the right, quality-colored icon frames and names, difficulty dot on the right.
+- Detail panel and reagents on a faint lighter panel; the skill bar is a cyan-to-violet gradient.
+- Own dark tooltip for recipes and reagents (title in quality color, difficulty, item lines, number of reagents). It is a plain, non-protected frame, so it also works in combat; if the game gives no item lines the normal game tooltip is used.
+- Crafter search: results grouped by recipe on flat rows; "Whisper" is the cyan button and "View recipes" the grey one.
+- Unchanged: the combat fix of 1.1.1 (nothing protected is a child of the window; it opens and closes in combat), loading, and communication between players. The addon icon is the same.
+
 ## 1.1.1
 - Fix: the window could get stuck open during combat (X, Escape and the command did nothing). Cause: the profession tabs and the "Load profession" button were secure (protected) buttons parented to the window, which made the whole window protected in combat. They are now plain buttons; the secure click-to-load part is an invisible overlay outside the window that is only created and updated out of combat (postponed to the end of combat otherwise). Opening and closing no longer depend on any protected frame.
 - Look: soft shadow around the window, subtle alternating rows in the recipe list, hover highlight on the profession tabs and the load button.

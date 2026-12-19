@@ -1,4 +1,5 @@
--- CrossRealm Crafters: recipe window. Dark minimalist style (SOLID background) with soft golden accents.
+-- CrossRealm Crafters: recipe window. Modern minimalist style (variant C of maqueta/index.html): solid near-black
+-- background, hairline borders, cyan accent, flat rows/pills, own dark tooltip.
 -- Everything is drawn with colored textures (no Blizzard frames); the list uses a ScrollBox.
 -- Layout: header (player | profession) · left column (search, filters, list)
 -- · right panel (item card, information, reagents) · footer (counter and actions).
@@ -52,13 +53,26 @@ local T = es and {
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 -- the addon's own icon: same as the minimap button and the .toc IconTexture
 local ADDON_ICON = "Interface\\AddOns\\CrossRealmCrafters\\Media\\icon.tga"
+-- modern minimalist look (variant C of maqueta/index.html): clean sans-serif font where the client has one
+-- (Arial Narrow ships with every Latin/Cyrillic client; Korean/Chinese keep the game's own font)
 local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+local FONT_SCALE = 1
+do
+    local loc = GetLocale and GetLocale() or ""
+    if not (loc == "koKR" or loc == "zhCN" or loc == "zhTW" or loc == "ruRU") then
+        FONT = "Fonts\\ARIALN.TTF"
+        FONT_SCALE = 1.12   -- Arial Narrow runs smaller than the game's default font
+    end
+end
 
--- palette: solid background, soft gold, warm text
-local GOLD = { 0.83, 0.71, 0.42 }
-local GOLD_HI = { 0.95, 0.84, 0.56 }
-local MUTED = { 0.55, 0.54, 0.51 }
-local TEXT = { 0.91, 0.90, 0.87 }
+-- palette: cyan accent on a near-black solid background, cool grey text
+local ACCENT = { 0.30, 0.79, 0.94 }          -- #4cc9f0
+local ACCENT_HI = { 0.62, 0.89, 0.98 }
+local VIOLET = { 0.48, 0.36, 1.00 }          -- end of the skill-bar gradient (#7b5cff)
+local MUTED = { 0.435, 0.478, 0.549 }        -- #6f7a8c
+local TEXT = { 0.90, 0.914, 0.937 }          -- #e6e9ef
+local CAT_COLOR = { 0.494, 0.541, 0.627 }    -- #7e8aa0 (category headings)
+local WIN_BG = { 0.063, 0.071, 0.086 }       -- #101216, solid
 -- difficulty: orange, yellow, green, gray
 local DIFF = {
     [0] = { 1, 0.54, 0.30 }, [1] = { 0.95, 0.83, 0.29 }, [2] = { 0.37, 0.75, 0.42 }, [3] = { 0.48, 0.48, 0.48 },
@@ -232,23 +246,15 @@ local function recipeQuality(r)
     return nil
 end
 
--- the game's normal tooltip of a recipe's result (also used by the rows of the list)
-local function showRecipeTooltip(owner, r)
-    if not r then return end
-    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-    local info = recipeInfo(r)
-    local ok = false
-    if info and info.link then ok = pcall(GameTooltip.SetHyperlink, GameTooltip, info.link) end
-    if not ok then pcall(GameTooltip.SetSpellByID, GameTooltip, r.id) end
-    GameTooltip:Show()
-end
+-- tooltips (defined after the drawing utilities): the addon's own dark tooltip, see "Tooltip" below
+local showRecipeTooltip, showReagentTooltip, hideTip, refreshTip
 
 --------------------------------------------------------------------------
 -- Drawing utilities
 --------------------------------------------------------------------------
 local function fs(parent, size, col, justify, layer)
     local f = parent:CreateFontString(nil, layer or "OVERLAY")
-    f:SetFont(FONT, size, "")
+    f:SetFont(FONT, size * FONT_SCALE, "")
     if col then f:SetTextColor(col[1], col[2], col[3]) end
     f:SetJustifyH(justify or "LEFT")
     return f
@@ -302,24 +308,27 @@ local function makeIcon(parent, size)
     f.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     f.edge = border(f, 1, 1, 1, 0.12)
     -- inner shadow over the icon
-    f.shade = grad(f:CreateTexture(nil, "OVERLAY"), "VERTICAL", { 0, 0, 0, 0 }, { 0, 0, 0, 0.35 })
+    f.shade = grad(f:CreateTexture(nil, "OVERLAY"), "VERTICAL", { 0, 0, 0, 0 }, { 0, 0, 0, 0.22 })
     f.shade:SetPoint("TOPLEFT", 1, -1); f.shade:SetPoint("BOTTOMRIGHT", -1, 1)
     function f:SetIcon(tex) self.tex:SetTexture(tex or QUESTION) end
     function f:SetEdge(r, g, b, a) setBorder(self.edge, r, g, b, a) end
     return f
 end
 
--- flat button with a discreet golden border
+-- flat button: "primary" = cyan tint with cyan text; otherwise "ghost" (transparent, grey border, normal text)
 local function makeButton(parent, w, h, label, primary)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(w, h)
-    b.bg = grad(b:CreateTexture(nil, "BACKGROUND"), "VERTICAL",
-        { GOLD[1], GOLD[2], GOLD[3], primary and 0.16 or 0.07 }, { GOLD[1], GOLD[2], GOLD[3], primary and 0.06 or 0.02 })
+    if primary then
+        b.bg = rect(b, "BACKGROUND", ACCENT[1], ACCENT[2], ACCENT[3], 0.13)
+    else
+        b.bg = rect(b, "BACKGROUND", 1, 1, 1, 0.0)
+    end
     b.bg:SetAllPoints()
-    b.edge = border(b, GOLD[1], GOLD[2], GOLD[3], primary and 0.45 or 0.22)
-    b.hl = rect(b, "HIGHLIGHT", GOLD[1], GOLD[2], GOLD[3], 0.14)
+    b.edge = border(b, primary and ACCENT[1] or 1, primary and ACCENT[2] or 1, primary and ACCENT[3] or 1, primary and 0.33 or 0.13)
+    b.hl = rect(b, "HIGHLIGHT", 1, 1, 1, 0.09)
     b.hl:SetAllPoints()
-    b.label = fs(b, 12, primary and GOLD_HI or GOLD, "CENTER")
+    b.label = fs(b, 12, primary and ACCENT or TEXT, "CENTER")
     b.label:SetPoint("CENTER", 0, 0)
     b.label:SetText(label)
     function b:SetLabel(t) self.label:SetText(t) end
@@ -330,17 +339,145 @@ local function makeButton(parent, w, h, label, primary)
     return b
 end
 
--- section title: golden small-caps text with a fading rule
+-- section title: cyan small-caps text with a fading rule
 local function makeSection(parent)
     local s = CreateFrame("Frame", nil, parent)
     s:SetSize(CW, 16)
-    s.label = fs(s, 11, GOLD)
+    s.label = fs(s, 11, ACCENT)
     s.label:SetPoint("LEFT", 0, 0)
-    s.line = grad(s:CreateTexture(nil, "ARTWORK"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.35 }, { GOLD[1], GOLD[2], GOLD[3], 0 })
+    s.line = grad(s:CreateTexture(nil, "ARTWORK"), "HORIZONTAL", { 1, 1, 1, 0.10 }, { 1, 1, 1, 0 })
     s.line:SetHeight(1)
     s.line:SetPoint("LEFT", s.label, "RIGHT", 10, 0)
     s.line:SetPoint("RIGHT", s, "RIGHT", 0, 0)
     return s
+end
+
+--------------------------------------------------------------------------
+-- Tooltip: own plain frame (dark, thin border) filled with the lines of the item tooltip. It never touches the
+-- game's GameTooltip (which is shared with the rest of the UI) and is not protected, so it is fine in combat.
+-- If the game gives no lines for the item, the normal GameTooltip is used as a fallback.
+--------------------------------------------------------------------------
+local TIP_W, TIP_PAD = 290, 10
+local ctip
+local tipFor   -- { kind = "recipe"|"reagent", owner, r | id } of the tooltip on screen (to redraw it when item data arrives)
+
+local function tipFrame()
+    if ctip then return ctip end
+    local t = CreateFrame("Frame", "CrossRealmCraftersTip", UIParent)
+    t:SetFrameStrata("TOOLTIP")
+    t:SetSize(TIP_W, 40)
+    t:SetClampedToScreen(true)
+    t:EnableMouse(false)
+    t.bg = rect(t, "BACKGROUND", 0.086, 0.102, 0.133, 0.98)
+    t.bg:SetAllPoints()
+    t.edge = border(t, 1, 1, 1, 0.14)
+    t.lines = {}
+    t:Hide()
+    ctip = t
+    return t
+end
+
+-- lines = { { l = text, r = right text|nil, lc = {r,g,b}, rc = {r,g,b} }, ... }; the first line is the title
+local function drawTip(owner, lines)
+    local t = tipFrame()
+    local y = TIP_PAD
+    local inner = TIP_W - 2 * TIP_PAD
+    for i, data in ipairs(lines) do
+        local ln = t.lines[i]
+        if not ln then
+            ln = { l = fs(t, i == 1 and 14 or 12, TEXT), r = fs(t, 12, TEXT, "RIGHT") }
+            ln.l:SetWordWrap(true)
+            t.lines[i] = ln
+        end
+        local lc = data.lc or TEXT
+        ln.l:SetTextColor(lc[1], lc[2], lc[3])
+        ln.l:SetWidth(data.r and inner * 0.6 or inner)
+        ln.l:SetText(data.l or "")
+        ln.l:ClearAllPoints()
+        ln.l:SetPoint("TOPLEFT", t, "TOPLEFT", TIP_PAD, -y)
+        ln.l:Show()
+        if data.r then
+            local rc = data.rc or TEXT
+            ln.r:SetTextColor(rc[1], rc[2], rc[3])
+            ln.r:SetText(data.r)
+            ln.r:ClearAllPoints()
+            ln.r:SetPoint("TOPRIGHT", t, "TOPLEFT", TIP_W - TIP_PAD, -y)
+            ln.r:Show()
+        else
+            ln.r:Hide()
+        end
+        local h = ln.l:GetStringHeight()
+        if type(h) ~= "number" or h < 14 then h = 14 end
+        y = y + h + (i == 1 and 5 or 3)
+    end
+    for i = #lines + 1, #t.lines do t.lines[i].l:Hide(); t.lines[i].r:Hide() end
+    t:SetHeight(y + TIP_PAD - 3)
+    t:ClearAllPoints()
+    t:SetPoint("TOPLEFT", owner, "TOPRIGHT", 8, 0)
+    t:Show()
+end
+
+hideTip = function()
+    tipFor = nil
+    if ctip then ctip:Hide() end
+    if GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end
+end
+
+-- fallback when the game gives no lines: its own tooltip
+local function gameTip(owner, setter)
+    if ctip then ctip:Hide() end
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    if pcall(setter, GameTooltip) then GameTooltip:Show() end
+end
+
+showRecipeTooltip = function(owner, r)
+    if not r then return end
+    tipFor = { kind = "recipe", owner = owner, r = r }
+    local info = recipeInfo(r)
+    local c = DIFF[r.diff] or DIFF[0]
+    local nr = #(r.reag or {})
+    local lines = {}
+    local name = (info and info.name) or r.name
+    if not name or name == "" then
+        gameTip(owner, function(g) return pcall(g.SetSpellByID, g, r.id) end)
+        return
+    end
+    lines[1] = { l = name, lc = (info and info.color) or { 1, 1, 1 } }
+    lines[2] = { l = T.DIFF[r.diff] or T.DIFF[0], lc = c }
+    if info then for _, ln in ipairs(info.lines) do lines[#lines + 1] = ln end end
+    lines[#lines + 1] = { l = nr == 1 and T.ONEREAG or T.NREAG:format(nr), lc = MUTED }
+    if GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end
+    drawTip(owner, lines)
+end
+
+showReagentTooltip = function(owner, id)
+    if not id then return end
+    tipFor = { kind = "reagent", owner = owner, id = id }
+    local lines
+    if C_TooltipInfo and C_TooltipInfo.GetItemByID then
+        local ok, d = pcall(C_TooltipInfo.GetItemByID, id)
+        if ok then lines = linesFromData(d) end
+    end
+    if not lines or #lines == 0 then
+        lines = linesFromTooltip(function(g) if g.SetItemByID then g:SetItemByID(id) else g:SetHyperlink("item:" .. id) end end)
+    end
+    if lines and #lines > 0 and not pendingText(lines[1].l) then
+        if GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end
+        drawTip(owner, lines)
+    else
+        if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+        gameTip(owner, function(g) if g.SetItemByID then g:SetItemByID(id) else g:SetHyperlink("item:" .. id) end return true end)
+    end
+end
+
+-- item data arrived: redraw what is on screen
+refreshTip = function()
+    local f = tipFor
+    if not f or not f.owner then return end
+    if f.kind == "recipe" then showRecipeTooltip(f.owner, f.r) else showReagentTooltip(f.owner, f.id) end
+end
+function ns.TipState()
+    return { shown = ctip ~= nil and ctip:IsShown() and true or false, kind = tipFor and tipFor.kind or nil }
 end
 
 local UP = { ["á"] = "Á", ["é"] = "É", ["í"] = "Í", ["ó"] = "Ó", ["ú"] = "Ú", ["ñ"] = "Ñ", ["ü"] = "Ü" }
@@ -444,11 +581,9 @@ local function updateDetail()
     d.name:SetText((info and info.name) or r.name)
     local nc = info and info.color
     if nc then d.name:SetTextColor(nc[1], nc[2], nc[3]) else d.name:SetTextColor(1, 1, 1) end
-    local er, eg, eb, ea = nc and nc[1] or GOLD[1], nc and nc[2] or GOLD[2], nc and nc[3] or GOLD[3], nc and 0.9 or 0.45
+    local er, eg, eb, ea = nc and nc[1] or ACCENT[1], nc and nc[2] or ACCENT[2], nc and nc[3] or ACCENT[3], nc and 0.9 or 0.45
     d.icon:SetEdge(er, eg, eb, ea)
     setBorder(d.halo, er, eg, eb, nc and 0.28 or 0.14)
-    -- card: quality accent on the top edge and a side bar
-    d.cardTop:SetColorTexture(er, eg, eb, nc and 0.55 or 0.30)
     -- difficulty as a pill
     local c = DIFF[r.diff] or DIFF[0]
     d.pillLabel:SetText(T.DIFF[r.diff] or T.DIFF[0])
@@ -513,7 +648,7 @@ local function updateDetail()
     if nr > 0 then
         d.secReag:ClearAllPoints()
         d.secReag:SetPoint("TOPLEFT", d.content, "TOPLEFT", 0, -y)
-        d.secReag.label:SetText(upper(T.REAGENTS) .. "  |cff8c8a82" .. #r.reag .. "|r")
+        d.secReag.label:SetText(upper(T.REAGENTS) .. "  |cff6f7a8c" .. #r.reag .. "|r")
     end
     local reagTop = y + 26
     local total = nr > 0 and (reagTop + nr * 52 - 6 + 6) or (y > 0 and (y - 22 + 6) or 1)
@@ -577,17 +712,13 @@ end
 local ROW_W = 338
 local function buildRow(row)
     -- ----- recipe -----
-    row.hl = grad(row:CreateTexture(nil, "HIGHLIGHT"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.10 }, { GOLD[1], GOLD[2], GOLD[3], 0.01 })
-    row.hl:SetPoint("TOPLEFT", 6, -1); row.hl:SetPoint("BOTTOMRIGHT", -6, 1)
-    row.sel = grad(row:CreateTexture(nil, "BACKGROUND"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.20 }, { GOLD[1], GOLD[2], GOLD[3], 0.03 })
-    row.sel:SetPoint("TOPLEFT", 6, -1); row.sel:SetPoint("BOTTOMRIGHT", -6, 1)
-    -- subtle alternating rows
-    row.zebra = rect(row, "BACKGROUND", 1, 1, 1, 0.028)
-    row.zebra:SetPoint("TOPLEFT", 6, -1); row.zebra:SetPoint("BOTTOMRIGHT", -6, 1)
-    row.selBar = rect(row, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 1)
-    row.selBar:SetPoint("TOPLEFT", 6, -3); row.selBar:SetPoint("BOTTOMLEFT", 6, 3); row.selBar:SetWidth(3)
+    -- hover: flat white 5 %; selected: flat cyan 11 % (rows are inset 8 px on each side, no side bar, no zebra)
+    row.hl = rect(row, "HIGHLIGHT", 1, 1, 1, 0.05)
+    row.hl:SetPoint("TOPLEFT", 8, -1); row.hl:SetPoint("BOTTOMRIGHT", -8, 1)
+    row.sel = rect(row, "BACKGROUND", ACCENT[1], ACCENT[2], ACCENT[3], 0.11)
+    row.sel:SetPoint("TOPLEFT", 8, -1); row.sel:SetPoint("BOTTOMRIGHT", -8, 1)
     row.icon = makeIcon(row, 28)
-    row.icon:SetPoint("LEFT", 18, 0)
+    row.icon:SetPoint("LEFT", 20, 0)
     row.text = fs(row, 13, TEXT)
     row.text:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, 0)
     row.text:SetWidth(ROW_W - 18 - 28 - 10 - 34)
@@ -599,34 +730,24 @@ local function buildRow(row)
     -- difficulty: small colored dot at the right edge (the name carries the item's quality color)
     row.dot = rect(row, "ARTWORK", 1, 1, 1, 1)
     row.dot:SetSize(7, 7)
-    row.dot:SetPoint("RIGHT", row, "RIGHT", -16, 0)
-    -- the game's tooltip of the result item
+    row.dot:SetPoint("RIGHT", row, "RIGHT", -20, 0)
+    -- the addon's own tooltip of the result item (see "Tooltip")
     row:SetScript("OnEnter", function(self) if self.recipe then showRecipeTooltip(self, self.recipe) end end)
-    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    -- thin separator between recipes
-    row.sep = rect(row, "ARTWORK", 1, 1, 1, 0.04)
-    row.sep:SetHeight(1)
-    row.sep:SetPoint("BOTTOMLEFT", 18, 0)
-    row.sep:SetPoint("BOTTOMRIGHT", -10, 0)
-    -- ----- category header: faint golden band with counter -----
-    row.band = grad(row:CreateTexture(nil, "BACKGROUND"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.14 }, { GOLD[1], GOLD[2], GOLD[3], 0.02 })
-    row.band:SetPoint("BOTTOMLEFT", 6, 4); row.band:SetPoint("BOTTOMRIGHT", -6, 4); row.band:SetHeight(28)
-    row.bandBar = rect(row, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.75)
-    row.bandBar:SetPoint("BOTTOMLEFT", 6, 4); row.bandBar:SetSize(2, 28)
-    row.sign = fs(row, 14, GOLD, "CENTER")
-    row.sign:SetPoint("LEFT", row.band, "LEFT", 8, 0)
+    row:SetScript("OnLeave", function() hideTip() end)
+    -- ----- category header: small muted caps, counter on the right, no band -----
+    row.band = rect(row, "BACKGROUND", 1, 1, 1, 0)
+    row.band:SetPoint("BOTTOMLEFT", 8, 4); row.band:SetPoint("BOTTOMRIGHT", -8, 4); row.band:SetHeight(28)
+    row.sign = fs(row, 13, CAT_COLOR, "CENTER")
+    row.sign:SetPoint("LEFT", row.band, "LEFT", 10, 0)
     row.sign:SetWidth(14)
-    row.cat = fs(row, 11, GOLD)
-    row.cat:SetPoint("LEFT", row.band, "LEFT", 28, 0)
-    row.pill = rect(row, "ARTWORK", 1, 1, 1, 0.08)
-    row.pill:SetSize(30, 16)
-    row.pill:SetPoint("RIGHT", row.band, "RIGHT", -8, 0)
-    row.n = fs(row, 10, TEXT, "CENTER")
-    row.n:SetPoint("CENTER", row.pill, "CENTER", 0, 0)
-    row.hhl = rect(row, "HIGHLIGHT", GOLD[1], GOLD[2], GOLD[3], 0.07)
-    row.hhl:SetPoint("BOTTOMLEFT", 6, 4); row.hhl:SetPoint("BOTTOMRIGHT", -6, 4); row.hhl:SetHeight(28)
+    row.cat = fs(row, 11, CAT_COLOR)
+    row.cat:SetPoint("LEFT", row.band, "LEFT", 30, 0)
+    row.n = fs(row, 11, MUTED, "RIGHT")
+    row.n:SetPoint("RIGHT", row.band, "RIGHT", -12, 0)
+    row.hhl = rect(row, "HIGHLIGHT", 1, 1, 1, 0.04)
+    row.hhl:SetPoint("BOTTOMLEFT", 8, 4); row.hhl:SetPoint("BOTTOMRIGHT", -8, 4); row.hhl:SetHeight(28)
     function row:Refresh()
-        if self.recipe then self.sel:SetShown(self.recipe == state.selected); self.selBar:SetShown(self.recipe == state.selected) end
+        if self.recipe then self.sel:SetShown(self.recipe == state.selected) end
     end
 end
 
@@ -651,14 +772,12 @@ local function initItem(row, d)
     local isHeader = d.header and true or false
     row.dot:SetShown(not isHeader)
     row.icon:SetShown(not isHeader); row.text:SetShown(not isHeader); row.sub:SetShown(not isHeader)
-    row.band:SetShown(isHeader); row.bandBar:SetShown(isHeader); row.sign:SetShown(isHeader); row.cat:SetShown(isHeader)
-    row.pill:SetShown(isHeader); row.n:SetShown(isHeader)
-    row.sep:SetShown(not isHeader)
-    row.zebra:SetShown(not isHeader and d.alt == true)
+    row.band:SetShown(isHeader); row.sign:SetShown(isHeader); row.cat:SetShown(isHeader)
+    row.n:SetShown(isHeader)
     row.hl:SetShown(not isHeader); row.hhl:SetShown(isHeader)
     if isHeader then
         row.recipe = nil
-        row.sel:Hide(); row.selBar:Hide()
+        row.sel:Hide()
         row.cat:SetText(upper(d.name))
         row.n:SetText(tostring(d.n or 0))
         row.sign:SetText(d.collapsed and "+" or "–")
@@ -773,11 +892,10 @@ local function updateTabs(data)
             local name = plain(d.name, 24)
             tb.label:SetText(name)
             tb:SetWidth(math.max(104, math.min(176, 46 + #name * 7)))
-            local r, g, b = GOLD[1], GOLD[2], GOLD[3]
-            if not d.scanned and not on then r, g, b = MUTED[1], MUTED[2], MUTED[3] end
-            tb.bg:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], on and 0.22 or 0.04)
-            setBorder(tb.edge, GOLD[1], GOLD[2], GOLD[3], on and 0.70 or 0.14)
-            tb.label:SetTextColor(on and 1 or r, on and 1 or g, on and 1 or b)
+            local r, g, b = MUTED[1], MUTED[2], MUTED[3]
+            if not d.scanned and not on then r, g, b = MUTED[1] * 0.75, MUTED[2] * 0.75, MUTED[3] * 0.75 end
+            tb.bg:SetColorTexture(1, 1, 1, on and 0.06 or 0)
+            tb.label:SetTextColor(on and TEXT[1] or r, on and TEXT[2] or g, on and TEXT[3] or b)
             tb.under:SetShown(on)
             local ic = icons[name:lower()]
             tb.icon:SetShown(ic ~= nil)
@@ -840,29 +958,20 @@ local function createFrame()
         local sd = rect(frame, "BACKGROUND", 0, 0, 0, a)
         sd:SetPoint("TOPLEFT", -i * 3, i * 3); sd:SetPoint("BOTTOMRIGHT", i * 3, -i * 3)
     end
-    local bg = rect(frame, "BACKGROUND", 0.055, 0.055, 0.067, 1)
+    -- solid near-black background and a single thin neutral border (no frames, no corners)
+    local bg = rect(frame, "BACKGROUND", WIN_BG[1], WIN_BG[2], WIN_BG[3], 1)
     bg:SetAllPoints()
-    border(frame, GOLD[1], GOLD[2], GOLD[3], 0.30)
-    local inner = CreateFrame("Frame", nil, frame)
-    inner:SetPoint("TOPLEFT", 3, -3); inner:SetPoint("BOTTOMRIGHT", -3, 3)
-    border(inner, 1, 1, 1, 0.035)
-    -- golden corners (discreet detail)
-    for _, cn in ipairs({ { "TOPLEFT", 1, -1 }, { "TOPRIGHT", -1, -1 }, { "BOTTOMLEFT", 1, 1 }, { "BOTTOMRIGHT", -1, 1 } }) do
-        local h = rect(frame, "OVERLAY", GOLD[1], GOLD[2], GOLD[3], 0.75)
-        h:SetSize(10, 1); h:SetPoint(cn[1], cn[2], cn[3])
-        local v = rect(frame, "OVERLAY", GOLD[1], GOLD[2], GOLD[3], 0.75)
-        v:SetSize(1, 10); v:SetPoint(cn[1], cn[2], cn[3])
-    end
+    border(frame, 1, 1, 1, 0.11)
 
     ---------------- header ----------------
-    local head = grad(frame:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { 1, 1, 1, 0.045 }, { 1, 1, 1, 0 })
+    local head = grad(frame:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { 1, 1, 1, 0.025 }, { 1, 1, 1, 0 })
     head:SetPoint("TOPLEFT", 1, -1); head:SetPoint("TOPRIGHT", -1, -1); head:SetHeight(HEAD_H - 1)
     -- class-colored bar next to the name
     frame.logo = makeIcon(frame, 54)
     frame.logo:SetPoint("TOPLEFT", 18, -18)
     frame.logo:SetIcon(ADDON_ICON)
-    frame.logo:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.55)
-    frame.accent = rect(frame, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 1)
+    frame.logo:SetEdge(1, 1, 1, 0.14)
+    frame.accent = rect(frame, "ARTWORK", ACCENT[1], ACCENT[2], ACCENT[3], 1)
     frame.accent:SetSize(3, 54)
     frame.accent:SetPoint("TOPLEFT", 84, -18)
     frame.player = fs(frame, 21, { 1, 1, 1 })
@@ -877,6 +986,7 @@ local function createFrame()
     close:SetPoint("TOPRIGHT", -10, -10)
     close.hl = rect(close, "HIGHLIGHT", 1, 1, 1, 0.07)
     close.hl:SetAllPoints()
+    close.edge = border(close, 1, 1, 1, 0.13)
     close.lines = {}
     for _, ang in ipairs({ 45, -45 }) do
         local l = rect(close, "ARTWORK", MUTED[1], MUTED[2], MUTED[3], 1)
@@ -896,22 +1006,17 @@ local function createFrame()
     bar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -50, -60)
     bar.bg = rect(bar, "BACKGROUND", 0, 0, 0, 0.55)
     bar.bg:SetAllPoints()
-    bar.edge = border(bar, GOLD[1], GOLD[2], GOLD[3], 0.30)
-    bar.fill = grad(bar:CreateTexture(nil, "ARTWORK"), "VERTICAL", { 0.98, 0.86, 0.55, 1 }, { 0.68, 0.54, 0.24, 1 })
+    bar.edge = border(bar, 1, 1, 1, 0.13)
+    -- cyan → violet gradient, as in the mock-up
+    bar.fill = grad(bar:CreateTexture(nil, "ARTWORK"), "HORIZONTAL", { ACCENT[1], ACCENT[2], ACCENT[3], 1 }, { VIOLET[1], VIOLET[2], VIOLET[3], 1 })
     bar.fill:SetPoint("TOPLEFT", 1, -1); bar.fill:SetPoint("BOTTOMLEFT", 1, 1)
     bar.fill:SetWidth(1)
-    bar.shine = rect(bar, "OVERLAY", 1, 1, 1, 0.16)
+    bar.shine = rect(bar, "OVERLAY", 1, 1, 1, 0.12)
     bar.shine:SetPoint("TOPLEFT", bar.fill, "TOPLEFT", 0, 0)
     bar.shine:SetPoint("TOPRIGHT", bar.fill, "TOPRIGHT", 0, 0)
-    bar.shine:SetHeight(3)
-    -- marks every 25 %
-    for i = 1, 3 do
-        local tk = rect(bar, "OVERLAY", 0, 0, 0, 0.45)
-        tk:SetSize(1, 8)
-        tk:SetPoint("LEFT", bar, "LEFT", math.floor(barW * i / 4), 0)
-    end
+    bar.shine:SetHeight(2)
     frame.bar = bar
-    frame.rankName = fs(frame, 17, GOLD_HI)
+    frame.rankName = fs(frame, 17, { 1, 1, 1 })
     frame.rankName:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 9)
     frame.rank = fs(frame, 12, TEXT, "RIGHT")
     frame.rank:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, 9)
@@ -923,18 +1028,19 @@ local function createFrame()
         tb:SetSize(100, 26)
         if i == 1 then tb:SetPoint("TOPLEFT", frame, "TOPLEFT", 18, -(HEAD_H - 34))
         else tb:SetPoint("LEFT", frame.tabs[i - 1], "RIGHT", 4, 0) end
-        tb.bg = rect(tb, "BACKGROUND", 1, 1, 1, 0.04); tb.bg:SetAllPoints()
-        tb.edge = border(tb, 1, 1, 1, 0.12)
-        tb.hl = rect(tb, "HIGHLIGHT", 1, 1, 1, 0.08); tb.hl:SetAllPoints()
+        -- pill tab: no border; the active one gets a faint white fill and a short cyan underline
+        tb.bg = rect(tb, "BACKGROUND", 1, 1, 1, 0); tb.bg:SetAllPoints()
+        tb.edge = border(tb, 1, 1, 1, 0)
+        tb.hl = rect(tb, "HIGHLIGHT", 1, 1, 1, 0.05); tb.hl:SetAllPoints()
         tb.icon = tb:CreateTexture(nil, "ARTWORK")
         tb.icon:SetSize(18, 18)
         tb.icon:SetPoint("LEFT", 8, 0)
         tb.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        tb.label = fs(tb, 12, GOLD, "LEFT")
+        tb.label = fs(tb, 12, MUTED, "LEFT")
         tb.label:SetPoint("LEFT", 32, 0)
-        -- the active tab is underlined in gold
-        tb.under = rect(tb, "OVERLAY", GOLD_HI[1], GOLD_HI[2], GOLD_HI[3], 1)
-        tb.under:SetPoint("BOTTOMLEFT", 0, 0); tb.under:SetPoint("BOTTOMRIGHT", 0, 0); tb.under:SetHeight(2)
+        -- the active tab is underlined in cyan
+        tb.under = rect(tb, "OVERLAY", ACCENT[1], ACCENT[2], ACCENT[3], 1)
+        tb.under:SetPoint("BOTTOMLEFT", 14, 0); tb.under:SetPoint("BOTTOMRIGHT", -14, 0); tb.under:SetHeight(2)
         tb.under:Hide()
         -- the visible tab always selects the profession (also in combat, when the overlay does not exist or is hidden)
         local function tabShow(self)
@@ -952,47 +1058,37 @@ local function createFrame()
     end
 
     ---------------- column backgrounds and dividers ----------------
-    local left = rect(frame, "BACKGROUND", 0.045, 0.045, 0.056, 1)
-    left:SetPoint("TOPLEFT", 1, -HEAD_H); left:SetPoint("BOTTOMLEFT", 1, FOOT_H)
-    left:SetWidth(LEFT_W - 1)
-    local footBg = rect(frame, "BACKGROUND", 0.042, 0.042, 0.052, 1)
-    footBg:SetPoint("BOTTOMLEFT", 1, 1); footBg:SetPoint("BOTTOMRIGHT", -1, 1); footBg:SetHeight(FOOT_H - 1)
-    -- divider under the header: golden rule fading toward the sides
-    local top = grad(frame:CreateTexture(nil, "ARTWORK"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.45 }, { GOLD[1], GOLD[2], GOLD[3], 0.05 })
+    -- (the list and the footer share the window's background: no separate panels, only hairline dividers)
+    local top = rect(frame, "ARTWORK", 1, 1, 1, 0.06)
     top:SetPoint("TOPLEFT", 1, -HEAD_H); top:SetPoint("TOPRIGHT", -1, -HEAD_H); top:SetHeight(1)
-    local foot = rect(frame, "ARTWORK", 1, 1, 1, 0.08)
+    local foot = rect(frame, "ARTWORK", 1, 1, 1, 0.06)
     foot:SetPoint("BOTTOMLEFT", 1, FOOT_H); foot:SetPoint("BOTTOMRIGHT", -1, FOOT_H); foot:SetHeight(1)
-    local mid = rect(frame, "ARTWORK", 1, 1, 1, 0.08)
+    local mid = rect(frame, "ARTWORK", 1, 1, 1, 0.06)
     mid:SetPoint("TOPLEFT", LEFT_W, -HEAD_H - 1); mid:SetPoint("BOTTOMLEFT", LEFT_W, FOOT_H + 1); mid:SetWidth(1)
-    -- inner shadows under the header and over the footer
-    local sh1 = grad(frame:CreateTexture(nil, "ARTWORK"), "VERTICAL", { 0, 0, 0, 0.35 }, { 0, 0, 0, 0 })
-    sh1:SetPoint("TOPLEFT", 1, -HEAD_H - 1); sh1:SetPoint("TOPRIGHT", -1, -HEAD_H - 1); sh1:SetHeight(10)
-    local sh2 = grad(frame:CreateTexture(nil, "ARTWORK"), "VERTICAL", { 0, 0, 0, 0 }, { 0, 0, 0, 0.30 })
-    sh2:SetPoint("BOTTOMLEFT", 1, FOOT_H + 1); sh2:SetPoint("BOTTOMRIGHT", -1, FOOT_H + 1); sh2:SetHeight(8)
 
     ---------------- search box ----------------
     local search = CreateFrame("EditBox", "CrossRealmCraftersSearchBox", frame)
     search:SetSize(324, 32)
     search:SetPoint("TOPLEFT", 14, -(HEAD_H + 14))
     search:SetAutoFocus(false)
-    search:SetFont(FONT, 13, "")
+    search:SetFont(FONT, 13 * FONT_SCALE, "")
     search:SetTextColor(TEXT[1], TEXT[2], TEXT[3])
     search:SetTextInsets(34, 30, 0, 0)
     search:SetMaxLetters(60)
-    search.bg = grad(search:CreateTexture(nil, "BACKGROUND"), "VERTICAL", { 1, 1, 1, 0.075 }, { 1, 1, 1, 0.03 })
+    search.bg = rect(search, "BACKGROUND", 1, 1, 1, 0.04)
     search.bg:SetAllPoints()
-    search.edge = border(search, 1, 1, 1, 0.10)
+    search.edge = border(search, 1, 1, 1, 0.09)
     local mag = search:CreateTexture(nil, "ARTWORK")
     mag:SetTexture("Interface\\Common\\UI-Searchbox-Icon")
     mag:SetSize(14, 14)
     mag:SetPoint("LEFT", 12, 0)
-    mag:SetVertexColor(GOLD[1], GOLD[2], GOLD[3])
-    mag:SetAlpha(0.7)
+    mag:SetVertexColor(MUTED[1], MUTED[2], MUTED[3])
+    mag:SetAlpha(0.9)
     search.placeholder = fs(search, 13, MUTED)
     search.placeholder:SetPoint("LEFT", 34, 0)
     search.placeholder:SetText(T.SEARCH)
     local function setEdge(on)
-        if on then setBorder(search.edge, GOLD[1], GOLD[2], GOLD[3], 0.50) else setBorder(search.edge, 1, 1, 1, 0.10) end
+        if on then setBorder(search.edge, ACCENT[1], ACCENT[2], ACCENT[3], 0.70) else setBorder(search.edge, 1, 1, 1, 0.09) end
     end
     search:SetScript("OnTextChanged", function(self)
         local text = self:GetText() or ""
@@ -1027,15 +1123,15 @@ local function createFrame()
     local function updateChips()
         for _, ch in ipairs(frame.chips) do
             local on = (state.diff == ch.value)
-            local c = ch.color
-            ch.bg:SetColorTexture(c[1], c[2], c[3], on and 0.22 or 0.04)
-            setBorder(ch.edge, c[1], c[2], c[3], on and 0.70 or 0.14)
-            ch.label:SetTextColor(on and 1 or c[1], on and 1 or c[2], on and 1 or c[3])
+            -- inactive: grey outline and muted text (the dot keeps the difficulty color); active: cyan
+            ch.bg:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], on and 0.10 or 0)
+            setBorder(ch.edge, on and ACCENT[1] or 1, on and ACCENT[2] or 1, on and ACCENT[3] or 1, on and 0.75 or 0.10)
+            ch.label:SetTextColor(on and ACCENT[1] or MUTED[1], on and ACCENT[2] or MUTED[2], on and ACCENT[3] or MUTED[3])
             ch.dot:SetShown(ch.value ~= nil)
         end
     end
     frame.updateChips = updateChips
-    local defs = { { nil, T.ALL, GOLD, 52 } }
+    local defs = { { nil, T.ALL, ACCENT, 52 } }
     for i = 0, 3 do defs[#defs + 1] = { i, T.DIFF[i], DIFF[i], 64 } end
     local prev
     for _, df in ipairs(defs) do
@@ -1043,13 +1139,13 @@ local function createFrame()
         ch:SetSize(df[4], 24)
         if prev then ch:SetPoint("LEFT", prev, "RIGHT", 4, 0) else ch:SetPoint("TOPLEFT", search, "BOTTOMLEFT", 0, -8) end
         ch.value, ch.color = df[1], df[3]
-        ch.bg = rect(ch, "BACKGROUND", 1, 1, 1, 0.04); ch.bg:SetAllPoints()
-        ch.edge = border(ch, 1, 1, 1, 0.12)
-        ch.hl = rect(ch, "HIGHLIGHT", 1, 1, 1, 0.08); ch.hl:SetAllPoints()
+        ch.bg = rect(ch, "BACKGROUND", 1, 1, 1, 0); ch.bg:SetAllPoints()
+        ch.edge = border(ch, 1, 1, 1, 0.10)
+        ch.hl = rect(ch, "HIGHLIGHT", 1, 1, 1, 0.06); ch.hl:SetAllPoints()
         ch.dot = rect(ch, "ARTWORK", df[3][1], df[3][2], df[3][3], 1)
         ch.dot:SetSize(5, 5)
         ch.dot:SetPoint("LEFT", 8, 0)
-        ch.label = fs(ch, 11, df[3], "CENTER")
+        ch.label = fs(ch, 11, MUTED, "CENTER")
         if df[1] == nil then ch.label:SetPoint("CENTER") else ch.label:SetPoint("CENTER", 4, 0) end
         ch.label:SetText(df[2])
         ch:SetScript("OnClick", function(self)
@@ -1061,7 +1157,7 @@ local function createFrame()
         prev = ch
     end
     updateChips()
-    local chipLine = rect(frame, "ARTWORK", 1, 1, 1, 0.06)
+    local chipLine = rect(frame, "ARTWORK", 1, 1, 1, 0.05)
     chipLine:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -(HEAD_H + 14 + 32 + 8 + 24 + 9))
     chipLine:SetSize(LEFT_W - 1, 1)
 
@@ -1096,13 +1192,13 @@ local function createFrame()
     -- a failure while building this notice must never keep the window from opening: the notice is simply left out
     local okU, errU = pcall(function()
         u:EnableMouse(true)
-        u.bg = rect(u, "BACKGROUND", 0.055, 0.055, 0.067, 1)
+        u.bg = rect(u, "BACKGROUND", WIN_BG[1], WIN_BG[2], WIN_BG[3], 1)
         u.bg:SetAllPoints()
-        u.glow = grad(u:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { GOLD[1], GOLD[2], GOLD[3], 0.06 }, { GOLD[1], GOLD[2], GOLD[3], 0 })
+        u.glow = grad(u:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { ACCENT[1], ACCENT[2], ACCENT[3], 0.05 }, { ACCENT[1], ACCENT[2], ACCENT[3], 0 })
         u.glow:SetPoint("TOPLEFT"); u.glow:SetPoint("TOPRIGHT"); u.glow:SetHeight(200)
         u.icon = makeIcon(u, 56)
         u.icon:SetPoint("CENTER", u, "CENTER", 0, 60)
-        u.icon:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.55)
+        u.icon:SetEdge(1, 1, 1, 0.14)
         u.title = fs(u, 20, { 1, 1, 1 }, "CENTER")
         u.title:SetPoint("TOP", u.icon, "BOTTOM", 0, -18)
         u.sub = fs(u, 13, MUTED, "CENTER")
@@ -1112,10 +1208,10 @@ local function createFrame()
         u.btn = CreateFrame("Button", nil, u)
         u.btn:SetSize(220, 34)
         u.btn:SetPoint("TOP", u.sub, "BOTTOM", 0, -26)
-        u.btn.bg = rect(u.btn, "BACKGROUND", GOLD[1], GOLD[2], GOLD[3], 0.16); u.btn.bg:SetAllPoints()
-        u.btn.edge = border(u.btn, GOLD[1], GOLD[2], GOLD[3], 0.55)
+        u.btn.bg = rect(u.btn, "BACKGROUND", ACCENT[1], ACCENT[2], ACCENT[3], 0.13); u.btn.bg:SetAllPoints()
+        u.btn.edge = border(u.btn, ACCENT[1], ACCENT[2], ACCENT[3], 0.40)
         u.btn.hl = rect(u.btn, "HIGHLIGHT", 1, 1, 1, 0.08); u.btn.hl:SetAllPoints()
-        u.btn.label = fs(u.btn, 13, GOLD_HI, "CENTER")
+        u.btn.label = fs(u.btn, 13, ACCENT, "CENTER")
         u.btn.label:SetPoint("CENTER")
         u.btn.tabPre = function(_, sec)
             local d = state.data
@@ -1138,30 +1234,25 @@ local function createFrame()
     local d = CreateFrame("Frame", nil, frame)
     d:SetPoint("TOPLEFT", LEFT_W + 1, -HEAD_H - 1)
     d:SetPoint("BOTTOMRIGHT", -1, FOOT_H + 1)
-    -- solid background slightly lighter than the list, with a very soft downward gradient
-    d.bg = rect(d, "BACKGROUND", 0.075, 0.075, 0.09, 1)
+    -- the detail panel is the window's background with a 2.4 % white wash (stays opaque on top of the solid window)
+    d.bg = rect(d, "BACKGROUND", 1, 1, 1, 0.024)
     d.bg:SetAllPoints()
-    d.glow = grad(d:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { GOLD[1], GOLD[2], GOLD[3], 0.05 }, { GOLD[1], GOLD[2], GOLD[3], 0 })
-    d.glow:SetPoint("TOPLEFT"); d.glow:SetPoint("TOPRIGHT"); d.glow:SetHeight(180)
 
-    -- card of the resulting item
+    -- header of the resulting item: icon, name, difficulty (no card, just a hairline underneath)
     local card = CreateFrame("Frame", nil, d)
     card:SetPoint("TOPLEFT", 20, -20)
     card:SetSize(CARD_W, 104)
-    card.bg = grad(card:CreateTexture(nil, "BACKGROUND"), "HORIZONTAL", { 1, 1, 1, 0.065 }, { 1, 1, 1, 0.02 })
+    card.bg = rect(card, "BACKGROUND", 1, 1, 1, 0.035)
     card.bg:SetAllPoints()
-    card.edge = border(card, 1, 1, 1, 0.09)
-    d.cardTop = rect(card, "OVERLAY", GOLD[1], GOLD[2], GOLD[3], 0.4)
-    d.cardTop:SetPoint("TOPLEFT", 0, 0); d.cardTop:SetPoint("TOPRIGHT", 0, 0); d.cardTop:SetHeight(2)
     d.card = card
     -- halo + large icon with quality frame
     local haloF = CreateFrame("Frame", nil, card)
     haloF:SetSize(74, 74)
     haloF:SetPoint("LEFT", 14, -1)
-    d.halo = border(haloF, GOLD[1], GOLD[2], GOLD[3], 0.14)
+    d.halo = border(haloF, ACCENT[1], ACCENT[2], ACCENT[3], 0.14)
     d.icon = makeIcon(card, 64)
     d.icon:SetPoint("CENTER", haloF, "CENTER", 0, 0)
-    d.icon:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.45)
+    d.icon:SetEdge(ACCENT[1], ACCENT[2], ACCENT[3], 0.45)
     d.name = fs(card, 20, { 1, 1, 1 })
     d.name:SetPoint("TOPLEFT", haloF, "TOPRIGHT", 16, -8)
     d.name:SetWidth(CARD_W - 74 - 14 - 16 - 16)
@@ -1184,7 +1275,7 @@ local function createFrame()
     -- result icon: the game's normal tooltip
     d.icon:EnableMouse(true)
     d.icon:SetScript("OnEnter", function(self) showRecipeTooltip(self, state.selected) end)
-    d.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    d.icon:SetScript("OnLeave", function() hideTip() end)
 
     -- scrolling area: item information + reagents
     d.scroll = CreateFrame("ScrollFrame", nil, d)
@@ -1209,7 +1300,7 @@ local function createFrame()
     d.scroll:SetScript("OnVerticalScroll", function() updateThumb() end)
     d.scroll:SetScript("OnSizeChanged", function() updateThumb() end)
     -- scroll indicator
-    d.thumb = rect(d.scroll, "OVERLAY", GOLD[1], GOLD[2], GOLD[3], 0.35)
+    d.thumb = rect(d.scroll, "OVERLAY", 1, 1, 1, 0.18)
     d.thumb:SetWidth(3)
     d.thumb:Hide()
 
@@ -1218,10 +1309,10 @@ local function createFrame()
     d.secInfo.label:SetText(upper(T.INFO))
     d.box = CreateFrame("Frame", nil, d.content)
     d.box:SetSize(CW, 40)
-    d.box.bg = rect(d.box, "BACKGROUND", 0, 0, 0, 0.30)
+    d.box.bg = rect(d.box, "BACKGROUND", 0, 0, 0, 0.22)
     d.box.bg:SetAllPoints()
-    d.box.edge = border(d.box, 1, 1, 1, 0.07)
-    d.box.accent = rect(d.box, "BORDER", GOLD[1], GOLD[2], GOLD[3], 0.35)
+    d.box.edge = border(d.box, 1, 1, 1, 0.06)
+    d.box.accent = rect(d.box, "BORDER", ACCENT[1], ACCENT[2], ACCENT[3], 0.45)
     d.box.accent:SetPoint("TOPLEFT", 0, 0); d.box.accent:SetPoint("BOTTOMLEFT", 0, 0); d.box.accent:SetWidth(2)
     d.infoLines = {}
 
@@ -1232,9 +1323,9 @@ local function createFrame()
     for i = 1, MAX_REAG do
         local line = CreateFrame("Frame", nil, d.content)
         line:SetSize(CW, 46)
-        line.bg = grad(line:CreateTexture(nil, "BACKGROUND"), "HORIZONTAL", { 1, 1, 1, 0.06 }, { 1, 1, 1, 0.02 })
+        line.bg = rect(line, "BACKGROUND", 1, 1, 1, 0.035)
         line.bg:SetAllPoints()
-        line.edge = border(line, 1, 1, 1, 0.07)
+        line.edge = border(line, 1, 1, 1, 0.06)
         line.icon = makeIcon(line, 32)
         line.icon:SetPoint("LEFT", 8, 0)
         line.text = fs(line, 14, TEXT)
@@ -1244,23 +1335,15 @@ local function createFrame()
         line.qual = fs(line, 10, MUTED)
         line.qual:SetPoint("BOTTOMLEFT", line.icon, "BOTTOMRIGHT", 12, 1)
         -- quantity on a small plate
-        line.cbg = rect(line, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.12)
+        line.cbg = rect(line, "ARTWORK", ACCENT[1], ACCENT[2], ACCENT[3], 0.12)
         line.cbg:SetSize(48, 26)
         line.cbg:SetPoint("RIGHT", -10, 0)
-        line.count = fs(line, 14, GOLD_HI, "CENTER")
+        line.count = fs(line, 14, ACCENT, "CENTER")
         line.count:SetPoint("CENTER", line.cbg, "CENTER", 0, 0)
         line:EnableMouse(true)
-        line.hl = rect(line, "HIGHLIGHT", GOLD[1], GOLD[2], GOLD[3], 0.09); line.hl:SetAllPoints()
-        line:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            if GameTooltip.SetItemByID then
-                GameTooltip:SetItemByID(self.itemID)
-            else
-                GameTooltip:SetHyperlink("item:" .. self.itemID)
-            end
-            GameTooltip:Show()
-        end)
-        line:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        line.hl = rect(line, "HIGHLIGHT", 1, 1, 1, 0.05); line.hl:SetAllPoints()
+        line:SetScript("OnEnter", function(self) showReagentTooltip(self, self.itemID) end)
+        line:SetScript("OnLeave", function() hideTip() end)
         d.reagents[i] = line
     end
     frame.detail = d
@@ -1374,9 +1457,9 @@ local function updateProfChips(st)
             ch.label:SetText(d.name)
             ch:SetWidth(math.max(52, math.min(120, 24 + #tostring(d.name) * 6)))
             local on = (fProf == d.key)
-            ch.bg:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], on and 0.22 or 0.04)
-            setBorder(ch.edge, GOLD[1], GOLD[2], GOLD[3], on and 0.70 or 0.14)
-            ch.label:SetTextColor(on and 1 or GOLD[1], on and 1 or GOLD[2], on and 1 or GOLD[3])
+            ch.bg:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], on and 0.10 or 0)
+            setBorder(ch.edge, on and ACCENT[1] or 1, on and ACCENT[2] or 1, on and ACCENT[3] or 1, on and 0.75 or 0.10)
+            ch.label:SetTextColor(on and ACCENT[1] or MUTED[1], on and ACCENT[2] or MUTED[2], on and ACCENT[3] or MUTED[3])
         end
     end
 end
@@ -1397,7 +1480,7 @@ local function renderFinder(msgOverride)
     else msg = T.FIDLE end
     if st.status == "idle" and not msgOverride then msg = "" end   -- the idle hint is shown in the middle instead
     finder.status:SetText(msg)
-    if st.status == "searching" then finder.status:SetTextColor(GOLD_HI[1], GOLD_HI[2], GOLD_HI[3])
+    if st.status == "searching" then finder.status:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
     else finder.status:SetTextColor(MUTED[1], MUTED[2], MUTED[3]) end
     local items = buildItems(list)
     local ni = #items
@@ -1517,17 +1600,17 @@ local function createFinder()
     finder:SetFrameLevel(frame:GetFrameLevel() + 50)
     finder:EnableMouse(true)
     finder:EnableMouseWheel(true)
-    local bg = rect(finder, "BACKGROUND", 0.055, 0.055, 0.067, 1)
+    local bg = rect(finder, "BACKGROUND", WIN_BG[1], WIN_BG[2], WIN_BG[3], 1)
     bg:SetAllPoints()
-    local head = grad(finder:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { 1, 1, 1, 0.045 }, { 1, 1, 1, 0 })
+    local head = grad(finder:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { 1, 1, 1, 0.025 }, { 1, 1, 1, 0 })
     head:SetPoint("TOPLEFT"); head:SetPoint("TOPRIGHT"); head:SetHeight(HEAD_H - 1)
-    local accent = rect(finder, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.9)
+    local accent = rect(finder, "ARTWORK", ACCENT[1], ACCENT[2], ACCENT[3], 0.9)
     finder.logo = makeIcon(finder, 44)
     finder.logo:SetPoint("TOPLEFT", 17, -17)
     finder.logo:SetIcon(ADDON_ICON)
-    finder.logo:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.55)
+    finder.logo:SetEdge(1, 1, 1, 0.14)
     accent:SetSize(3, 44); accent:SetPoint("TOPLEFT", 73, -17)
-    finder.title = fs(finder, 21, GOLD_HI)
+    finder.title = fs(finder, 21, { 1, 1, 1 })
     finder.title:SetPoint("TOPLEFT", 87, -16)
     finder.title:SetText(T.FTITLE)
     finder.sub = fs(finder, 12, MUTED)
@@ -1535,7 +1618,7 @@ local function createFinder()
     finder.sub:SetWidth(W - 260)
     finder.sub:SetWordWrap(false)
     finder.sub:SetText(T.FSUB)
-    local top = grad(finder:CreateTexture(nil, "ARTWORK"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.45 }, { GOLD[1], GOLD[2], GOLD[3], 0.05 })
+    local top = rect(finder, "ARTWORK", 1, 1, 1, 0.06)
     top:SetPoint("TOPLEFT", 0, -HEAD_H); top:SetPoint("TOPRIGHT", 0, -HEAD_H); top:SetHeight(1)
 
     local close = makeButton(finder, 28, 28, "×", false)
@@ -1550,13 +1633,13 @@ local function createFinder()
     edit:SetSize(W - 64 - 112 - 90 - 20, 34)
     edit:SetPoint("TOPLEFT", 32, -(HEAD_H + 18))
     edit:SetAutoFocus(false)
-    edit:SetFont(FONT, 14, "")
+    edit:SetFont(FONT, 14 * FONT_SCALE, "")
     edit:SetTextColor(TEXT[1], TEXT[2], TEXT[3])
     edit:SetTextInsets(14, 14, 0, 0)
     edit:SetMaxLetters(30)
-    edit.bg = grad(edit:CreateTexture(nil, "BACKGROUND"), "VERTICAL", { 1, 1, 1, 0.075 }, { 1, 1, 1, 0.03 })
+    edit.bg = rect(edit, "BACKGROUND", 1, 1, 1, 0.04)
     edit.bg:SetAllPoints()
-    edit.edge = border(edit, 1, 1, 1, 0.10)
+    edit.edge = border(edit, 1, 1, 1, 0.09)
     edit.placeholder = fs(edit, 14, MUTED)
     edit.placeholder:SetPoint("LEFT", 14, 0)
     edit.placeholder:SetText(T.FPLACE)
@@ -1567,8 +1650,8 @@ local function createFinder()
     end)
     edit:SetScript("OnEnterPressed", function(self) self:ClearFocus(); runSearch() end)
     edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    edit:SetScript("OnEditFocusGained", function(self) setBorder(self.edge, GOLD[1], GOLD[2], GOLD[3], 0.50) end)
-    edit:SetScript("OnEditFocusLost", function(self) setBorder(self.edge, 1, 1, 1, 0.10) end)
+    edit:SetScript("OnEditFocusGained", function(self) setBorder(self.edge, ACCENT[1], ACCENT[2], ACCENT[3], 0.70) end)
+    edit:SetScript("OnEditFocusLost", function(self) setBorder(self.edge, 1, 1, 1, 0.09) end)
     finder.edit = edit
     finder.go = makeButton(finder, 112, 34, T.FGO, true)
     finder.go:SetPoint("LEFT", edit, "RIGHT", 10, 0)
@@ -1587,10 +1670,10 @@ local function createFinder()
         local ch = CreateFrame("Button", nil, finder)
         ch:SetSize(60, 24)
         if prev then ch:SetPoint("LEFT", prev, "RIGHT", 4, 0) else ch:SetPoint("TOPLEFT", edit, "BOTTOMLEFT", 0, -34) end
-        ch.bg = rect(ch, "BACKGROUND", 1, 1, 1, 0.04); ch.bg:SetAllPoints()
-        ch.edge = border(ch, 1, 1, 1, 0.12)
-        ch.hl = rect(ch, "HIGHLIGHT", 1, 1, 1, 0.08); ch.hl:SetAllPoints()
-        ch.label = fs(ch, 11, GOLD, "CENTER")
+        ch.bg = rect(ch, "BACKGROUND", 1, 1, 1, 0); ch.bg:SetAllPoints()
+        ch.edge = border(ch, 1, 1, 1, 0.10)
+        ch.hl = rect(ch, "HIGHLIGHT", 1, 1, 1, 0.06); ch.hl:SetAllPoints()
+        ch.label = fs(ch, 11, MUTED, "CENTER")
         ch.label:SetPoint("CENTER")
         ch:SetScript("OnClick", function(self)
             fProf = self.def and self.def.key or nil
@@ -1607,11 +1690,11 @@ local function createFinder()
     finder.track = CreateFrame("Button", nil, finder)
     finder.track:SetSize(8, FROWS * FROW_H - 4)
     finder.track:SetPoint("TOPLEFT", 32 + FROW_W + 6, -FLIST_TOP)
-    local trackBg = rect(finder.track, "BACKGROUND", 1, 1, 1, 0.05); trackBg:SetAllPoints()
+    local trackBg = rect(finder.track, "BACKGROUND", 1, 1, 1, 0.04); trackBg:SetAllPoints()
     finder.thumb = CreateFrame("Frame", nil, finder.track)
     finder.thumb:SetSize(8, 40)
     finder.thumb:SetPoint("TOP")
-    local thumbBg = rect(finder.thumb, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.55); thumbBg:SetAllPoints()
+    local thumbBg = rect(finder.thumb, "ARTWORK", ACCENT[1], ACCENT[2], ACCENT[3], 0.45); thumbBg:SetAllPoints()
     -- click on the bar: jumps to that position (if the client gives the cursor); up/down otherwise
     finder.track:SetScript("OnClick", function(self)
         local st = ns.SearchState()
@@ -1632,36 +1715,36 @@ local function createFinder()
         row:SetSize(FROW_W, FROW_ITEM_H)
         row:SetPoint("TOPLEFT", 32, -(FLIST_TOP + (i - 1) * FROW_H))
         -- recipe heading: golden title, faint band and crafter counter
-        row.hband = grad(row:CreateTexture(nil, "BACKGROUND"), "HORIZONTAL", { GOLD[1], GOLD[2], GOLD[3], 0.13 }, { GOLD[1], GOLD[2], GOLD[3], 0.01 })
+        row.hband = rect(row, "BACKGROUND", 1, 1, 1, 0.035)
         row.hband:SetAllPoints()
-        row.hline = rect(row, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.40)
+        row.hline = rect(row, "ARTWORK", 1, 1, 1, 0.08)
         row.hline:SetPoint("BOTTOMLEFT", 0, 0); row.hline:SetPoint("BOTTOMRIGHT", 0, 0); row.hline:SetHeight(1)
-        row.hname = fs(row, 13, GOLD_HI)
+        row.hname = fs(row, 14, { 1, 1, 1 })
         row.hname:SetPoint("LEFT", 12, 0)
-        row.hn = fs(row, 11, MUTED, "RIGHT")
+        row.hn = fs(row, 11, ACCENT, "RIGHT")
         row.hn:SetPoint("RIGHT", -12, 0)
-        -- crafter row
-        row.bg = rect(row, "BACKGROUND", 1, 1, 1, 0.035); row.bg:SetAllPoints()
-        row.edge = border(row, 1, 1, 1, 0.07)
-        row.hl = rect(row, "HIGHLIGHT", GOLD[1], GOLD[2], GOLD[3], 0.10); row.hl:SetAllPoints()
-        row.bar = rect(row, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.8)
-        row.bar:SetSize(2, FROW_ITEM_H - 10); row.bar:SetPoint("LEFT", 0, 0)
+        -- crafter row: no fill and no outline; hover = white 5 %
+        row.bg = rect(row, "BACKGROUND", 1, 1, 1, 0); row.bg:SetAllPoints()
+        row.edge = border(row, 1, 1, 1, 0)
+        row.hl = rect(row, "HIGHLIGHT", 1, 1, 1, 0.05); row.hl:SetAllPoints()
+        row.bar = rect(row, "ARTWORK", 1, 1, 1, 0)   -- kept (the render toggles it) but invisible: no side bar in this style
         row.dot = rect(row, "ARTWORK", GREEN[1], GREEN[2], GREEN[3], 1)   -- online
         row.dot:SetSize(7, 7); row.dot:SetPoint("TOPLEFT", 16, -11)
         row.name = fs(row, 14, { 1, 1, 1 })
         row.name:SetPoint("TOPLEFT", 31, -6)
-        row.prof = fs(row, 13, GOLD_HI)
+        row.prof = fs(row, 13, TEXT)
         row.prof:SetPoint("LEFT", row.name, "RIGHT", 14, 0)
         row.info = fs(row, 11, MUTED)
         row.info:SetPoint("BOTTOMLEFT", 31, 5)
         row.info:SetWidth(FROW_W - 31 - 230)
         row.info:SetWordWrap(false)
-        row.whisper = makeButton(row, 96, 26, T.WHISPER, false)
-        row.whisper:SetPoint("RIGHT", -10, 0)
+        -- "Whisper" is the cyan button and "View recipes" the grey one, in that order from left to right (as in the mock-up)
+        row.view = makeButton(row, 108, 26, T.FVIEW, false)
+        row.view:SetPoint("RIGHT", -10, 0)
+        row.whisper = makeButton(row, 96, 26, T.WHISPER, true)
+        row.whisper:SetPoint("RIGHT", row.view, "LEFT", -8, 0)
         row.whisper:SetScript("OnClick", function() if row.res then whisperName(row.res.who) end end)
         -- opens their profession window (full recipe list)
-        row.view = makeButton(row, 108, 26, T.FVIEW, true)
-        row.view:SetPoint("RIGHT", row.whisper, "LEFT", -8, 0)
         row.view:SetScript("OnClick", function() if row.res then ns.OpenCrafter(row.res) end end)
         -- click on the row: full list with the usual request (opens the normal recipe window)
         row:SetScript("OnClick", function() if row.res then ns.OpenCrafter(row.res) end end)
@@ -1742,7 +1825,7 @@ local function renderLoad()
     if not (loader and ld.status) then return end
     local err = ld.status == "error"
     loader.title:SetText(err and ld.title or T.LOADING)
-    if err then loader.title:SetTextColor(1, 0.55, 0.3) else loader.title:SetTextColor(GOLD_HI[1], GOLD_HI[2], GOLD_HI[3]) end
+    if err then loader.title:SetTextColor(1, 0.55, 0.3) else loader.title:SetTextColor(1, 1, 1) end
     loader.step:SetText(err and ld.detail or ld.step or "")
     loader.track:SetShown(not err)
     loader.cancel:SetShown(not err)
@@ -1790,6 +1873,7 @@ function ns.InstallHide()
     if not frame then return end
     frame:SetScript("OnHide", function()
         openUntil = 0
+        hideTip()
         -- closing the window closes the finder: replies arriving afterwards are ignored
         if ns.SearchCancel then pcall(ns.SearchCancel, "window closed (X or Escape)") end
         if finder then finder:Hide() end
@@ -1806,9 +1890,9 @@ local function createLoader()
     loader:SetPoint("BOTTOMRIGHT", -1, 1)
     loader:SetFrameLevel(frame:GetFrameLevel() + 40)
     loader:EnableMouse(true)
-    local bg = rect(loader, "BACKGROUND", 0.055, 0.055, 0.067, 1)
+    local bg = rect(loader, "BACKGROUND", WIN_BG[1], WIN_BG[2], WIN_BG[3], 1)
     bg:SetAllPoints()
-    loader.title = fs(loader, 20, GOLD_HI, "CENTER")
+    loader.title = fs(loader, 20, { 1, 1, 1 }, "CENTER")
     loader.title:SetPoint("CENTER", 0, 80)
     loader.step = fs(loader, 14, TEXT, "CENTER")
     loader.step:SetPoint("TOP", loader.title, "BOTTOM", 0, -16)
@@ -1820,8 +1904,8 @@ local function createLoader()
     loader.track:SetPoint("CENTER", 0, -10)
     local tbg = rect(loader.track, "BACKGROUND", 0, 0, 0, 0.55)
     tbg:SetAllPoints()
-    border(loader.track, GOLD[1], GOLD[2], GOLD[3], 0.30)
-    loader.fill = grad(loader.track:CreateTexture(nil, "ARTWORK"), "VERTICAL", { 0.98, 0.86, 0.55, 1 }, { 0.68, 0.54, 0.24, 1 })
+    border(loader.track, 1, 1, 1, 0.13)
+    loader.fill = grad(loader.track:CreateTexture(nil, "ARTWORK"), "HORIZONTAL", { ACCENT[1], ACCENT[2], ACCENT[3], 1 }, { VIOLET[1], VIOLET[2], VIOLET[3], 1 })
     loader.fill:SetHeight(4)
     loader.fill:SetWidth(90)
     loader.fill:SetPoint("LEFT", loader.track, "LEFT", 1, 0)
@@ -1864,7 +1948,7 @@ function ns.LoadStart(info)
     local color = class and C_ClassColor and C_ClassColor.GetClassColor(class)
     frame.player:SetText(color and color:WrapTextInColorCode(ld.target) or ld.target)
     if color and type(color.r) == "number" then frame.accent:SetColorTexture(color.r, color.g, color.b, 0.9)
-    else frame.accent:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.9) end
+    else frame.accent:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.9) end
     frame.meta:SetText(ld.prof)
     frame.realm:SetText("")
     local okr, realmTxt = pcall(function() return ns.HomeRealmShort and info.guid and ns.HomeRealmShort(info.guid, true) end)
@@ -1968,7 +2052,7 @@ function ns.ShowData(sender, data)
     if color and type(color.r) == "number" then
         frame.accent:SetColorTexture(color.r, color.g, color.b, 0.9)
     else
-        frame.accent:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.9)
+        frame.accent:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.9)
     end
     local meta = (data.level and data.level > 0) and T.LEVEL:format(data.level) or ""
     if data.class and LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[data.class] then
@@ -1982,7 +2066,7 @@ function ns.ShowData(sender, data)
     frame.rankName:SetText(data.name or "")
     local barW = 250
     if data.cur and (data.max or 0) > 0 then
-        frame.rank:SetText("|cffd9b56b" .. data.cur .. "|r / " .. (data.max or 0))
+        frame.rank:SetText("|cff4cc9f0" .. data.cur .. "|r / " .. (data.max or 0))
         local frac = math.min(1, data.cur / math.max(1, data.max or 1))
         frame.bar.fill:SetWidth(math.max(1, (barW - 2) * frac))
         frame.bar.fill:Show(); frame.bar.shine:Show()
@@ -2024,6 +2108,7 @@ ev:SetScript("OnEvent", function(_, event)
         return
     end
     if frame and frame:IsShown() and state.selected then updateDetail() end
+    if ctip and ctip:IsShown() then pcall(refreshTip) end
     -- item data arrived: names of the list take their quality color
     if frame and frame:IsShown() and view then
         pcall(view.scrollBox.ForEachFrame, view.scrollBox, function(row)

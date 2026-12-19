@@ -3,7 +3,7 @@
 ## Notes: CrossRealm Crafters lets you browse any player's profession recipes from a chat link in its own clean window, search for crafters and have your own recipes ready to share.
 ## Notes-esES: CrossRealm Crafters te deja ver las recetas de profesión de cualquier jugador desde un enlace del chat en una ventana propia, buscar artesanos y tener tus recetas listas para compartir.
 ## Author: civanmoreno
-## Version: 1.1.1
+## Version: 1.2.0
 ## Category: Professions
 ## IconTexture: Interface\AddOns\CrossRealmCrafters\Media\icon.tga
 ## SavedVariables: CrossRealmCraftersDB
