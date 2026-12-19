@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.11
+- The addon now shows its own icon (the same one as the minimap button and the addon list) in the top-left corner of the main window and of the crafter search window. The .toc IconTexture already used that icon.
+
 ## 1.0.10
 - Fix: the minimap button (left click: crafter search, right click: main window) did nothing after 1.0.9. The one-click profession loading is kept; the secure parts it added to the window (profession tabs and the "not loaded" notice) are now built and updated with protected calls, so if the game refuses any of them the window and the crafter search still open, and the rest of the addon is untouched.
 - Clicks on the minimap button no longer fail silently: an error is written to the debug log (`/cf debug`), shown as one chat line and passed to the game's error handler, and the next click tries again. Both clicks are logged ("MINIMAP left click → ok").

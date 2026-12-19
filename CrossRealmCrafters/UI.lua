@@ -48,6 +48,8 @@ local T = es and {
     UFAIL = "Couldn't load %s", UFAILSUB = "The game didn't open it. Open it once with the K key and it will be saved by itself.", URETRY = "Try again",
 }
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
+-- the addon's own icon: same as the minimap button and the .toc IconTexture
+local ADDON_ICON = "Interface\\Icons\\Trade_BlackSmithing"
 local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 
 -- palette: solid background, soft gold, warm text
@@ -722,11 +724,15 @@ local function createFrame()
     local head = grad(frame:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { 1, 1, 1, 0.045 }, { 1, 1, 1, 0 })
     head:SetPoint("TOPLEFT", 1, -1); head:SetPoint("TOPRIGHT", -1, -1); head:SetHeight(HEAD_H - 1)
     -- class-colored bar next to the name
+    frame.logo = makeIcon(frame, 54)
+    frame.logo:SetPoint("TOPLEFT", 18, -18)
+    frame.logo:SetIcon(ADDON_ICON)
+    frame.logo:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.55)
     frame.accent = rect(frame, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 1)
     frame.accent:SetSize(3, 54)
-    frame.accent:SetPoint("TOPLEFT", 18, -18)
+    frame.accent:SetPoint("TOPLEFT", 84, -18)
     frame.player = fs(frame, 21, { 1, 1, 1 })
-    frame.player:SetPoint("TOPLEFT", 32, -17)
+    frame.player:SetPoint("TOPLEFT", 98, -17)
     frame.meta = fs(frame, 12, MUTED)
     frame.meta:SetPoint("TOPLEFT", frame.player, "BOTTOMLEFT", 0, -6)
     frame.realm = fs(frame, 11, MUTED)
@@ -1290,9 +1296,13 @@ local function createFinder()
     local head = grad(finder:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { 1, 1, 1, 0.045 }, { 1, 1, 1, 0 })
     head:SetPoint("TOPLEFT"); head:SetPoint("TOPRIGHT"); head:SetHeight(HEAD_H - 1)
     local accent = rect(finder, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.9)
-    accent:SetSize(3, 44); accent:SetPoint("TOPLEFT", 17, -17)
+    finder.logo = makeIcon(finder, 44)
+    finder.logo:SetPoint("TOPLEFT", 17, -17)
+    finder.logo:SetIcon(ADDON_ICON)
+    finder.logo:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.55)
+    accent:SetSize(3, 44); accent:SetPoint("TOPLEFT", 73, -17)
     finder.title = fs(finder, 21, { 1, 1, 1 })
-    finder.title:SetPoint("TOPLEFT", 31, -16)
+    finder.title:SetPoint("TOPLEFT", 87, -16)
     finder.title:SetText(T.FTITLE)
     finder.sub = fs(finder, 12, MUTED)
     finder.sub:SetPoint("TOPLEFT", finder.title, "BOTTOMLEFT", 0, -8)
