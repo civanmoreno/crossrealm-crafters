@@ -1499,6 +1499,94 @@ group("13a minimap button: clicks, drag, tooltip, hide with /cf minimap and addo
     GetCursorPosition = nil
 end)
 
+-- 13b) (1.0.10) the minimap button after the 1.0.9 secure tabs: both clicks open, never silently, also with failing secure parts
+local function logHas(s)
+    for _, l in ipairs(CrossRealmCraftersDB.debuglog or {}) do if l:find(s, 1, true) then return true end end
+    return false
+end
+group("13b minimap button: left click (crafter search) and right click (main window) really open, in and out of combat", function()
+    boot("Bob", "Player-2-BOB")
+    -- the character has Alchemy that was never opened: the window shows its tab and the one-click load notice (secure parts)
+    GetProfessions = function() return 1, nil, nil, nil, nil end
+    GetProfessionInfo = function() return "Alchemy", 1, 150, 300, 0, 0, 171 end
+    local b = CrossRealmCraftersMinimapButton
+    check(b.scripts.OnClick ~= nil, "the button has an OnClick that is not replaced by anything secure")
+    -- left click opens the search over the window; it is logged
+    b.scripts.OnClick(b, "LeftButton")
+    check(CrossRealmCraftersFrame and CrossRealmCraftersFrame:IsShown(), "left click: the window is visible")
+    check(CrossRealmCraftersFinder and CrossRealmCraftersFinder:IsShown(), "left click: the crafter search is visible")
+    check(logHas("MINIMAP left click"), "left click is written to the debug log")
+    -- right click: main window, search closed
+    b.scripts.OnClick(b, "RightButton")
+    check(CrossRealmCraftersFrame:IsShown(), "right click: the main window is visible")
+    check(not CrossRealmCraftersFinder:IsShown(), "right click: the crafter search is hidden")
+    check(logHas("MINIMAP right click"), "right click is written to the debug log")
+    -- right click again closes it, left click opens the search again
+    b.scripts.OnClick(b, "RightButton")
+    check(not CrossRealmCraftersFrame:IsShown(), "second right click closes the window")
+    b.scripts.OnClick(b, "LeftButton")
+    check(CrossRealmCraftersFinder:IsShown() and CrossRealmCraftersFrame:IsShown(), "left click opens the search again")
+    -- the other entry points
+    CrossRealmCraftersFrame:Hide()
+    SlashCmdList.CROSSREALMCRAFTERS("")
+    check(CrossRealmCraftersFrame:IsShown() and not CrossRealmCraftersFinder:IsShown(), "/cf opens the main window")
+    CrossRealmCraftersFrame:Hide()
+    SlashCmdList.CROSSREALMCRAFTERS("search")
+    check(CrossRealmCraftersFrame:IsShown() and CrossRealmCraftersFinder:IsShown(), "/cf search opens the crafter search")
+    CrossRealmCraftersFrame:Hide()
+    COMPARTMENT.func(nil, { buttonName = "RightButton" })
+    check(CrossRealmCraftersFrame:IsShown(), "addon menu right click opens the main window")
+    noErrors("clics en reposo")
+    -- in combat: the window and the search still open (only the secure attributes are postponed)
+    CrossRealmCraftersFrame:Hide()
+    InCombatLockdown = function() return true end
+    b.scripts.OnClick(b, "LeftButton")
+    check(CrossRealmCraftersFinder:IsShown() and CrossRealmCraftersFrame:IsShown(), "in combat: left click opens the search")
+    b.scripts.OnClick(b, "RightButton")
+    check(CrossRealmCraftersFrame:IsShown() and not CrossRealmCraftersFinder:IsShown(), "in combat: right click shows the main window")
+    InCombatLockdown = nil
+    noErrors("clics en combate")
+    GetProfessions, GetProfessionInfo = nil, nil
+end)
+
+group("13c minimap button: secure parts of the window that fail do not keep it from opening; a failing click is reported and retried", function()
+    -- every frame refuses HookScript (simulates the game refusing the secure hooks/notice)
+    local realCF = CreateFrame
+    GetProfessions = function() return 1, nil, nil, nil, nil end
+    GetProfessionInfo = function() return "Alchemy", 1, 150, 300, 0, 0, 171 end
+    CreateFrame = function(kind, name, parent, tpl)
+        local f = realCF(kind, name, parent, tpl)
+        rawset(f, "HookScript", function() error("hook refused") end)
+        return f
+    end
+    boot("Bob", "Player-2-BOB")
+    local b = CrossRealmCraftersMinimapButton
+    b.scripts.OnClick(b, "LeftButton")
+    check(CrossRealmCraftersFrame and CrossRealmCraftersFrame:IsShown() and CrossRealmCraftersFinder:IsShown(), "left click opens even if the secure hooks fail")
+    b.scripts.OnClick(b, "RightButton")
+    check(CrossRealmCraftersFrame:IsShown() and not CrossRealmCraftersFinder:IsShown(), "right click opens even if the secure hooks fail")
+    check(ns.TabsState()[1] and ns.TabsState()[1].name == "Alchemy" and CrossRealmCraftersFrame.tabs[1].scripts.OnClick, "the tab still selects its profession (plain OnClick as fallback)")
+    noErrors("hooks rechazados")
+    GetProfessions, GetProfessionInfo = nil, nil
+    CreateFrame = realCF
+    -- a failing click: logged, chat line, error handler; the next click works
+    boot("Bob", "Player-2-BOB")
+    b = CrossRealmCraftersMinimapButton
+    local realToggle = ns.ToggleFinder
+    ns.ToggleFinder = function() error("boom") end
+    b.scripts.OnClick(b, "LeftButton")
+    check(#ERRS == 1 and tostring(ERRS[1]):find("boom", 1, true), "the error reaches the game's error handler (not swallowed)")
+    check(logHas("MINIMAP left click") and logHas("ERROR") and logHas("boom"), "the error is written to the debug log")
+    local said = false
+    for _, l in ipairs(CHAT) do if l:find("boom", 1, true) then said = true end end
+    check(said, "one line in chat tells the player")
+    ERRS = {}
+    ns.ToggleFinder = realToggle
+    b.scripts.OnClick(b, "LeftButton")
+    check(CrossRealmCraftersFinder and CrossRealmCraftersFinder:IsShown(), "the next click works")
+    noErrors("reintento")
+end)
+
 group("14a character with TWO professions (+ unopened cooking): saved separately, tabs, last chosen, sharing both", function()
     boot("Bob", "Player-2-BOB")
     local cur

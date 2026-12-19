@@ -643,13 +643,14 @@ local tabsInfo = {}
 local combatPending = false
 local function secureLoad(btn, spell, need)
     if InCombatLockdown and InCombatLockdown() then combatPending = true; return end
+    -- protected calls: a refused attribute change must never stop the window from being drawn
+    local ok, err
     if need and type(spell) == "string" and spell ~= "" then
-        btn:SetAttribute("type", "spell")
-        btn:SetAttribute("spell", spell)
+        ok, err = pcall(function() btn:SetAttribute("type", "spell"); btn:SetAttribute("spell", spell) end)
     else
-        btn:SetAttribute("type", nil)
-        btn:SetAttribute("spell", nil)
+        ok, err = pcall(function() btn:SetAttribute("type", nil); btn:SetAttribute("spell", nil) end)
     end
+    if not ok and ns.dlog then ns.dlog("UI secure attributes refused: " .. tostring(err)) end
 end
 local function secureButton(parent)
     local ok, b = pcall(CreateFrame, "Button", nil, parent, "SecureActionButtonTemplate")
@@ -667,12 +668,12 @@ local function updateTabs(data)
         local tb, d = frame.tabs[i], tabs[i]
         tb.def = d
         local inCombat = InCombatLockdown and InCombatLockdown()
-        if not inCombat then tb:SetShown(d ~= nil) end   -- secure frames cannot be shown/resized in combat
+        if not inCombat then pcall(tb.SetShown, tb, d ~= nil) end   -- secure frames cannot be shown/resized in combat
         if d then
             local on = data and ((data.id ~= nil and data.id == d.id) or tostring(data.name or ""):lower() == tostring(d.name):lower()) or false
             local name = plain(d.name, 24)
             tb.label:SetText(name)
-            if not inCombat then tb:SetWidth(math.max(80, math.min(150, 28 + #name * 7))) end
+            if not inCombat then pcall(tb.SetWidth, tb, math.max(80, math.min(150, 28 + #name * 7))) end
             local r, g, b = GOLD[1], GOLD[2], GOLD[3]
             if not d.scanned and not on then r, g, b = MUTED[1], MUTED[2], MUTED[3] end
             tb.bg:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], on and 0.22 or 0.04)
@@ -791,14 +792,19 @@ local function createFrame()
         tb.label = fs(tb, 12, GOLD, "CENTER")
         tb.label:SetPoint("CENTER")
         -- not SetScript("OnClick"): that would replace the secure action. Our logic goes before/after it.
-        tb:HookScript("PreClick", function(self)
-            local d = self.def
-            if d and not d.scanned and self:GetAttribute("type") == "spell" and ns.ClickLoadBegin then ns.ClickLoadBegin(d.id, d.name) end
-        end)
-        tb:HookScript("PostClick", function(self)
+        local function tabShow(self)
             local d = self.def
             if d and ns.ShowOwn then ns.ShowOwn(d.name, d.id) end
+        end
+        local okHook = pcall(function()
+            tb:HookScript("PreClick", function(self)
+                local d = self.def
+                if d and not d.scanned and self:GetAttribute("type") == "spell" and ns.ClickLoadBegin then ns.ClickLoadBegin(d.id, d.name) end
+            end)
+            tb:HookScript("PostClick", tabShow)
         end)
+        -- if the secure hooks cannot be set, the tab still selects the profession (without the one-click load)
+        if not okHook then tb:SetScript("OnClick", tabShow) end
         tb:Hide()
         frame.tabs[i] = tb
     end
@@ -941,38 +947,46 @@ local function createFrame()
     u:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -HEAD_H - 1)
     u:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, FOOT_H + 1)
     u:SetFrameLevel((frame:GetFrameLevel() or 1) + 40)
-    u:EnableMouse(true)
-    u.bg = rect(u, "BACKGROUND", 0.055, 0.055, 0.067, 1)
-    u.bg:SetAllPoints()
-    u.glow = grad(u:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { GOLD[1], GOLD[2], GOLD[3], 0.06 }, { GOLD[1], GOLD[2], GOLD[3], 0 })
-    u.glow:SetPoint("TOPLEFT"); u.glow:SetPoint("TOPRIGHT"); u.glow:SetHeight(200)
-    u.icon = makeIcon(u, 56)
-    u.icon:SetPoint("CENTER", u, "CENTER", 0, 60)
-    u.icon:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.55)
-    u.title = fs(u, 20, { 1, 1, 1 }, "CENTER")
-    u.title:SetPoint("TOP", u.icon, "BOTTOM", 0, -18)
-    u.sub = fs(u, 13, MUTED, "CENTER")
-    u.sub:SetPoint("TOP", u.title, "BOTTOM", 0, -10)
-    u.sub:SetWidth(380)
-    u.sub:SetWordWrap(true)
-    u.btn = secureButton(u)
-    u.btn:SetSize(220, 34)
-    u.btn:SetPoint("TOP", u.sub, "BOTTOM", 0, -26)
-    u.btn.bg = rect(u.btn, "BACKGROUND", GOLD[1], GOLD[2], GOLD[3], 0.16); u.btn.bg:SetAllPoints()
-    u.btn.edge = border(u.btn, GOLD[1], GOLD[2], GOLD[3], 0.55)
-    u.btn.hl = rect(u.btn, "HIGHLIGHT", 1, 1, 1, 0.08); u.btn.hl:SetAllPoints()
-    u.btn.label = fs(u.btn, 13, GOLD_HI, "CENTER")
-    u.btn.label:SetPoint("CENTER")
-    u.btn:HookScript("PreClick", function(self)
-        local d = state.data
-        if d and d.unscanned and self:GetAttribute("type") == "spell" and ns.ClickLoadBegin then ns.ClickLoadBegin(d.id, d.name) end
-    end)
-    u.btn:HookScript("PostClick", function()
-        local d = state.data
-        if d and d.unscanned and ns.ShowOwn then ns.ShowOwn(d.name, d.id) end
-    end)
     u:Hide()
-    frame.unl = u
+    -- a failure while building this notice must never keep the window from opening: the notice is simply left out
+    local okU, errU = pcall(function()
+        u:EnableMouse(true)
+        u.bg = rect(u, "BACKGROUND", 0.055, 0.055, 0.067, 1)
+        u.bg:SetAllPoints()
+        u.glow = grad(u:CreateTexture(nil, "BACKGROUND", nil, 1), "VERTICAL", { GOLD[1], GOLD[2], GOLD[3], 0.06 }, { GOLD[1], GOLD[2], GOLD[3], 0 })
+        u.glow:SetPoint("TOPLEFT"); u.glow:SetPoint("TOPRIGHT"); u.glow:SetHeight(200)
+        u.icon = makeIcon(u, 56)
+        u.icon:SetPoint("CENTER", u, "CENTER", 0, 60)
+        u.icon:SetEdge(GOLD[1], GOLD[2], GOLD[3], 0.55)
+        u.title = fs(u, 20, { 1, 1, 1 }, "CENTER")
+        u.title:SetPoint("TOP", u.icon, "BOTTOM", 0, -18)
+        u.sub = fs(u, 13, MUTED, "CENTER")
+        u.sub:SetPoint("TOP", u.title, "BOTTOM", 0, -10)
+        u.sub:SetWidth(380)
+        u.sub:SetWordWrap(true)
+        u.btn = secureButton(u)
+        u.btn:SetSize(220, 34)
+        u.btn:SetPoint("TOP", u.sub, "BOTTOM", 0, -26)
+        u.btn.bg = rect(u.btn, "BACKGROUND", GOLD[1], GOLD[2], GOLD[3], 0.16); u.btn.bg:SetAllPoints()
+        u.btn.edge = border(u.btn, GOLD[1], GOLD[2], GOLD[3], 0.55)
+        u.btn.hl = rect(u.btn, "HIGHLIGHT", 1, 1, 1, 0.08); u.btn.hl:SetAllPoints()
+        u.btn.label = fs(u.btn, 13, GOLD_HI, "CENTER")
+        u.btn.label:SetPoint("CENTER")
+        u.btn:HookScript("PreClick", function(self)
+            local d = state.data
+            if d and d.unscanned and self:GetAttribute("type") == "spell" and ns.ClickLoadBegin then ns.ClickLoadBegin(d.id, d.name) end
+        end)
+        u.btn:HookScript("PostClick", function()
+            local d = state.data
+            if d and d.unscanned and ns.ShowOwn then ns.ShowOwn(d.name, d.id) end
+        end)
+    end)
+    if okU then
+        frame.unl = u
+    else
+        u:Hide(); u:EnableMouse(false)
+        if ns.dlog then ns.dlog("UI the notice of an unloaded profession could not be built: " .. tostring(errU), true) end
+    end
 
     ---------------- detail ----------------
     local d = CreateFrame("Frame", nil, frame)

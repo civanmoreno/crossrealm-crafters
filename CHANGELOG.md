@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.10
+- Fix: the minimap button (left click: crafter search, right click: main window) did nothing after 1.0.9. The one-click profession loading is kept; the secure parts it added to the window (profession tabs and the "not loaded" notice) are now built and updated with protected calls, so if the game refuses any of them the window and the crafter search still open, and the rest of the addon is untouched.
+- Clicks on the minimap button no longer fail silently: an error is written to the debug log (`/cf debug`), shown as one chat line and passed to the game's error handler, and the next click tries again. Both clicks are logged ("MINIMAP left click → ok").
+- New tests cover left and right click of the minimap button (also in combat and with failing secure parts), `/cf`, `/cf search` and the addon menu.
+
 ## 1.0.9
 - New: your professions load with one click, no need to open each one with the K key. Clicking the tab of a profession that is not loaded yet (or the new "Load <profession>" button) casts that profession's spell through a secure button, exactly like the spellbook button, so the game allows it and nothing is blocked. The game's window stays invisible, the recipes are read, the window is closed and your recipes appear in the tab. One click loads one profession (the game allows one cast per click).
 - Safe by design: the profession is identified by the game itself, so a list is never saved under another profession; nothing is touched in combat or if you already had a profession window open. If the game does not open it, you get a friendly message with "Try again".

@@ -79,11 +79,26 @@ local function showTooltip(self)
     GameTooltip:Show()
 end
 
+-- A click must never fail silently: an error is logged (debuglog), shown as one gray chat line and handed to the
+-- game's error handler (BugSack / the Lua error popup), and the next click tries again.
+local function safeCall(fn, what)
+    local ok, err = xpcall(fn, function(e) return e end)
+    if ok then
+        if ns.dlog then ns.dlog("MINIMAP " .. what .. " → ok") end
+        return true
+    end
+    if ns.dlog then ns.dlog("MINIMAP " .. what .. " → ERROR: " .. tostring(err), true) end
+    if ns.Say then ns.Say("CrossRealm Crafters: " .. tostring(err)) end
+    local h = geterrorhandler and geterrorhandler()
+    if h then pcall(h, err) end
+    return false
+end
+
 local function click(mouse)
     if mouse == "RightButton" then
-        if ns.ToggleMain then pcall(ns.ToggleMain) end
+        if ns.ToggleMain then safeCall(ns.ToggleMain, "right click (main window)") end
     else
-        if ns.ToggleFinder then pcall(ns.ToggleFinder) end
+        if ns.ToggleFinder then safeCall(ns.ToggleFinder, "left click (crafter search)") end
     end
 end
 ns.MinimapClick = click

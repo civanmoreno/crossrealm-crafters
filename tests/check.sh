@@ -14,7 +14,7 @@ if [ -n "$bad" ]; then echo "FAIL assigned globals: $bad"; rc=1; else echo "glob
 # every .lua file of the addon is listed in the .toc (Minimap.lua included)
 grep -qx "Minimap.lua" CrossRealmCrafters/CrossRealmCrafters.toc && echo "toc includes Minimap.lua OK" || { echo "FAIL: Minimap.lua is not in the .toc"; rc=1; }
 for f in CrossRealmCrafters/*.lua; do grep -qx "$(basename "$f")" CrossRealmCrafters/CrossRealmCrafters.toc || { echo "FAIL: $f is not in the .toc"; rc=1; }; done
-grep -q "^## Version: 1.0.9" CrossRealmCrafters/CrossRealmCrafters.toc && echo "version 1.0.9 OK" || { echo "FAIL: .toc version"; rc=1; }
+grep -q "^## Version: 1.0.10" CrossRealmCrafters/CrossRealmCrafters.toc && echo "version 1.0.10 OK" || { echo "FAIL: .toc version"; rc=1; }
 # publishing: .toc fields, license, packaging without tests and without debug-only code
 for k in "Title: CrossRealm Crafters" "Notes:" "Notes-esES:" "Author: civanmoreno" "Interface: 16001" "X-Website: https://github.com/civanmoreno/crossrealm-crafters" "X-License: MIT"; do
   grep -q "^## $k" CrossRealmCrafters/CrossRealmCrafters.toc || { echo "FAIL: missing '## $k' in the .toc"; rc=1; }
