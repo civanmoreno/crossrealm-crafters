@@ -865,6 +865,15 @@ local function send(text, target, chan)
     return r
 end
 
+-- /cf debug log of the addon's own traffic (only what matters to follow a request: never every chunk)
+local function logTraffic(what, text, who)
+    local inner = text:match("^N%^[^%^]*%^[^%^]*%^[^%^]*%^(.*)$") or text
+    local kind = inner:sub(1, 2)
+    if kind == "Q^" or kind == "H^" or kind == "E^" or inner:find("^D%^[^%^]*%^1%^") then
+        dlog(("%s %s: %s"):format(what, plain(tostring(who), 60), plain((inner:sub(1, 70):gsub("%^", ";")), 70)))
+    end
+end
+
 local function pump()
     local item = queue[1]
     if not item then
@@ -872,6 +881,9 @@ local function pump()
         return
     end
     local ok, r = pcall(send, item.text, item.target, item.chan)
+    if not item.tries then
+        logTraffic("ADDON SENT (" .. tostring(r) .. ") to", item.text, item.target or (item.chan == true and "CHANNEL") or item.chan)
+    end
     local throttled = (ok and (r == false or r == 3 or r == 8 or r == 10))
     if ok and not throttled then
         table.remove(queue, 1)
@@ -969,6 +981,28 @@ local answered = {}  -- [nonce] = already handled by me (avoids answering twice:
 local seenReply = {} -- [nonce] = someone already answered over the channel (cache holders stay quiet)
 
 local function shortName(full) return (full or ""):match("^[^-]+") or full end
+
+-- WoW Forever characters have a first name and a surname, and the game does not always give both: the same player can be
+-- "Evilly", "Evilly Easy", "Evilly-Easy" or any of them followed by "-Realm". true if both can be the same player.
+-- Two different surnames are never the same player. (Whose recipes they are is always checked apart, by GUID.)
+local function samePlayer(a, b)
+    if type(a) ~= "string" or type(b) ~= "string" then return false end
+    local function parts(full)
+        local base, rest = full:lower():match("^([^-]+)%-?(.*)$")
+        if not base then return end
+        local first, sur = base:match("^(%S+)%s+(.+)$")
+        return first or base, sur, (rest:gsub("[%s%-']", ""))
+    end
+    local fa, sa, ra = parts(a)
+    local fb, sb, rb = parts(b)
+    if not fa or not fb or fa ~= fb then return false end
+    if (sa ~= nil) == (sb ~= nil) then
+        return sa == sb and (ra == "" or rb == "" or ra == rb)
+    end
+    if sb then sa, ra, rb = sb, rb, ra end   -- sa/ra: the one with surname; rb: what follows "-" in the other
+    return rb == "" or ra == "" or rb == ra or rb == (sa:gsub("[%s%-']", ""))
+end
+ns.SamePlayer = samePlayer
 
 local function prune(t)
     local n = 0
@@ -1277,6 +1311,7 @@ end
 
 -- fallback: function that opens the game's normal behavior if there is no data
 -- guid/skillLine (from the link) also allow requesting it over the hidden channel.
+local lastAsk   -- last request by whisper: the game's "player not found" about it goes to the log
 function ns.Request(target, hint, fallback, guid, skillLine)
     if not target or target == "" then return end
     if shortName(target) == UnitName("player") then
@@ -1308,6 +1343,10 @@ function ns.Request(target, hint, fallback, guid, skillLine)
     -- without realm ("Name") and the server resolves the name without realm. If the whisper lands on a namesake in your own
     -- realm, their reply is discarded (the header GUID must match the requested one).
     ok, serr = pcall(send, q, target)
+    lastAsk = { name = shortName(target):lower(), t = GetTime() }
+    dlog(("REQUEST to [%s] guid=%s me=%s channel=%s groups=%s"):format(plain(tostring(target), 60), tostring(guid),
+        tostring(mySid()), tostring(useChan), table.concat(routes, ",")))
+    logTraffic("ADDON SENT (" .. tostring(serr) .. ") to", q, target)
     if useChan then enqueue(envelope(destSid, nonce, q), nil, true) end
     if #routes > 0 then
         for _, dist in ipairs(routes) do enqueue(envelope(destSid, nonce, q), nil, dist) end
@@ -1331,12 +1370,8 @@ end
 
 -- is the message sender the owner of the requested link? (name and, if both carry it, realm)
 local function fromOwner(sender, p)
-    if not (p and p.target and type(sender) == "string") then return false end
-    local a, b = sender, tostring(p.target)
-    if shortName(a):lower() ~= shortName(b):lower() then return false end
-    local ra, rb = a:match("%-(.+)$"), b:match("%-(.+)$")
-    if ra and rb and ra:gsub("[%s%-']", ""):lower() ~= rb:gsub("[%s%-']", ""):lower() then return false end
-    return true
+    if not (p and p.target) then return false end
+    return samePlayer(sender, tostring(p.target))
 end
 
 -- local cache: at most MAX_CACHE entries; the oldest and those that do not look like a recipe are discarded
@@ -1431,7 +1466,12 @@ local function onMessage(text, sender, via, nonce, srcSid)
     local kind = text:sub(1, 1)
     local function pendingFor()
         if via == "CHANNEL" then return nonce and byNonce[nonce] end
-        return pending[shortName(sender)]
+        local p = pending[shortName(sender)]
+        if p then return p end
+        -- the game may give the sender with or without the surname (see samePlayer)
+        for _, q in pairs(pending) do
+            if samePlayer(sender, q.target) then return q end
+        end
     end
     if kind == "Q" then
         handleQuery(text, sender, via)
@@ -1516,6 +1556,12 @@ local function onMessage(text, sender, via, nonce, srcSid)
     end
 end
 
+function ns.NoteSystem(text)
+    if not lastAsk or GetTime() - lastAsk.t > 10 then return end
+    if issecretvalue and issecretvalue(text) or type(text) ~= "string" then return end
+    if text:lower():find(lastAsk.name:match("^%S+") or lastAsk.name, 1, true) then dlog("SYSTEM after the request: " .. plain(text, 150)) end
+end
+
 -- message received over the hidden channel: N^recipient^sender^nonce^message
 local function onChannel(text, sender, dist)
     if type(text) ~= "string" or type(sender) ~= "string" or sender == "" then return end
@@ -1524,7 +1570,11 @@ local function onChannel(text, sender, dist)
     if not dest then return end
     -- envelope fields validated (they are used as table keys and forwarded in replies)
     if #dest > 40 or #src > 40 or not dest:match("^[%w%-]+$") or not src:match("^[%w%-]+$") or not validNonce(nonce) then return end
-    if src == mySid() then return end   -- echo of what I sent
+    if src == mySid() then   -- echo of what I sent (in the log it proves that this client does receive addon messages)
+        logTraffic("ADDON ECHO " .. dist .. " from", text, sender)
+        return
+    end
+    if dest == mySid() then logTraffic("ADDON RECEIVED " .. dist .. " from", text, sender) end
     local kind = inner:sub(1, 1)
     if kind == "Q" then
         handleQuery(inner, sender, "CHANNEL", dest, src, dist)
@@ -2140,6 +2190,7 @@ pcall(f.RegisterEvent, f, "CRAFT_SHOW")
 pcall(f.RegisterEvent, f, "CRAFT_UPDATE")
 f:RegisterEvent("CHAT_MSG_ADDON")
 pcall(f.RegisterEvent, f, "CHAT_MSG_CHANNEL_NOTICE")
+pcall(f.RegisterEvent, f, "CHAT_MSG_SYSTEM")
 for _, e in ipairs(CHAT_EVENTS) do pcall(f.RegisterEvent, f, e) end
 f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
     if event:sub(1, 9) == "CHAT_MSG_" and CHAT_EVENTS_SET[event] then
@@ -2147,6 +2198,7 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         ns.NoteChat(a1, a2, (select(8, ...)))
         return
     end
+    if event == "CHAT_MSG_SYSTEM" then ns.NoteSystem(a1); return end
     if event == "ADDON_LOADED" then
         if a1 == ADDON then
             CrossRealmCraftersDB = CrossRealmCraftersDB or {}
@@ -2174,7 +2226,11 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         end
     elseif event == "PLAYER_LOGIN" then
         local reg = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or RegisterAddonMessagePrefix
-        reg(ns.PREFIX)
+        local okReg, resReg = pcall(reg, ns.PREFIX)
+        local isReg = C_ChatInfo and C_ChatInfo.IsAddonMessagePrefixRegistered
+        local okIs, resIs = pcall(isReg or function() return "?" end, ns.PREFIX)
+        dlog(("LOGIN me=%s prefix registered: %s/%s, check: %s/%s"):format(tostring(sidOf(UnitGUID("player"))),
+            tostring(okReg), tostring(resReg), tostring(okIs), tostring(resIs)))
         local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
         ns.version = (getMeta and getMeta(ADDON, "Version")) or "?"
         note("CrossRealm Crafters v" .. ns.version .. " cargado")
@@ -2209,10 +2265,14 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         end
     elseif event == "CHAT_MSG_ADDON" then
         -- everything received is untrusted: types and size are checked before touching it (and no secret values)
-        if issecretvalue and (issecretvalue(a1) or issecretvalue(a2) or issecretvalue(a3) or issecretvalue(a4)) then return end
+        if issecretvalue and (issecretvalue(a1) or issecretvalue(a2) or issecretvalue(a3) or issecretvalue(a4)) then
+            if not ns.secretLogged then ns.secretLogged = true; dlog("ADDON message dropped: secret values") end
+            return
+        end
         if a1 ~= ns.PREFIX or type(a2) ~= "string" or type(a3) ~= "string" or type(a4) ~= "string"
             or #a2 > 255 or a4 == "" then return end
         if a1 == ns.PREFIX and a3 == "WHISPER" and a2 then
+            logTraffic("ADDON RECEIVED WHISPER from", a2, a4)
             xpcall(function() onMessage(a2, a4, "WHISPER") end, geterrorhandler())
         elseif a1 == ns.PREFIX and (a3 == "CHANNEL" or a3 == "GUILD" or a3 == "PARTY" or a3 == "RAID" or a3 == "INSTANCE_CHAT") and a2 then
             xpcall(function() onChannel(a2, a4, a3) end, geterrorhandler())

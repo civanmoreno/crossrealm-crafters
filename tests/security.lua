@@ -30,15 +30,17 @@ function CreateFrame(kind, name)
     rawset(f, "GetFrameLevel", function() return 1 end)
     local sc = {}
     rawset(f, "scripts", sc)
-    rawset(f, "SetScript", function(self, ev, fn) sc[ev] = fn; if ev == "OnEvent" then HANDLERS[#HANDLERS + 1] = fn end end)
-    -- real visibility (as in the game: Hide() runs OnHide if it was visible)
+    local attrs, hooks = {}, {}
+    -- as in the game: SetScript replaces the handler AND drops the hooks added to it with HookScript
+    rawset(f, "SetScript", function(self, ev, fn) sc[ev] = fn; hooks[ev] = nil; if ev == "OnEvent" then HANDLERS[#HANDLERS + 1] = fn end end)
+    local function fire(ev) if sc[ev] then sc[ev](f) end; for _, h in ipairs(hooks[ev] or {}) do h(f) end end
+    -- real visibility (as in the game: Show()/Hide() run OnShow/OnHide and their hooks when the state changes)
     local vis = false
-    rawset(f, "Show", function() vis = true end)
-    rawset(f, "Hide", function() if vis then vis = false; if sc.OnHide then sc.OnHide(f) end end end)
+    rawset(f, "Show", function() if not vis then vis = true; fire("OnShow") end end)
+    rawset(f, "Hide", function() if vis then vis = false; fire("OnHide") end end)
     rawset(f, "SetShown", function(self, v) if v then self:Show() else self:Hide() end end)
     rawset(f, "IsShown", function() return vis end)
     -- secure buttons: attributes and hooks (PreClick/PostClick) so clicks can be simulated
-    local attrs, hooks = {}, {}
     rawset(f, "SetAttribute", function(_, k, v) attrs[k] = v end)
     rawset(f, "GetAttribute", function(_, k) return attrs[k] end)
     rawset(f, "HookScript", function(_, e, fn) hooks[e] = hooks[e] or {}; hooks[e][#hooks[e] + 1] = fn end)
@@ -1150,7 +1152,7 @@ group("10b replies: listed, sanitized, without duplicates, with caps and only wi
     check(ns.SearchState().n == 2 + 6, "max 6 results per player (" .. ns.SearchState().n .. ")")
     for i = 1, 80 do deliver(envelope(nonce, resultMsg(), "2-BOB", "7-G" .. i), "CHANNEL", "Gen" .. i .. "-Realm") end
     check(ns.SearchState().n == 40, "cap of 40 results (" .. ns.SearchState().n .. ")")
-    check(visibleRows() == 7 and headingRows() == 1, "the list shows a recipe heading + 7 crafters and the rest with the wheel (" .. visibleRows() .. ")")
+    check(visibleRows() == 15 and headingRows() == 1, "the list shows a recipe heading + 15 crafters and the rest with the wheel (" .. visibleRows() .. ")")
     CrossRealmCraftersFinder.scripts.OnMouseWheel(CrossRealmCraftersFinder, -3)
     check(firstCrafter().res ~= ns.SearchState().results[1], "the wheel scrolls the list")
     noErrors("replies")
@@ -2289,6 +2291,226 @@ group("17d recipe rows: name in the item's quality color, difficulty dot and sub
     init(row2, { recipe = r2 })
     CreateScrollBoxListLinearView, ITEM_QUALITY_COLORS, C_TradeSkillUI, C_Item, C_TooltipInfo = realLV, realQ, realC, realT, realTI
     noErrors("17d")
+end)
+
+group("18a layout: Shift+click links, reagents, someone else's profession in the side bar", function()
+    boot("Bob", "Player-2-BOB")
+    local realSL, realOC = GetSpellLink, ChatFrame_OpenChat
+    GetSpellLink = function(id) return "|cffffd000|Henchant:" .. id .. "|h[Recipe " .. id .. "]|h|r" end
+    ChatFrame_OpenChat = function(t) OPENED = t end
+    OPENED = nil
+    local reag = {}
+    for i = 1, 9 do reag[i] = { 100 + i, i } end
+    local r = { id = 42, cat = 1, diff = 0, icon = 1, name = "Many Reagents", reag = reag }
+    ns.UserOpen()
+    TEXTS = {}
+    ns.ShowData("Alice", { owner = "Alice", name = "Alchemy", cats = { "Potions" }, recipes = { r }, cur = 150, max = 300 })
+    local f = CrossRealmCraftersFrame
+    check(f:IsShown() and f.detail.body:IsShown(), "window and detail panel shown")
+    check(ns.RecipeLink(r) and ns.RecipeLink(r):find("|Henchant:42", 1, true), "the recipe has a chat link")
+    IsShiftKeyDown = function() return false end
+    f.detail.icon.scripts.OnMouseUp(f.detail.icon)
+    check(OPENED == nil, "a plain click on the result icon does not link")
+    IsShiftKeyDown = function() return true end
+    f.detail.icon.scripts.OnMouseUp(f.detail.icon)
+    check(OPENED and OPENED:find("|Henchant:42", 1, true), "Shift+click on the result icon puts the recipe link in the chat box")
+    OPENED = nil
+    local realGII = GetItemInfo
+    GetItemInfo = function(id) return "Item " .. id, "|cffffffff|Hitem:" .. id .. "|h[Item " .. id .. "]|h|r" end
+    local rg = f.detail.reagents[1]
+    rg.scripts.OnMouseUp(rg)
+    check(OPENED and OPENED:find("|Hitem:101", 1, true), "Shift+click on a reagent links the reagent")
+    IsShiftKeyDown, GetItemInfo = nil, realGII
+    check(anyText("+1"), "reagents that do not fit are counted as +N")
+    check(f.single:IsShown() and anyText("Alchemy"), "someone else's profession is the single active entry of the side bar")
+    check(f.whisper:IsShown(), "Whisper is offered for someone else's recipes")
+    check(anyText("150 / 300") and rawget(f, "bar") == nil, "skill: only under the profession name (no second skill block)")
+    GetSpellLink = nil
+    check(ns.RecipeLink(r) == nil, "no link from the game: nothing to insert (button disabled)")
+    GetSpellLink, ChatFrame_OpenChat = realSL, realOC
+    noErrors("18a")
+end)
+
+group("18b recipe search works without the global GetItemInfo (only C_Item, as in newer clients)", function()
+    boot("Bob", "Player-2-BOB")
+    local realGII, realCI = GetItemInfo, C_Item
+    GetItemInfo, C_Item = nil, { GetItemNameByID = function(id) return id == 5 and "Frost Lotus" or nil end }
+    ns.UserOpen()
+    ns.ShowData("Alice", { owner = "Alice", name = "Alchemy", cats = { "Potions" }, recipes = {
+        { id = 1, cat = 1, diff = 0, icon = 1, name = "Fire Potion", reag = { { 4, 1 } } },
+        { id = 2, cat = 1, diff = 1, icon = 1, name = "Ice Potion", reag = { { 5, 2 } } },
+    } })
+    local box = CrossRealmCraftersSearchBox
+    local function typeText(txt) TEXTS = {}; box:SetText(txt); box.scripts.OnTextChanged(box, true) end
+    typeText("ice")
+    check(anyText("1 of 2 recipes"), "searching by name filters the list")
+    typeText("lotus")
+    check(anyText("1 of 2 recipes"), "searching by a reagent's name works (C_Item.GetItemNameByID)")
+    typeText("zzz")
+    check(anyText("0 of 2 recipes"), "nothing matches: empty list, no error")
+    GetItemInfo, C_Item = realGII, realCI
+    noErrors("18b")
+end)
+
+group("18c the secure load overlays are placed by screen position, never anchored to the window's buttons", function()
+    local realCF, anchored = CreateFrame, 0
+    CreateFrame = function(kind, name, parent, tp)
+        local f = realCF(kind, name, parent, tp)
+        if type(tp) == "string" and tp:find("Secure") then
+            rawset(f, "SetAllPoints", function() anchored = anchored + 1 end)
+        end
+        return f
+    end
+    boot("Player", "Player-0000-00000000", evilly())
+    local st = autoClient()
+    ns.ShowOwn("Cooking", 185); advance(1)
+    check(anchored == 0, "no SetAllPoints on a secure overlay (" .. anchored .. ")")
+    noErrors("18c")
+    CreateFrame = realCF
+    st.restore()
+end)
+
+group("18d open and close the window several times: it opens every time and nothing stays behind", function()
+    local realCF, secure = CreateFrame, {}
+    CreateFrame = function(kind, name, parent, tp)
+        local f = realCF(kind, name, parent, tp)
+        if type(tp) == "string" and tp:find("Secure") then secure[#secure + 1] = f end
+        return f
+    end
+    boot("Player", "Player-0000-00000000", evilly())
+    local st = autoClient()
+    local F
+    local counts = {}
+    for round = 1, 4 do
+        ns.ToggleMain(); advance(1)
+        F = CrossRealmCraftersFrame
+        check(F and F:IsShown(), "round " .. round .. ": the window opens")
+        local shown = 0
+        for _, o in ipairs(secure) do if o:IsShown() then shown = shown + 1 end end
+        check(shown > 0, "round " .. round .. ": the profession click areas are active while it is open")
+        counts[round] = #secure
+        if round % 2 == 1 then F:Hide() else escapeKey() end
+        advance(45)
+        check(not F:IsShown(), "round " .. round .. ": it closes (" .. (round % 2 == 1 and "X" or "Escape") .. ") and stays closed")
+        local left = 0
+        for _, o in ipairs(secure) do if o:IsShown() then left = left + 1 end end
+        check(left == 0, "round " .. round .. ": no invisible click area is left on the screen after closing (" .. left .. ")")
+    end
+    check(counts[4] == counts[1], "reopening does not create new click areas (" .. counts[1] .. " -> " .. counts[4] .. ")")
+    ns.ToggleMain(); advance(1)
+    ns.ToggleMain(); advance(1)
+    check(not F:IsShown(), "the minimap toggle closes it again")
+    noErrors("18d")
+    CreateFrame = realCF
+    st.restore()
+end)
+
+group("18e category headings use the game's profession template (collapse arrow), with the +/- fallback", function()
+    local realLV, factoryFn = CreateScrollBoxListLinearView, nil
+    CreateScrollBoxListLinearView = function()
+        local lv = proxy()
+        rawset(lv, "SetElementFactory", function(_, fn) factoryFn = fn end)
+        return lv
+    end
+    local loaded
+    local realAO = C_AddOns
+    C_AddOns = { LoadAddOn = function(n) loaded = n; return true end }
+    boot("Bob", "Player-2-BOB")
+    ns.UserOpen()
+    ns.ShowData("Alice", { owner = "Alice", name = "Alchemy", cats = { "Potions" }, recipes = {
+        { id = 1, cat = 1, diff = 0, icon = 1, name = "Fire Potion", reag = { { 4, 1 } } },
+    } })
+    check(loaded == "Blizzard_ProfessionsTemplates", "loads the game's profession templates")
+    local usedTpl, usedInit
+    factoryFn(function(tp, fn) usedTpl, usedInit = tp, fn end, { header = true, cat = 1, name = "Potions", n = 1 })
+    check(usedTpl == "ProfessionsRecipeListCategoryTemplate", "headings use ProfessionsRecipeListCategoryTemplate")
+    local btn = CreateFrame("Button")
+    local txt, coll
+    rawset(btn, "SetHeaderText", function(_, x) txt = x end)
+    rawset(btn, "UpdateCollapsedState", function(_, c) coll = c end)
+    usedInit(btn, { header = true, cat = 1, name = "Potions", n = 1, collapsed = false })
+    check(txt == "Potions" and coll == false, "the heading shows the category name, expanded")
+    TEXTS = {}
+    btn.scripts.OnClick(btn)
+    check(anyText("0 of 1 recipes") or anyText("1 of 1 recipes"), "clicking the heading rebuilds the list (collapse)")
+    factoryFn(function(tp) usedTpl = tp end, { recipe = {} })
+    check(usedTpl == "Button", "recipes keep the addon's own row")
+    C_AddOns, CreateScrollBoxListLinearView = realAO, realLV
+    noErrors("18e")
+end)
+
+group("18f folding a category also works with a difficulty filter or a search", function()
+    local realLV, factoryFn = CreateScrollBoxListLinearView, nil
+    CreateScrollBoxListLinearView = function()
+        local lv = proxy()
+        rawset(lv, "SetElementFactory", function(_, fn) factoryFn = fn end)
+        return lv
+    end
+    local realAO = C_AddOns
+    C_AddOns = nil   -- own +/- headings
+    boot("Bob", "Player-2-BOB")
+    ns.UserOpen()
+    ns.ShowData("Alice", { owner = "Alice", name = "Alchemy", cats = { "Potions", "Elixirs" }, recipes = {
+        { id = 1, cat = 1, diff = 3, icon = 1, name = "Fire Potion", reag = { { 4, 1 } } },
+        { id = 2, cat = 1, diff = 3, icon = 1, name = "Ice Potion", reag = { { 4, 1 } } },
+        { id = 3, cat = 2, diff = 3, icon = 1, name = "Elixir of Wisdom", reag = { { 4, 1 } } },
+        { id = 4, cat = 2, diff = 0, icon = 1, name = "Elixir of Might", reag = { { 4, 1 } } },
+    } })
+    local function rows() return DP and #DP or 0 end
+    local function header(cat) for _, d in ipairs(DP) do if d.header and d.cat == cat then return d end end end
+    local function click(d)
+        local row = CreateFrame("Button")
+        factoryFn(function(_, init) init(row, d) end, d)
+        row.scripts.OnClick(row)
+    end
+    -- Trivial filter (click its chip): 2 headings + 3 recipes
+    local F = CrossRealmCraftersFrame
+    for _, ch in ipairs(F.chips) do if ch.value == 3 then ch.scripts.OnClick(ch) end end
+    check(rows() == 5, "Trivial filter: 2 headings + 3 recipes (" .. rows() .. ")")
+    click(header(1))
+    check(rows() == 3 and header(1).collapsed, "with the filter on, folding Potions hides its recipes (" .. rows() .. ")")
+    click(header(1))
+    check(rows() == 5 and not header(1).collapsed, "and unfolding shows them again")
+    click(header(2))
+    check(rows() == 4, "Elixirs folds too (" .. rows() .. ")")
+    -- changing the filter starts again with everything open; the normal view keeps its own folds
+    for _, ch in ipairs(F.chips) do if ch.value == 3 then ch.scripts.OnClick(ch) end end   -- Trivial again = off
+    check(rows() == 6, "filter off: nothing folded in the normal view (" .. rows() .. ")")
+    for _, ch in ipairs(F.chips) do if ch.value == 3 then ch.scripts.OnClick(ch) end end
+    check(rows() == 5, "choosing the filter again shows every match (" .. rows() .. ")")
+    -- a search folds the same way
+    CrossRealmCraftersSearchBox:SetText("potion")
+    local sb = CrossRealmCraftersSearchBox
+    if sb.scripts and sb.scripts.OnTextChanged then sb.scripts.OnTextChanged(sb, true) end
+    local before = rows()
+    click(header(1))
+    check(rows() < before, "with a search, folding a category hides its recipes (" .. before .. " -> " .. rows() .. ")")
+    C_AddOns, CreateScrollBoxListLinearView = realAO, realLV
+    noErrors("18f")
+end)
+
+group("19a names with surname: the reply is accepted however the game gives the sender", function()
+    for _, c in ipairs({ { "Alice Easy", "Alice Easy", true }, { "Alice Easy-Realm", "Alice Easy", true }, { "Alice", "Alice Easy", true },
+        { "Alice-Easy", "Alice Easy", true }, { "Alice-Realm", "Alice Easy", true }, { "Alice-Realm", "Alice Easy-Realm", true },
+        { "Alice-Easy", "Alice Easy-Realm", true }, { "Alice Easy", "Alice", true }, { "Alice Other", "Alice Easy", false },
+        { "Alice-Other", "Alice Easy-Realm", false }, { "Alice-Realm", "Alice-Other", false }, { "Bob Easy", "Alice Easy", false } }) do
+        check(ns.SamePlayer(c[1], c[2]) == c[3], c[1] .. " / " .. c[2] .. " -> " .. tostring(c[3]))
+    end
+    for i, from in ipairs({ "Alice Easy", "Alice", "Alice-Easy", "Alice-Realm", "Alice Easy-Realm" }) do
+        boot("Bob", "Player-2-BOB", {})
+        ns.UserOpen()
+        ns.Request("Alice Easy", "Alchemy", nil, "Player-1-ALI", 171)
+        deliverAll(mkReply({ sid = tostring(3000 + i) }), "WHISPER", from)
+        local d = ns.db.cache["Alice Easy|alchemy"]
+        check(d ~= nil and #d.recipes > 0 and not d.fromCache, "reply from [" .. from .. "] accepted as the owner's")
+    end
+    -- same first name but another surname, or another GUID: never
+    boot("Bob", "Player-2-BOB", {})
+    ns.Request("Alice Easy", "Alchemy", nil, "Player-1-ALI", 171)
+    deliverAll(mkReply({ sid = "3100" }), "WHISPER", "Alice Other")
+    deliverAll(mkReply({ sid = "3101", ownerSid = "1-MAL" }), "WHISPER", "Alice")
+    check(next(ns.db.cache) == nil, "another surname or another GUID is rejected")
+    noErrors("19a")
 end)
 
 print(("\n%d checks, %d failures"):format(total, fails))

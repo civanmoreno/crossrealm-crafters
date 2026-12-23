@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.3.0
+- The window now looks like the game's own interface: it is built from Blizzard's templates and textures (portrait frame with the addon's icon, title bar and close button; the game's search box; quest-log highlights; +/- category headers as in the profession window; the blue status bar for skills). Every template is optional: if a client lacks one, a simple look-alike is used.
+- New layout (900x640): side bar on the left with the player (name, level and class), your professions drawn like the game's skill bars (icon, and a framed bar with the name and "150 / 300", filled with the skill; gold frame on the selected one) and Whisper / Find crafters; main column with the search box, the difficulty filters (in the game's difficulty colors) and the recipe list, and the detail panel on its right.
+- Recipe list: icon framed in the item's quality color, the name in that color and a second line in the difficulty color; the selected recipe is highlighted in its difficulty color.
+- Detail panel (click a recipe): icon, name, category and difficulty, and "Reagents:" one per line, with the quantity in the corner of the icon as in the game.
+- Side bar summary under your professions: number of recipes per difficulty; click one to filter the list.
+- The detail panel also shows what the recipe makes ("Creates:", the item's text) or its effect, below the reagents.
+- Shift+click on a recipe, the result icon or a reagent puts its link in the chat, as everywhere in the game.
+- Crafter search in the same window (the title changes): profession filter with counters in the side bar, results grouped by recipe under gold headings, an online icon per crafter and the Whisper / View recipes buttons.
+- The game's own font with its shadow, a bit bigger than default.
+- Art of the game's profession window: its category headings (ProfessionsRecipeListCategoryTemplate, with its collapse arrow); its background and header strip behind the window, the game's slot frame around icons and red panel buttons as there; borderless content areas (a soft dark tint over the art); soft highlights and faint gold rules; plain text links (Whisper, View recipes) in the crafter list. Clients without that art keep the plain game frame.
+- Fix: with a difficulty filter or a search on, categories could not be folded. They now fold as usual (everything starts open again when the text or the filter changes), and the normal view keeps its own folds.
+- Fix: clicking the active difficulty filter again did not turn it off.
+- Fix: the recipe search (and opening the window from the minimap) failed on clients without the old GetItemInfo function; item names now come from C_Item.
+- Fix: after closing the window, its invisible profession click areas stayed on the screen; a click where a profession had been loaded it and opened the window again. They are now removed when the window closes.
+- Fix: one-click loading of a profession could not attach its click area to the profession buttons ("Cannot anchor protected frames to regions"); the click area is now placed at the button's screen position.
+- Fix: characters have a first name and a surname, and a player's reply was discarded if the game gave the sender without the surname (or in another form). The sender is now recognised in every form; the recipes are still checked by the player's GUID.
+- The debug log (`/cf debug`) also records the addon's requests and replies.
+- Unchanged: loading, the combat fix and the addon icon. The "Collapse all" button was removed (each category still folds with its +/- button).
+
 ## 1.2.0
 - New look: modern minimalist style (the one chosen from the mock-up). Solid near-black window with a single hairline border, cyan accent instead of gold, cool grey text, clean sans-serif font (Arial Narrow; Korean, Chinese and Russian clients keep the game's own font), no corner ornaments or gradients.
 - Profession tabs are flat pills: the active one has a faint white fill and a short cyan underline, the others are muted, unloaded ones dimmer.
