@@ -25,20 +25,16 @@ local L = es and {
     LOADING = "CrossRealm Crafters: recibiendo recetas de %s… (%d/%d)",
     LOADED = "CrossRealm Crafters: recibidas %d recetas de %s.",
     LOADED_CACHE = "CrossRealm Crafters: recibidas %d recetas de %s DE CACHÉ (las envió %s; datos del %s, puede que ya no estén al día).",
-    NOTICE_CACHE = "DATOS DE CACHÉ: los envió %s (no el dueño). Guardados el %s; pueden no estar al día.",
-    NOTICE_OLD = "DATOS ANTIGUOS: guardados el %s de una consulta anterior; pueden no estar al día.",
-    NO_ADDON = "CrossRealm Crafters: no se pudieron obtener las recetas de %s (el servidor no devolvió datos y no tiene CrossRealm Crafters). Inténtalo de nuevo.",
-    API_ASK = "CrossRealm Crafters: pidiendo al juego las recetas de %s…",
-    API_OK = "CrossRealm Crafters: el juego devolvió %d recetas de %s (sin necesitar su addon).",
-    API_FAIL = "CrossRealm Crafters: el servidor no devolvió datos de la profesión de %s. Probando el respaldo por mensajes de addon (solo funciona si tiene CrossRealm Crafters).",
+    NOTICE_CACHE = "Datos guardados, vía %s · %s",
+    NOTICE_OLD = "Datos guardados · %s",
+    NO_ADDON = "CrossRealm Crafters: no se pudieron obtener las recetas de %s (no está conectado o no tiene CrossRealm Crafters).",
     NO_DATA = "CrossRealm Crafters: %s aún no ha abierto su profesión con el addon. No hay más vías para ver sus recetas.",
-    NO_OWN = "CrossRealm Crafters: abre una de tus profesiones para guardar tus recetas.",
     SAVED = "CrossRealm Crafters: guardadas %d recetas de %s.",
-    HELP = "CrossRealm Crafters: /cf (mis recetas) · /cf buscar texto (buscar artesanos) · /cf minimapa (botón del minimapa) · /cf ver Nombre · /cf reino [Nombre] · /cf canal (canal oculto) · /cf chat (mensajes detallados) · /cf debug (diagnóstico)",
-    LOAD_GAME = "Pidiendo al juego…", LOAD_ADDON = "Preguntando a %s por el addon…",
+    HELP = "CrossRealm Crafters: /cf (buscar artesanos) · /cf buscar texto · /cf trabajar (aparecer o no en la lista de artesanos) · /cf minimapa (botón del minimapa) · /cf ver Nombre · /cf reino [Nombre] · /cf canal (canal oculto) · /cf chat (mensajes detallados) · /cf debug (diagnóstico)",
+    LOAD_ADDON = "Preguntando a %s por el addon…",
     LOAD_RECV = "Recibiendo las recetas de %s…",
     FAIL_TITLE = "No se pudieron obtener las recetas",
-    FAIL_NOADDON = "El servidor no devolvió datos de %s y no respondió por el addon.\n\nQué puedes hacer: pídele que instale CrossRealm Crafters (y abra su profesión una vez), o haz grupo o hermandad con %s y pulsa Reintentar.",
+    FAIL_NOADDON = "%s no respondió por el addon.\n\nEl juego no entrega las profesiones de otros reinos: para verlas, esa persona tiene que estar conectada y tener CrossRealm Crafters.\n\nQué puedes hacer: pídele que instale CrossRealm Crafters (y abra su profesión una vez), o haz grupo o hermandad con %s y pulsa Reintentar.",
     FAIL_NODATA = "%s tiene CrossRealm Crafters, pero aún no ha abierto esa profesión con el addon.\n\nQué puedes hacer: pídele que abra su profesión una vez y pulsa Reintentar.",
     FAIL_STALL = "La respuesta de %s se interrumpió (llegaron %d de %d trozos).\n\nQué puedes hacer: pulsa Reintentar; si se repite, haz grupo o hermandad con esa persona.",
     REALM_WORD = "reino de origen", REALM_WORD_SHORT = "Reino de origen",
@@ -50,11 +46,17 @@ local L = es and {
     REALM_HINT = "CrossRealm Crafters: selecciona a un jugador o escribe /cf reino Nombre.",
     REALM_UNKNOWN = "CrossRealm Crafters: no conozco el GUID de %s (necesito verlo en el chat, el grupo, como objetivo o haber abierto su enlace).",
     REALM_SELF = "CrossRealm Crafters: ese eres tú.",
+    OWN_K = "CrossRealm Crafters: tus propias recetas se ven en la ventana de profesiones del juego (tecla K).",
     REALM_OTHER = "CrossRealm Crafters: %s: %s — %s",
     REALM_SAME_FULL = "mismo reino de origen: el enlace normal debería abrir",
     REALM_DIFF_FULL = "otro reino de origen: solo funciona si tiene CrossRealm Crafters",
     REALM_TIP = "Reino de origen %s",
+    CHAT_FAIL = "No se pudo enviar", CHAT_LOST = "El juego no lo ha confirmado", CHAT_GONE = "No está conectado",
+    CHAT_BACK = "%s vuelve a estar disponible. Puedes reintentar el mensaje que no le llegó.", CHAT_AFK = "Ausente: %s", CHAT_DND = "Ocupado: %s",
     SEARCHING = "CrossRealm Crafters: buscando «%s»…",
+    WORK_ON = "CrossRealm Crafters: apareces en la lista de artesanos con: %s. Para salir: /cf trabajar",
+    WORK_OFF = "CrossRealm Crafters: ya no apareces en la lista de artesanos.",
+    WORK_NONE = "CrossRealm Crafters: abre primero tus profesiones (tecla K) una vez, para que el addon sepa qué puedes ofrecer.",
     CHAT_ON = "CrossRealm Crafters: mensajes detallados en el chat ACTIVADOS (/cf chat para quitarlos)",
     CHAT_OFF = "CrossRealm Crafters: mensajes detallados en el chat desactivados (el progreso se ve en la ventana de carga)",
     DEBUG_CLEARED = "CrossRealm Crafters: registro de diagnóstico vaciado.",
@@ -65,20 +67,16 @@ local L = es and {
     LOADING = "CrossRealm Crafters: receiving recipes from %s… (%d/%d)",
     LOADED = "CrossRealm Crafters: received %d recipes from %s.",
     LOADED_CACHE = "CrossRealm Crafters: received %d recipes of %s FROM CACHE (sent by %s; data from %s, may be outdated).",
-    NOTICE_CACHE = "CACHED DATA: sent by %s (not the owner). Saved %s; may be outdated.",
-    NOTICE_OLD = "OLD DATA: saved %s from an earlier lookup; may be outdated.",
-    NO_ADDON = "CrossRealm Crafters: could not get %s's recipes (the server returned no data and they don't run CrossRealm Crafters). Try again.",
-    API_ASK = "CrossRealm Crafters: asking the game for %s's recipes…",
-    API_OK = "CrossRealm Crafters: the game returned %d recipes of %s (no addon needed).",
-    API_FAIL = "CrossRealm Crafters: the server returned no profession data for %s. Trying the addon-message fallback (only works if they run CrossRealm Crafters).",
+    NOTICE_CACHE = "Saved data, via %s · %s",
+    NOTICE_OLD = "Saved data · %s",
+    NO_ADDON = "CrossRealm Crafters: could not get %s's recipes (they are offline or don't run CrossRealm Crafters).",
     NO_DATA = "CrossRealm Crafters: %s has not opened their profession with the addon yet. No other way to see their recipes.",
-    NO_OWN = "CrossRealm Crafters: open one of your professions to save your recipes.",
     SAVED = "CrossRealm Crafters: saved %d recipes of %s.",
-    HELP = "CrossRealm Crafters: /cf (my recipes) · /cf search text (find crafters) · /cf view Name · /cf minimap (toggle button) · /cf realm [Name] (home realm) · /cf channel (hidden channel) · /cf chat (verbose messages) · /cf debug (diagnostics)",
-    LOAD_GAME = "Asking the game…", LOAD_ADDON = "Asking %s through the addon…",
+    HELP = "CrossRealm Crafters: /cf (find crafters) · /cf search text · /cf work (appear or not in the crafter list) · /cf view Name · /cf minimap (toggle button) · /cf realm [Name] (home realm) · /cf channel (hidden channel) · /cf chat (verbose messages) · /cf debug (diagnostics)",
+    LOAD_ADDON = "Asking %s through the addon…",
     LOAD_RECV = "Receiving %s's recipes…",
     FAIL_TITLE = "Could not get the recipes",
-    FAIL_NOADDON = "The server returned no data for %s and they did not answer through the addon.\n\nWhat you can do: ask them to install CrossRealm Crafters (and open their profession once), or group up or join a guild with %s and press Retry.",
+    FAIL_NOADDON = "%s did not answer through the addon.\n\nThe game does not hand over professions from other realms: to see them, that player has to be online and have CrossRealm Crafters.\n\nWhat you can do: ask them to install CrossRealm Crafters (and open their profession once), or group up or join a guild with %s and press Retry.",
     FAIL_NODATA = "%s runs CrossRealm Crafters but has not opened that profession with the addon yet.\n\nWhat you can do: ask them to open their profession once and press Retry.",
     FAIL_STALL = "%s's reply was interrupted (%d of %d chunks arrived).\n\nWhat you can do: press Retry; if it keeps happening, group up or join a guild with them.",
     REALM_WORD = "home realm", REALM_WORD_SHORT = "Home realm",
@@ -90,10 +88,16 @@ local L = es and {
     REALM_HINT = "CrossRealm Crafters: target a player or type /cf realm Name.",
     REALM_UNKNOWN = "CrossRealm Crafters: I don't know %s's GUID (I need to see them in chat, group, as target, or have opened their link).",
     REALM_SELF = "CrossRealm Crafters: that is you.",
+    OWN_K = "CrossRealm Crafters: your own recipes are in the game's professions window (K key).",
     REALM_OTHER = "CrossRealm Crafters: %s: %s — %s",
     REALM_SAME_FULL = "same home realm: the normal link should open",
     REALM_DIFF_FULL = "other home realm: only works if they run CrossRealm Crafters",
     REALM_TIP = "Home realm %s",
+    WORK_ON = "CrossRealm Crafters: you are in the crafter list with: %s. To leave it: /cf work",
+    WORK_OFF = "CrossRealm Crafters: you are no longer in the crafter list.",
+    WORK_NONE = "CrossRealm Crafters: first open your professions (K key) once, so that the addon knows what you can offer.",
+    CHAT_FAIL = "Could not be sent", CHAT_LOST = "The game did not confirm it", CHAT_GONE = "Not online",
+    CHAT_BACK = "%s is available again. You can retry the message that did not arrive.", CHAT_AFK = "Away: %s", CHAT_DND = "Busy: %s",
     SEARCHING = "CrossRealm Crafters: searching for \"%s\"…",
     CHAT_ON = "CrossRealm Crafters: verbose chat messages ON (/cf chat to turn them off)",
     CHAT_OFF = "CrossRealm Crafters: verbose chat messages off (progress is shown in the loading window)",
@@ -128,8 +132,8 @@ ns.Note, ns.Quiet = note, quiet
 
 local db
 local function myKey() return UnitName("player") end
-local reqSeq, lastLink = 0, nil   -- current request number; last link shown {guid, skillLine, sig}
-local apiTry          -- link attempt in progress: { target, hint, guid, skillLine, link, t, done }
+local reqSeq = 0      -- current request number
+local linkedAt        -- last time the game's window held somebody else's (linked) profession
 
 --------------------------------------------------------------------------
 -- Capture of your own recipes
@@ -233,7 +237,6 @@ function ns.OwnSkill(sl, name)
 end
 
 -- Identifies the open profession: returns skillLineID, name, cur, max (or nil, reason).
--- expectSkillLine: the one from the link (field 4 of trade:GUID:spell:skillLine) when a link is being read.
 local function sv(v)
     if issecretvalue and issecretvalue(v) then return "<secreto>" end
     return tostring(v)
@@ -333,24 +336,21 @@ local function guessOpenProfession(ids)
     end
 end
 
-local function resolveProfession(expectSkillLine, hint, ids)
+local function resolveProfession(ids)
     local T = C_TradeSkillUI
     local base = pc(T.GetBaseProfessionInfo)
     local child = pc(T.GetChildProfessionInfo)
     if type(base) ~= "table" then base = {} end
     if type(child) ~= "table" then child = {} end
-    local sl = tonumber(expectSkillLine)
-    if not sl or sl <= 0 then
-        sl = posNum(child.professionID) or posNum(base.professionID) or posNum(pc(T.GetProfessionChildSkillLineID))
-    end
+    local sl = posNum(child.professionID) or posNum(base.professionID) or posNum(pc(T.GetProfessionChildSkillLineID))
     local info = sl and pc(T.GetProfessionInfoBySkillLineID, sl)
     if type(info) ~= "table" then info = {} end
     -- PARENT profession first: a per-expansion child is called "Cooking of X" and would not match the "Cooking" tab
     local name = (sl and nonempty(info.parentProfessionName)) or nonempty(child.parentProfessionName)
         or (sl and nonempty(info.professionName)) or nonempty(child.professionName) or nonempty(base.professionName)
-        or (sl and nonempty(pc(T.GetTradeSkillDisplayName, sl))) or nonempty(hint)
+        or (sl and nonempty(pc(T.GetTradeSkillDisplayName, sl)))
     ns.lastHow = nil
-    if (not sl or not name) and not expectSkillLine then
+    if not sl or not name then
         -- own profession the standard API does not identify (secondary ones): fall back to recipe / title
         local gsl, gname, how = guessOpenProfession(ids)
         if gsl or gname then
@@ -362,102 +362,15 @@ local function resolveProfession(expectSkillLine, hint, ids)
     if not name then return nil, "missing profession name (skillLine " .. sl .. ")" end
     local cur = safeNum(info.skillLevel) or safeNum(child.skillLevel) or safeNum(base.skillLevel) or 0
     local max = safeNum(info.maxSkillLevel) or safeNum(child.maxSkillLevel) or safeNum(base.maxSkillLevel) or 0
-    if not expectSkillLine and (max <= 0 or cur <= 0 and max <= 0) then
+    if max <= 0 then
         local oc, om, src = ns.OwnSkill(sl, name)
         if oc then cur, max = oc, om end
     end
     return sl, name, cur, max
 end
 
--- YOUR OWN level in the skillLine/name profession (GetProfessionInfo and what is saved), to detect whether the API
--- is actually returning our own data. Returns a list of "cur/max".
-local function ownLevels(sl, name)
-    local out = {}
-    if GetProfessions and GetProfessionInfo then
-        local ok, list = pcall(function() return { GetProfessions() } end)
-        if ok then
-            for _, idx in pairs(list) do
-                local ok2, n, _, rank, maxr, _, _, line = pcall(GetProfessionInfo, idx)
-                if ok2 and n and (line == sl or (name and n == name)) then out[(rank or 0) .. "/" .. (maxr or 0)] = "GetProfessionInfo" end
-            end
-        end
-    end
-    local me = db and db.chars and db.chars[myKey()]
-    if me and me.profs then
-        for _, p in pairs(me.profs) do
-            if p.id == sl or (name and p.name == name) then out[(p.cur or 0) .. "/" .. (p.max or 0)] = "saved" end
-        end
-    end
-    return out
-end
-
--- Real level of the linked profession according to the server. Every API is tried (and logged with its
--- value); the first one with cur>0 and max>0 whose value does NOT match your own in that profession is accepted.
--- Returns cur, max, source (or nil, reason). No reliable data: nil (no level is shown).
-function ns.LinkedLevel(sl, name)
-    local T = C_TradeSkillUI or {}
-    local cands = {}
-    local function add(src, cur, max)
-        cands[#cands + 1] = { src = src, cur = tonumber(cur), max = tonumber(max) }
-    end
-    local function tbl(src, fn, ...)
-        if type(fn) ~= "function" then return end
-        local ok, r = pcall(fn, ...)
-        if not ok then return end
-        if type(r) == "table" then add(src, r.skillLevel, r.maxSkillLevel) end
-    end
-    if sl then tbl("GetProfessionInfoBySkillLineID(" .. sl .. ")", T.GetProfessionInfoBySkillLineID, sl) end
-    tbl("GetChildProfessionInfo()", T.GetChildProfessionInfo)
-    tbl("GetBaseProfessionInfo()", T.GetBaseProfessionInfo)
-    for _, nm in ipairs({ "GetTradeSkillLine", "GetTradeSkillLineInfo" }) do
-        local fn = T[nm] or _G[nm]
-        if type(fn) == "function" then
-            local ok, a, b, c = pcall(fn)
-            if ok and type(b) == "number" and type(c) == "number" then add(nm .. "()", b, c) end
-        end
-    end
-    -- rank bar of the native window (still open with the link active)
-    for _, path in ipairs({ "ProfessionsFrame.CraftingPage.RankBar", "ProfessionsFrame.CraftingPage.SkillBar",
-                            "TradeSkillFrame.RankFrame", "TradeSkillFrame.RankBar" }) do
-        local obj = _G
-        for part in path:gmatch("[^.]+") do obj = type(obj) == "table" and obj[part] or nil end
-        if type(obj) == "table" then
-            local okv, lo, hi = pcall(function()
-                local a, b = obj:GetMinMaxValues()
-                return obj:GetValue(), b
-            end)
-            local txt
-            for _, k in ipairs({ "Text", "Rank", "text", "RankText" }) do
-                local t = obj[k]
-                if type(t) == "table" and t.GetText then
-                    local okt, s = pcall(t.GetText, t)
-                    if okt and s then txt = s; break end
-                end
-            end
-            if okv and type(lo) == "number" and type(hi) == "number" then add("bar " .. path, lo, hi) end
-            if txt then
-                local a, b = tostring(txt):match("(%d+)%s*/%s*(%d+)")
-                if a then add("bar text " .. path, a, b) end
-            end
-        end
-    end
-    local own = ownLevels(sl, name)
-    for _, c in ipairs(cands) do
-        if c.cur and c.max and c.cur > 0 and c.max > 0 then
-            -- With the link active, GetProfessionInfoBySkillLineID and the native bar belong to the link owner
-            -- (checked on WoW Forever: someone else's Leatherworking 300/300 without having it); the rest may be your own.
-            local trusted = c.src:find("^GetProfessionInfoBySkillLineID") or c.src:find("bar ")
-            if own[c.cur .. "/" .. c.max] and not trusted then
-            else
-                return c.cur, c.max, c.src
-            end
-        end
-    end
-    return nil, "no API gave a level different from your own"
-end
-
 -- Signature of a recipe list (count + hash of all IDs): used to know whether the game
--- keeps returning the previous list (your own or from another link) instead of the new link's.
+-- keeps returning the previous profession's list instead of the one just opened.
 function ns.ListSig(ids)
     ids = ids or {}
     local h = 7
@@ -465,48 +378,30 @@ function ns.ListSig(ids)
     return #ids .. ":" .. h
 end
 
--- Reads the profession open in the game. linked=true: it must be a link's (IsTradeSkillLinked);
--- opts.skillLine / opts.hint identify the linked profession. Returns prof, isLinked, reason.
-function ns.ReadProfession(linked, opts)
-    opts = opts or {}
+-- Reads YOUR profession open in the game (never somebody else's: links and guild lists are ignored).
+-- Returns prof or nil, reason.
+function ns.ReadProfession()
     local T = C_TradeSkillUI
-    if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo) then return nil, false, "missing API" end
-    local isLinked = T.IsTradeSkillLinked and T.IsTradeSkillLinked() and true or false
-    if linked and not isLinked then return nil, isLinked, "not a link (own data: ignored)" end
-    if isLinked and not linked then return nil, isLinked, "is a link" end
-    if not linked and T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return nil, isLinked, "gremio" end
+    if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo) then return nil, "missing API" end
+    if T.IsTradeSkillLinked and T.IsTradeSkillLinked() then return nil, "is a link" end
+    if T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return nil, "guild" end
     local ids = T.GetAllRecipeIDs() or {}
-    local sl, name, cur, max = resolveProfession(linked and opts.skillLine or nil, opts.hint, ids)
+    local sl, name, cur, max = resolveProfession(ids)
     ns.lastRead = { sl = sl, name = (sl and name) or nil, ids = #ids, how = ns.lastHow }
     if not sl then
-        if #ids == 0 and not linked then return nil, isLinked, "no profession open (no recipes and no skillLine)" end
-        return nil, isLinked, name
-    end
-    -- link: the recipes must belong to the requested profession (if the game still holds the previous link's, they are rejected)
-    if linked and opts.skillLine and #ids > 0 and T.GetTradeSkillLineForRecipe then
-        local rsl = pc(T.GetTradeSkillLineForRecipe, ids[1])
-        if rsl and rsl > 0 and rsl ~= opts.skillLine then
-            local a, b = pc(T.GetProfessionInfoBySkillLineID, rsl), pc(T.GetProfessionInfoBySkillLineID, opts.skillLine)
-            local same = a and b and (a.parentProfessionID == opts.skillLine or a.professionID == b.professionID
-                or (a.professionName and a.professionName == b.professionName)
-                or (a.parentProfessionName and a.parentProfessionName == b.professionName))
-            if a and b and not same then
-                return nil, isLinked, "recipes from another profession (" .. tostring(a.professionName) .. ", line " .. rsl .. ")"
-            end
-        end
+        if #ids == 0 then return nil, "no profession open (no recipes and no skillLine)" end
+        return nil, name
     end
     ns.lastSig = ns.ListSig(ids)
     local cats, catIndex, recipes = {}, {}, {}
     -- some (secondary) professions do not fill in "learned": if NO recipe has the field, all of your own are accepted
     -- (your own profession's list only contains learned recipes)
     local anyLearnedField = false
-    if not linked then
-        for _, rid in ipairs(ids) do
-            local i0 = T.GetRecipeInfo(rid)
-            if i0 and i0.learned ~= nil then anyLearnedField = true; break end
-        end
+    for _, rid in ipairs(ids) do
+        local i0 = T.GetRecipeInfo(rid)
+        if i0 and i0.learned ~= nil then anyLearnedField = true; break end
     end
-    local acceptAll = not linked and not anyLearnedField
+    local acceptAll = not anyLearnedField
     for _, rid in ipairs(ids) do
         local info = T.GetRecipeInfo(rid)
         if info and (info.learned or (acceptAll and info.learned == nil)) and info.name then
@@ -537,7 +432,7 @@ function ns.ReadProfession(linked, opts)
             }
         end
     end
-    if #recipes == 0 then return nil, isLinked, "0 recipes learned (of " .. #ids .. ")" end
+    if #recipes == 0 then return nil, "0 recipes learned (of " .. #ids .. ")" end
     table.sort(recipes, function(a, b)
         if a.cat ~= b.cat then return a.cat < b.cat end
         return a.name < b.name
@@ -545,7 +440,7 @@ function ns.ReadProfession(linked, opts)
     return {
         id = sl, name = clean(name), cur = cur, max = max,
         cats = cats, recipes = recipes, time = time(), sig = ns.lastSig,
-    }, isLinked
+    }
 end
 -- Diagnostic log (/cf debug): what the API returns when each profession is opened. Saved in
 -- CrossRealmCraftersDB.debuglog (max 200 lines) and echoed to chat. Only active with db.debug enabled.
@@ -618,11 +513,7 @@ function ns.DebugSnapshot(tag)
 end
 
 function ns.Scrape()
-    if apiTry and not apiTry.done then
-        dlog("OPEN NOT saved: someone else's link is being read", true)
-        return nil, nil, "link read in progress"
-    end
-    local ok, prof, _, why = pcall(ns.ReadProfession, false)
+    local ok, prof, why = pcall(ns.ReadProfession)
     if not ok then
         dlog("OPEN Lua error while reading the profession: " .. tostring(prof), true)
         return nil, nil, "error: " .. tostring(prof)
@@ -674,8 +565,9 @@ function ns.QueueScrape(retry)
     C_Timer.After(retry and 2.5 or 1.5, function()
         scrapeQueued = false
         -- right after showing someone else's link the game may still hold their list: do not save it as your own
-        if lastLink and lastLink.t and GetTime() - lastLink.t < 6 then
-            dlog("OPEN NOT read: someone else's link was shown less than 6 s ago", true)
+        if linkedAt and GetTime() - linkedAt < 6 then
+            dlog("OPEN not read yet: someone else's link was open less than 6 s ago", true)
+            ns.QueueScrape(true)   -- read once that time has passed
             return
         end
         ns.DebugSnapshot(retry and "reintento" or "evento")
@@ -699,16 +591,52 @@ end
 -- In case the game does not emit the expected events when a secondary profession opens: when the profession window
 -- is shown (OnShow) the read is also scheduled. Only HookScript (nothing from Blizzard is touched or replaced).
 local hookedWindows = {}
+-- The side tabs of the game's window are MY professions, but it marks them by type only: with somebody else's Enchanting
+-- open from a link, my Enchanting tab looked selected (or the last one I had open, if I lack that profession). With a link
+-- no profession tab is marked. Only the glow texture is touched: nothing is written in the game's own frames.
+local tabsCleared
+local function fixSideTabs()
+    local fr = rawget(_G, "ProfessionsFrame")
+    local T = C_TradeSkillUI
+    if type(fr) ~= "table" or type(fr.rightProfessionTabs) ~= "table" or not T then return end
+    if fr.BookPage and pc(fr.BookPage.IsShown, fr.BookPage) then return end      -- the overview page is mine
+    local function mark(tab, on)
+        local tex = type(tab) == "table" and tab.SelectedTexture
+        if tex then pcall(tex.SetShown, tex, on) end
+    end
+    if pc(T.IsTradeSkillLinked) then
+        tabsCleared = true
+        mark(fr.ProfessionsOverviewTab, false)
+        for _, tab in ipairs(fr.rightProfessionTabs) do mark(tab, false) end
+    elseif tabsCleared then
+        -- back to one of mine: the game's own mark again
+        tabsCleared = nil
+        local id = Professions and pc(Professions.GetEffectiveSkillLineID)
+        for _, tab in ipairs(fr.rightProfessionTabs) do mark(tab, id ~= nil and tab.skillLine == id) end
+    end
+end
+-- something changed in the game's profession window: if it is yours, it is saved; if it is somebody else's (a link),
+-- it is left alone and noted, so its list is never taken for yours
+function ns.OnProfession()
+    fixSideTabs()
+    local T = C_TradeSkillUI
+    if T and pc(T.IsTradeSkillLinked) then linkedAt = GetTime(); return end
+    ns.QueueScrape()
+end
 function ns.HookWindows()
     for _, name in ipairs({ "ProfessionsFrame", "TradeSkillFrame", "CraftFrame" }) do
         local fr = rawget(_G, name)
         if type(fr) == "table" and not hookedWindows[name] and type(fr.HookScript) == "function" then
             local ok = pcall(fr.HookScript, fr, "OnShow", function()
                 dlog("window " .. name .. " shown")
-                if apiTry and not apiTry.done then return end
-                if ns.ClickLoadActive and ns.ClickLoadActive() then ns.ClickLoadNative() else ns.QueueScrape() end
+                ns.OnProfession()
             end)
-            if ok then hookedWindows[name] = true end
+            if ok then
+                hookedWindows[name] = true
+                if hooksecurefunc and type(fr.RefreshRightTabs) == "function" then
+                    pcall(hooksecurefunc, fr, "RefreshRightTabs", fixSideTabs)      -- after the game marks them
+                end
+            end
         end
     end
 end
@@ -1306,16 +1234,518 @@ function ns.OpenCrafter(r)
             onCancel = function() if ns.CancelRequest then ns.CancelRequest() end end,
             onRetry = function() ns.OpenCrafter(r) end })
     end
-    ns.Request(r.sender, r.prof, nil, r.guid, r.id)
+    ns.Request(r.sender, r.prof, r.guid, r.id)
 end
 
--- fallback: function that opens the game's normal behavior if there is no data
+--------------------------------------------------------------------------
+-- List of crafters for hire. Nobody is in it unless they ask for it (button in the search, or /cf work).
+-- Messages to everyone (recipient "-"; 1.x ignores them), over the hidden channel, guild and group:
+--   W^A^skillLine:cur:max:recipes:name~...   I am available with these professions (on entering, and every few minutes)
+--   W^X                                      I am not any more
+--   W^?                                      who is available? (on opening the list)
+-- Everybody hears the answers, so each crafter answers at most once every BOARD_QUIET seconds no matter how many ask.
+--------------------------------------------------------------------------
+-- Between hidden realms messages may arrive in one direction only (seen in the log: the question never reached the
+-- crafter, but their messages did arrive). So the list must fill up with the announcements alone, without questions.
+-- Whoever logs in waits for the next announcement, so they are frequent while there are few crafters.
+local BOARD_TICK = 15
+local function boardEvery(n) return n <= 10 and 15 or n <= 30 and 45 or n <= 80 and 90 or 170 end
+local BOARD_KEEP = 600                    -- the list is saved: on login, crafters seen in the last 10 minutes are shown
+local BOARD_EXPIRE = 400                  -- without news for this long = gone, at most
+-- Gone after missing about three announcements, at the pace seen in that crafter (gap): a minute and a half with few of them
+local function isGone(c, now, n)
+    return now - c.t > math.max(90, math.min(BOARD_EXPIRE, (c.gap or boardEvery(n)) * 3 + 30))
+end
+local BOARD_QUIET = 30                    -- minimum seconds between answers, and between my own questions
+local BOARD_MAX = 300                     -- crafters kept
+local BOARD_PROFS = 6                     -- professions per crafter
+local board = {}                          -- [sender] = { t, guid, profs = { { id, name, cur, max, count } } }
+local lastAnnounce, lastBoardAsk, boardTicker = {}, -100, nil   -- lastAnnounce[route] = time
+
+local function boardRoutes()
+    local r = ns.GroupRoutes()
+    if refreshChannel() > 0 then table.insert(r, 1, true) end
+    return r
+end
+
+function ns.Listed()
+    local me = db and db.chars and db.chars[myKey()]
+    return me ~= nil and me.listed == true
+end
+
+-- my saved professions: { id, name, cur, max, count, on = ticked to be offered }. The choice is kept per character (me.offer);
+-- without one, all of them are offered.
+function ns.MyProfessions()
+    local me = db and db.chars and db.chars[myKey()]
+    local list = {}
+    for id, p in pairs(me and me.profs or {}) do
+        if type(p) == "table" and type(p.recipes) == "table" and #p.recipes > 0 and type(p.name) == "string" and p.name ~= "" then
+            local fresh = pickProfession(me, nil, id, true) or p
+            list[#list + 1] = { id = tonumber(id) or 0, name = (clean(plain(p.name, 24)):gsub(":", " ")), cur = fresh.cur, max = fresh.max,
+                count = #p.recipes, on = type(me.offer) ~= "table" or me.offer[id] == true }
+        end
+    end
+    table.sort(list, function(a, b) if a.name ~= b.name then return a.name < b.name end return a.id < b.id end)
+    return list
+end
+
+-- what is announced: the message and the names (nil if nothing is offered)
+local function myOffer()
+    local out, names = "W^A^", {}
+    for _, p in ipairs(ns.MyProfessions()) do
+        local e = table.concat({ p.id, tonumber(p.cur) or "", tonumber(p.max) or "", p.count, p.name }, ":")
+        if p.on and #names < BOARD_PROFS and #out + #e <= 175 then
+            out = out .. (#names > 0 and "~" or "") .. e
+            names[#names + 1] = p.name
+        end
+    end
+    if #names == 0 then return nil end
+    return out, table.concat(names, ", ")
+end
+
+local function tell(msg, route) enqueue(envelope("-", "w" .. math.random(10000, 99999), msg), nil, route) end
+
+local function boardSize()
+    local n = 0
+    for _ in pairs(board) do n = n + 1 end
+    return n
+end
+
+local leavingAt                           -- logging out: the others are told at once, without waiting for the expiry
+local function announce(only)
+    local offer = ns.Listed() and myOffer()
+    if not offer or (leavingAt and GetTime() - leavingAt < 40) then return end
+    for _, route in ipairs(only and { only } or boardRoutes()) do
+        if not lastAnnounce[route] then dlog("LIST announcing me over " .. (route == true and "CHANNEL" or route)) end
+        lastAnnounce[route] = GetTime()
+        tell(offer, route)
+    end
+end
+
+function ns.Leaving(yes)
+    if not ns.Listed() then return end
+    leavingAt = yes and GetTime() or nil
+    if yes then for _, route in ipairs(boardRoutes()) do tell("W^X", route) end else announce() end
+end
+-- on login, and on entering the list
+function ns.BoardStart()
+    if not ns.Listed() then return end
+    announce()
+    if not boardTicker then boardTicker = C_Timer.NewTicker(BOARD_TICK, function()
+            if GetTime() - (lastAnnounce.all or -1000) >= boardEvery(boardSize()) - 1 then
+                lastAnnounce.all = GetTime()
+                announce()
+            end
+        end) end
+end
+
+-- enters or leaves the list with the professions chosen last time (all, if none was); returns the new state
+function ns.SetListed(on)
+    local me = db.chars[myKey()]
+    if on then
+        if not me or #ns.MyProfessions() == 0 then say(L.WORK_NONE); return false end
+        me.listed = true
+        if not myOffer() then me.offer = nil end      -- the chosen ones are no longer there
+        local _, names = myOffer()
+        ns.BoardStart()
+        say(L.WORK_ON:format(names))
+    elseif ns.Listed() then
+        me.listed = nil
+        if boardTicker then boardTicker:Cancel(); boardTicker = nil end
+        for _, route in ipairs(boardRoutes()) do tell("W^X", route) end
+        say(L.WORK_OFF)
+    end
+    searchNotify()
+    return ns.Listed()
+end
+
+-- ticks or unticks a profession. It does not enter the list (that is SetListed); in it, the others see the change.
+local offerToken = 0
+function ns.ToggleOffer(id)
+    local me = db.chars[myKey()]
+    if not me then return end
+    local offer, any = {}, false
+    for _, p in ipairs(ns.MyProfessions()) do
+        local on = p.on
+        if p.id == id then on = not on end
+        if on then offer[p.id] = true; any = true end
+    end
+    me.offer = offer
+    if not ns.Listed() then return end
+    if not any then ns.SetListed(false) return end      -- nothing left to offer
+    offerToken = offerToken + 1
+    local tok = offerToken
+    C_Timer.After(1, function() if tok == offerToken then announce() end end)     -- several changes, one message
+    searchNotify()
+end
+
+-- asks who is available (on opening the list)
+function ns.BoardAsk()
+    local now = GetTime()
+    if now - lastBoardAsk < BOARD_QUIET then return end
+    local routes = boardRoutes()
+    dlog("LIST opened: " .. #routes .. " routes, channel=" .. tostring(chanId) .. ", crafters known=" .. boardSize())
+    if #routes == 0 then                  -- just logged in: the channel is not ready yet
+        C_Timer.After(5, function() if ns.FinderShown and ns.FinderShown() then ns.BoardAsk() end end)
+        return
+    end
+    lastBoardAsk = now
+    for _, route in ipairs(routes) do tell("W^?", route) end
+end
+
+local function handleBoard(inner, sender, dist, srcSid)
+    if shortName(sender) == UnitName("player") then return end
+    local op = inner:sub(3, 3)
+    local now = GetTime()
+    if op == "?" and ns.Listed() or op ~= "?" and not board[sender] then
+        dlog(("LIST received %s from %s (%s) over %s"):format(op, plain(sender, 60), srcSid, tostring(dist)))
+    end
+    if op == "?" then
+        local route = (dist == "CHANNEL") and true or dist
+        if not ns.Listed() or now - (lastAnnounce[route] or -100) < BOARD_QUIET then return end
+        lastAnnounce[route] = now     -- reserved: the next questions are covered by this answer
+        C_Timer.After(0.5 + math.random() * 4, function() announce(route) end)
+    elseif op == "X" then
+        if board[sender] then board[sender] = nil; searchNotify() end
+        if db and db.board then db.board[sender] = nil end
+    elseif op == "A" then
+        local guid = srcSid:match("^%d+%-%w+$") and ("Player-" .. srcSid) or nil
+        local profs, seen = {}, {}
+        for _, e in ipairs(split(inner:sub(5), "~")) do
+            local id, cur, max, count, name = e:match("^(%d+):(%d*):(%d*):(%d+):(.+)$")
+            id, count, name = tonumber(id), tonumber(count), plain(name, 30)
+            cur, max = tonumber(cur), tonumber(max)
+            if not (cur and max and max > 0 and max <= 100000 and cur <= max) then cur, max = nil, nil end
+            if id and id >= 1 and id <= 99999999 and count >= 1 and count <= 9999 and name ~= "" and not seen[id] and #profs < BOARD_PROFS then
+                seen[id] = true
+                profs[#profs + 1] = { id = id, name = name, cur = cur, max = max, count = count }
+            end
+        end
+        if #profs == 0 or plain(shortName(sender), 40) == "" then return end
+        if not board[sender] then
+            local n = 0
+            for k, c in pairs(board) do
+                if isGone(c, now, boardSize()) then
+                    board[k] = nil
+                    if db and db.board then db.board[k] = nil end
+                else n = n + 1 end
+            end
+            if n >= BOARD_MAX then return end
+        end
+        -- pace: the longer of the last two gaps (an answer to a question comes sooner than usual)
+        local was = board[sender]
+        local gap = was and not was.old and math.min(170, now - was.t) or nil
+        board[sender] = { t = now, guid = guid, profs = profs, last = gap, gap = gap and math.max(gap, was.last or 15) }
+        if ns.ChatBack then ns.ChatBack(sender) end
+        searchNotify()
+        if not db then return end
+        db.board = db.board or {}
+        db.board[sender] = { t = time(), guid = guid, profs = profs }
+    end
+end
+
+-- saved list, on loading: recent crafters are shown (marked as old) until they announce themselves again
+local function boardLoad()
+    local saved, now = type(db.board) == "table" and db.board or {}, time()
+    db.board = {}
+    for sender, c in pairs(saved) do
+        local age = type(c) == "table" and type(c.profs) == "table" and type(c.t) == "number" and now - c.t or -1
+        if type(sender) == "string" and age >= 0 and age < BOARD_KEEP then
+            db.board[sender] = c
+            board[sender] = { t = GetTime(), guid = c.guid, profs = c.profs, old = true }
+        end
+    end
+    -- whoever says nothing in a while is no longer there
+    C_Timer.After(120, function()
+        for k, c in pairs(board) do if c.old then board[k] = nil end end
+        searchNotify()
+    end)
+end
+ns.BoardLoad = boardLoad
+
+-- name of a profession in this client's language, or the one received
+local function localProfession(id, name)
+    local fn = C_TradeSkillUI and C_TradeSkillUI.GetProfessionInfoBySkillLineID
+    local ok, info = pcall(fn or function() end, id)
+    local n = ok and type(info) == "table" and info.professionName
+    return type(n) == "string" and n ~= "" and n or name
+end
+
+-- the list, in the same form as search results: one entry per crafter and profession, by profession and level
+function ns.Board()
+    local out, now, n = {}, GetTime(), boardSize()
+    for sender, c in pairs(board) do
+        if c.old or not isGone(c, now, n) then
+            for _, p in ipairs(c.profs) do
+                out[#out + 1] = { who = plain(shortName(sender), 40), sender = sender, guid = c.guid, prof = localProfession(p.id, p.name),
+                    id = p.id, cur = p.cur, max = p.max, count = p.count, ex = {}, listed = true, old = c.old }
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.prof ~= b.prof then return a.prof < b.prof end
+        if (a.cur or 0) ~= (b.cur or 0) then return (a.cur or 0) > (b.cur or 0) end
+        return a.sender < b.sender
+    end)
+    return out
+end
+function ns.IsListed(sender)
+    local c = board[sender]
+    return c ~= nil and not isGone(c, GetTime(), boardSize())
+end
+
+--------------------------------------------------------------------------
+-- Conversations with crafters, shown inside the search window. They are ordinary whispers that start with a visible mark,
+-- so a message written from the window and a direct whisper are never confused, even between the same two players:
+--   with the mark: only in the window of whoever has the addon (who does not have it just reads it in the chat);
+--   without it: a whisper of the game like any other, which the addon neither keeps nor touches.
+-- The mark travels in the message itself: an addon message announcing it might not arrive between realms.
+-- They are not repeated in the game's chat, so they are saved (on this computer, the last lines, a week at most) and there
+-- is always a notice: see ns.ChatUpdate and the number on the minimap button.
+--------------------------------------------------------------------------
+local MARK = "[CrossRealm] "
+local MAX_CHATS, MAX_LINES = 20, 100
+local KEEP_LINES, KEEP_CHATS = 40, 7 * 86400
+local chatSeq = 0
+local function stamp(c) chatSeq = chatSeq + 1; c.t, c.n = time(), chatSeq end
+local chats = {}                          -- { who, sender, guid, lines = { { text, out, sys, t, state, why } }, unread, t, away }
+                                          -- state of what I send: "sending", "failed" (why), nil = delivered
+
+local function findChat(name)
+    for _, c in ipairs(chats) do if samePlayer(name, c.sender) then return c end end
+end
+function ns.Chats()
+    table.sort(chats, function(a, b) if a.t ~= b.t then return a.t > b.t end return a.n > b.n end)
+    return chats
+end
+function ns.Unread()
+    local n = 0
+    for _, c in ipairs(chats) do n = n + c.unread end
+    return n
+end
+function ns.ChatRead(c)
+    c.unread = 0
+    if ns.MinimapBadge then ns.MinimapBadge(ns.Unread()) end
+end
+-- opens (or finds) the conversation with a player
+function ns.ChatWith(name, guid)
+    local c = findChat(name)
+    if not c then
+        c = { who = plain(shortName(name), 40), sender = name, guid = guid, lines = {}, unread = 0 }
+        if c.who == "" then return nil end
+        stamp(c)
+        while #ns.Chats() >= MAX_CHATS do table.remove(chats) end
+        chats[#chats + 1] = c
+    end
+    return c
+end
+local function addLine(c, text, out, sys, notice)
+    stamp(c)
+    local line = { text = text, out = out, sys = sys, t = time(), notice = notice, state = out == "sending" and out or nil }
+    if out then line.out = true end
+    c.lines[#c.lines + 1] = line
+    if #c.lines > MAX_LINES then table.remove(c.lines, 1) end
+    if not out and not sys or notice then c.unread = c.unread + 1 end
+    if ns.ChatUpdate then pcall(ns.ChatUpdate, c, line) end
+    if ns.MinimapBadge then ns.MinimapBadge(ns.Unread()) end
+    return line
+end
+-- what I sent was delivered (why = nil) or not
+local function settle(c, line, why)
+    line.state, line.why = why and "failed" or nil, why
+    if ns.ChatUpdate then pcall(ns.ChatUpdate, c) end
+end
+local function pendingLine(c, text, state)
+    for _, l in ipairs(c.lines) do if l.state == state and (text == nil or l.text == text) then return l end end
+end
+-- the player is not online: out of the list until their addon is heard again
+local function setAway(c)
+    c.away = GetTime()
+    for k in pairs(board) do
+        if samePlayer(k, c.sender) then
+            board[k] = nil
+            if db and db.board then db.board[k] = nil end
+        end
+    end
+    searchNotify()
+end
+-- their addon is heard again. If something was not delivered and they had really been away, there is a notice; the message
+-- is never sent by itself.
+function ns.ChatBack(name)
+    local c = findChat(name)
+    if not c or not c.away then return end
+    local away = GetTime() - c.away
+    c.away = nil
+    if away > 40 and pendingLine(c, nil, "failed") then addLine(c, L.CHAT_BACK:format(c.who), false, true, true) end
+end
+-- on leaving the game or /reload.
+local function saveChats()
+    if not db then return end
+    local out = {}
+    for _, c in ipairs(ns.Chats()) do
+        if #c.lines > 0 then
+            local lines = {}
+            for i = math.max(1, #c.lines - KEEP_LINES + 1), #c.lines do
+                local l = c.lines[i]
+                lines[#lines + 1] = { text = l.text, out = l.out or nil, sys = l.sys or nil, t = l.t,
+                    state = l.state and "failed" or nil, why = l.state and (l.why or L.CHAT_LOST) or nil }
+            end
+            out[#out + 1] = { sender = c.sender, guid = c.guid, unread = c.unread, t = c.t, lines = lines }
+        end
+    end
+    db.talks = type(db.talks) == "table" and db.talks or {}      -- [character]
+    db.talks[myKey()] = #out > 0 and out or nil
+end
+local function loadChats()
+    local saved = db and type(db.talks) == "table" and db.talks[myKey()]
+    if type(saved) ~= "table" then return end
+    for i = #saved, 1, -1 do
+        local s = saved[i]
+        if type(s) == "table" and type(s.sender) == "string" and type(s.lines) == "table" and type(s.t) == "number" and time() - s.t < KEEP_CHATS then
+            local c = ns.ChatWith(s.sender, type(s.guid) == "string" and s.guid or nil)
+            if c then
+                for _, l in ipairs(s.lines) do
+                    if type(l) == "table" and type(l.text) == "string" and type(l.t) == "number"
+                        and (l.state == nil or l.state == "failed" and type(l.why) == "string") then c.lines[#c.lines + 1] = l end
+                end
+                c.t, c.unread = s.t, math.min(#c.lines, tonumber(s.unread) or 0)
+            end
+        end
+    end
+    if ns.Unread() == 0 then return end
+    if ns.MinimapBadge then ns.MinimapBadge(ns.Unread()) end
+    C_Timer.After(5, function()           -- still unread from before
+        for _, c in ipairs(ns.Chats()) do
+            if c.unread > 0 and ns.ChatUpdate then pcall(ns.ChatUpdate, c, c.lines[#c.lines]) return end
+        end
+    end)
+end
+-- With "new tab on whisper" the game opens the tab without asking the filters: it would be an empty one. Only a tab that
+-- has just been opened by a marked message is closed; the ones of direct whispers are not touched.
+local function closeTab(kind, target, from)
+    if kind ~= "WHISPER" or from ~= nil or type(target) ~= "string" or (issecretvalue and issecretvalue(target)) then return end
+    local at = GetTime()                  -- the same for everything that happens in this frame
+    local function try(left)
+        local c = findChat(target)
+        if not c or c.markedAt ~= at or (c.directAt or -1) >= at then return end
+        if InCombatLockdown and InCombatLockdown() then
+            if left > 0 then C_Timer.After(3, function() try(left - 1) end) end
+            return
+        end
+        for _, name in pairs(CHAT_FRAMES or {}) do
+            local fr = _G[name]
+            if type(fr) == "table" and fr.isTemporary and fr.inUse and fr.chatType == "WHISPER" and fr.chatTarget == target then
+                local ok, err = pcall(ns.SecureCall, FCF_Close, fr)
+                dlog("TALK tab of the game closed: " .. tostring(ok) .. " " .. tostring(err or ""))
+                return
+            end
+        end
+    end
+    C_Timer.After(0, function() try(200) end)
+end
+ns.CloseTab = closeTab
+-- sends a whisper (only from a key press or click of the player). It is shown at once as "sending" until the game confirms it;
+-- if it does not, the text stays there to retry. again = the failed line that is being retried.
+function ns.ChatSend(c, text, again)
+    text = tostring(text or ""):gsub("[%c|]", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    if text == "" then return false end
+    local fn = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    c.sentAt = GetTime()
+    for i, l in ipairs(c.lines) do if l == again then table.remove(c.lines, i) break end end
+    local line = addLine(c, text, "sending")
+    C_Timer.After(6, function()           -- the game neither confirmed it nor gave an error
+        if line.state == "sending" then settle(c, line, L.CHAT_LOST) end
+    end)
+    if not (fn and pcall(fn, MARK .. text, "WHISPER", nil, c.sender)) then settle(c, line, L.CHAT_FAIL) end
+    return true
+end
+local function readable(text, author)
+    if issecretvalue and (issecretvalue(text) or issecretvalue(author)) then return false end
+    return type(text) == "string" and type(author) == "string" and author ~= ""
+end
+local function marked(text) return text:sub(1, #MARK) == MARK end
+-- a whisper of the game, received or sent
+local function onWhisper(event, text, author, guid)
+    if not readable(text, author) then return end
+    local out = event == "CHAT_MSG_WHISPER_INFORM"
+    if not marked(text) then
+        local c = findChat(author)
+        if c then c.directAt = GetTime() end      -- see closeTab
+        return
+    end
+    text = text:sub(#MARK + 1)
+    if issecretvalue and issecretvalue(guid) then guid = nil end
+    local c = ns.ChatWith(author, not out and type(guid) == "string" and guid or nil)
+    if not c or text == "" then return end
+    c.markedAt = GetTime()
+    dlog("TALK " .. (out and "delivered to " or "received from ") .. plain(author, 60))      -- never the text
+    c.away = nil
+    -- mine, already on screen: the same text, or the oldest one waiting (the game may change a text); a late one counts too
+    local line = out and (pendingLine(c, text, "sending") or pendingLine(c, text, "failed") or pendingLine(c, nil, "sending"))
+    if line then line.text = text; settle(c, line) else addLine(c, text, out) end
+end
+-- the game's answer to something just sent from the window (and not to a direct whisper)
+local function justSent(c) return c ~= nil and c.sentAt ~= nil and GetTime() - c.sentAt < 6 end
+-- automatic answers of somebody who is away or busy
+local function onAway(event, text, author)
+    local c = readable(text, author) and findChat(author)
+    if not c or not justSent(c) then return end
+    local say, last = (event == "CHAT_MSG_AFK" and L.CHAT_AFK or L.CHAT_DND):format(plain(text, 200)), nil
+    for _, l in ipairs(c.lines) do if l.sys then last = l.text end end
+    if last ~= say then addLine(c, say, false, true) end
+end
+-- The game's answers to a whisper that could not be delivered. Its own texts (ERR_CHAT_...) say which ones they are.
+local chatErrors
+local function chatError(text)
+    if not chatErrors then
+        chatErrors = {}
+        for k, v in pairs(_G) do
+            if type(k) == "string" and type(v) == "string" and k:sub(1, 9) == "ERR_CHAT_" then
+                local p = v:gsub("%%%d?%$?s", "\1"):gsub("[%^%$%(%)%.%[%]%*%+%-%?%%]", "%%%0"):gsub("\1", "(.+)")
+                chatErrors[#chatErrors + 1] = { p = "^" .. p .. "$", off = k:find("NOT_FOUND", 1, true) ~= nil }
+            end
+        end
+    end
+    for _, e in ipairs(chatErrors) do
+        local ok, who = pcall(string.match, text, e.p)
+        if ok and who then return e, who end
+    end
+end
+-- conversation that a system message is about, and whether it means "not online"
+local function systemChat(text)
+    if issecretvalue and issecretvalue(text) or type(text) ~= "string" then return end
+    local e, who = chatError(text)
+    if not e then return end
+    if e.off then
+        local c = findChat(who)
+        if justSent(c) then return c, true end
+        return
+    end
+    for _, c in ipairs(chats) do if pendingLine(c, nil, "sending") then return c, false end end
+end
+local function systemFilter(_, _, text) return (systemChat(text)) ~= nil end      -- shown in the conversation instead
+ns.SystemFilter = systemFilter
+function ns.ChatSystem(text)
+    local c, off = systemChat(text)
+    if not c then return end
+    if off then setAway(c) end
+    local line = pendingLine(c, nil, "sending")
+    if line then settle(c, line, off and L.CHAT_GONE or plain(text, 60)) elseif ns.ChatUpdate then pcall(ns.ChatUpdate, c) end
+end
+-- What has the mark is only in the window, open or not
+local function whisperFilter(_, event, text, author)
+    if not readable(text, author) then return false end
+    if event == "CHAT_MSG_AFK" or event == "CHAT_MSG_DND" then return justSent(findChat(author)) end
+    return marked(text)
+end
+ns.WhisperFilter = whisperFilter
+
 -- guid/skillLine (from the link) also allow requesting it over the hidden channel.
 local lastAsk   -- last request by whisper: the game's "player not found" about it goes to the log
-function ns.Request(target, hint, fallback, guid, skillLine)
+function ns.Request(target, hint, guid, skillLine)
     if not target or target == "" then return end
-    if shortName(target) == UnitName("player") then
-        ns.ShowOwn(hint); return
+    if shortName(target) == UnitName("player") and (not guid or guid == UnitGUID("player")) then
+        say(L.OWN_K); return
     end
     local key = shortName(target)
     local cached = hint and hint ~= "" and db.cache[key .. "|" .. hint:lower()] or nil
@@ -1332,7 +1762,7 @@ function ns.Request(target, hint, fallback, guid, skillLine)
     local useChan = destSid ~= nil and refreshChannel() > 0
     local routes = destSid and ns.GroupRoutes() or {}
     local wait = (useChan or #routes > 0) and CHAN_TIMEOUT or REPLY_TIMEOUT
-    local entry = { t = GetTime(), got = false, fallback = (not cached) and fallback or nil, seq = reqSeq,
+    local entry = { t = GetTime(), got = false, seq = reqSeq,
         nonce = nonce, destSid = destSid, target = target, key = key, guid = guid, skillLine = skillLine,
         unknownRealm = (guid and ns.UnknownRealm and ns.UnknownRealm(guid)) or nil }
     pending[key] = entry
@@ -1361,7 +1791,6 @@ function ns.Request(target, hint, fallback, guid, skillLine)
                     local who = plain(key, 40)
                     pcall(ns.LoadFail, L.FAIL_TITLE, L.FAIL_NOADDON:format(who, who))
                 end
-                if entry.fallback then entry.fallback() end
             end
         end
     end)
@@ -1448,7 +1877,6 @@ local function finish(sender, s, via, p)
     end
     if #data.recipes == 0 then
         if ns.LoadFail then pcall(ns.LoadFail, L.FAIL_TITLE, L.FAIL_NODATA:format(plain(shortName(sender), 40))) end
-        if entry.fallback then entry.fallback() end
         return
     end
     if cachedData then
@@ -1557,6 +1985,7 @@ local function onMessage(text, sender, via, nonce, srcSid)
 end
 
 function ns.NoteSystem(text)
+    ns.ChatSystem(text)
     if not lastAsk or GetTime() - lastAsk.t > 10 then return end
     if issecretvalue and issecretvalue(text) or type(text) ~= "string" then return end
     if text:lower():find(lastAsk.name:match("^%S+") or lastAsk.name, 1, true) then dlog("SYSTEM after the request: " .. plain(text, 150)) end
@@ -1581,6 +2010,9 @@ local function onChannel(text, sender, dist)
     elseif kind == "S" then
         -- crafter search (to everyone, recipient "-")
         if dest == "-" then handleSearch(inner, sender, dist, src, nonce) end
+    elseif kind == "W" then
+        -- list of crafters for hire (to everyone)
+        if dest == "-" then handleBoard(inner, sender, dist, src) end
     else
         seenReply[nonce] = GetTime()
         if dest == mySid() and kind ~= "A" then
@@ -1588,6 +2020,8 @@ local function onChannel(text, sender, dist)
         end
     end
 end
+
+ns.Receive = onChannel
 
 --------------------------------------------------------------------------
 -- Click on another player's profession link
@@ -1854,10 +2288,10 @@ local function parseTradeLink(link, text)
 end
 
 --------------------------------------------------------------------------
--- Route 1 (no addon on the other player): ask the game for the data through C_TradeSkillUI
+-- Profession links
+-- Same realm as yours (or unknown): the click goes on to the game, which opens its own window. The addon does nothing.
+-- Another realm: the game gives no data for those, so the recipes are requested from the player's addon.
 --------------------------------------------------------------------------
-local API_TIMEOUT = 4
-
 -- Calls Blizzard's original handler with securecall: since the ChatFrame script is now addon code
 -- (insecure), calling orig directly would run it "tainted" and could block protected actions
 -- from other links (player menus, etc.). securecall clears that taint for the call.
@@ -1867,285 +2301,42 @@ function ns.SecureCall(fn, ...)
     return fn(...)
 end
 
-local hiddenFrames = {}
-
--- While waiting for the game's reply, the native window (which fails) is not visible.
-local function hideNative()
-    for _, n in ipairs({ "ProfessionsFrame", "TradeSkillFrame" }) do
-        local fr = _G[n]
-        if fr and fr.SetAlpha and not hiddenFrames[n] then
-            hiddenFrames[n] = fr:GetAlpha()
-            fr:SetAlpha(0)
-            if fr.EnableMouse then fr:EnableMouse(false) end
-        end
-    end
-end
-
-local function showNative()
-    for n, a in pairs(hiddenFrames) do
-        local fr = _G[n]
-        if fr then fr:SetAlpha(a or 1); if fr.EnableMouse then fr:EnableMouse(true) end end
-        hiddenFrames[n] = nil
-    end
-end
-
-local function closeNative()
-    local T = C_TradeSkillUI
-    if T and T.CloseTradeSkill then pcall(T.CloseTradeSkill) end
-    showNative()
-end
-
---------------------------------------------------------------------------
--- Loading one of your professions from a player click.
--- The game blocks addons from opening a profession on their own (OpenTradeSkill is protected, even from a click),
--- but a SecureActionButton that casts the profession's spell is the same action as the spellbook button, so it is
--- allowed when the player clicks it (the UI builds those buttons: the tab and the notice's button). Here we only
--- react: while the window of that profession opens we keep it invisible, read it with ns.Scrape (the game
--- itself says which profession it is, so no other profession's list is ever saved under this one), close it
--- and refresh our window. One click = one profession (a click can only cast one spell).
---------------------------------------------------------------------------
-local clickLoad                   -- { id, name, t, userWindow, done }
-local loadFail = {}               -- [lower name] = reason of the last failure
-local loadSeq = 0
-local CL_STEPS = { 0.25, 0.6, 1.0, 1.5, 2.2, 3.0, 4.0, 5.0 }
-
-local function nativeShown()
-    for _, n in ipairs({ "ProfessionsFrame", "TradeSkillFrame", "CraftFrame" }) do
-        local fr = rawget(_G, n)
-        if type(fr) == "table" and type(fr.IsShown) == "function" then
-            local ok, sh = pcall(fr.IsShown, fr)
-            if ok and sh then return true end
-        end
-    end
-    return false
-end
-
-function ns.ClickLoadActive() return clickLoad ~= nil and not clickLoad.done end
-function ns.LoadFailure(name) return loadFail[tostring(name or ""):lower()] end
-function ns.LoadInProgress(id, name)
-    local c = clickLoad
-    if not c or c.done then return false end
-    return (id ~= nil and c.id == id) or tostring(c.name or ""):lower() == tostring(name or ""):lower()
-end
-
--- the profession window opened by our own click must not be seen
-function ns.ClickLoadNative(event)
-    local c = clickLoad
-    if c and not c.done and not c.userWindow and (event == nil or event:find("^TRADE_SKILL")) then hideNative() end
-end
-
-local function clickLoadFinish(c, ok, why)
-    if c.done then return end
-    c.done = true
-    if not c.userWindow then
-        closeNative()
-        if nativeShown() then dlog("CLICK LOAD the game's window did not close; it is left visible", true) end
-    end
-    if ok then loadFail[tostring(c.name):lower()] = nil else loadFail[tostring(c.name):lower()] = tostring(why or "failed") end
-    dlog(("CLICK LOAD %s (%s) → %s%s"):format(tostring(c.name), tostring(c.id), ok and "OK" or "FAILED", ok and "" or (": " .. tostring(why))), true)
-    if clickLoad == c then clickLoad = nil end
-    if ns.RefreshOwn then pcall(ns.RefreshOwn, c.id, c.name) end
-end
-
-local function clickLoadPoll(c, last)
-    if c.done or c ~= clickLoad then return end
-    local n, name, why = ns.Scrape()
-    if n and tostring(name or ""):lower() == tostring(c.name or ""):lower() then
-        clickLoadFinish(c, true)
-    elseif last then
-        clickLoadFinish(c, false, why or (n and ("read " .. tostring(name)) or "no data"))
-    end
-end
-
--- Called from PreClick of the secure button (before the cast). false = nothing started.
-function ns.ClickLoadBegin(id, name)
-    if type(name) ~= "string" or name == "" then return false end
-    local key = name:lower()
-    if InCombatLockdown and InCombatLockdown() then loadFail[key] = "combat"; return false end
-    if apiTry and not apiTry.done then return false end
-    if clickLoad and not clickLoad.done then return false end
-    loadSeq = loadSeq + 1
-    local c = { id = id, name = name, t = GetTime(), userWindow = nativeShown(), seq = loadSeq }
-    clickLoad = c
-    loadFail[key] = nil
-    dlog(("CLICK LOAD %s (%s) started by a click (game window already open: %s)"):format(name, tostring(id), tostring(c.userWindow)), true)
-    for i, step in ipairs(CL_STEPS) do
-        C_Timer.After(step, function() xpcall(function() clickLoadPoll(c, i == #CL_STEPS) end, geterrorhandler()) end)
-    end
-    return true
-end
-
--- Cancels the request in progress (Cancel button, X, Escape or a click of our own): nothing arriving afterwards is shown.
--- Idempotent and also valid with data already shown: invalidates (reqSeq) every pending request, timer or
--- reply. It only closes the native window if a link attempt was in progress (not your own profession).
-local function cancelAll(why)
-    why = type(why) == "string" and why or "Cancelar, X o Escape"
-    local hadApi = apiTry ~= nil and not apiTry.done
-    local had = hadApi or next(pending) ~= nil or next(byNonce) ~= nil or next(sessions) ~= nil
-        if apiTry and not apiTry.done then apiTry.done = true end
-    apiTry = nil
+-- Cancels the request in progress (Cancel button, X, Escape or a new click): nothing arriving afterwards is shown.
+-- Idempotent and also valid with data already shown: invalidates (reqSeq) every pending request, timer or reply.
+local function cancelAll()
     reqSeq = reqSeq + 1
     for k in pairs(pending) do pending[k] = nil end
     for k in pairs(byNonce) do byNonce[k] = nil end
     for k in pairs(sessions) do sessions[k] = nil end
-    if hadApi then closeNative() end
-    end
+end
 ns.CancelRequest = cancelAll
 
--- Reads the link's data. It ONLY accepts data with IsTradeSkillLinked()=true; if the game
--- still holds your own profession (or nothing), nothing is shown and we keep waiting.
-local function finishApi(try, reason)
-    if try.done then return end
-    local ok, prof, isLinked, why = pcall(ns.ReadProfession, true, { skillLine = try.skillLine, hint = try.hint })
-    if not ok then why = prof; prof = nil end
-    -- the list cannot be the one the game had before the click, nor one of the character's own saved
-    -- recipes, nor the previous link's. Only exception: after DATA_SOURCE_CHANGED of the link itself
-    -- (two players with exactly the same recipes).
-    -- An old list is not accepted when time runs out: if it cannot be guaranteed to be new for this
-    -- link, the error notice is shown.
-    if prof and try.stale[prof.sig] and not (try.changed and reason ~= "evento TRADE_SKILL_DATA_SOURCE_CHANGED") then
-        return false
-    end
-    if prof and isLinked and #prof.recipes > 0 then
-        try.done = true
-        lastLink = { guid = try.guid, skillLine = try.skillLine, sig = prof.sig, t = GetTime() }
-        if apiTry == try then apiTry = nil end
-        -- the level is read BEFORE closing the native window (with the link still active)
-        local curv, maxv, lsrc
-        -- own link (my own GUID): the level is mine, it is not discarded for matching my own
-        local myGuid = UnitGUID and UnitGUID("player")
-        local isMine = try.guid and myGuid and not (issecretvalue and (issecretvalue(myGuid) or issecretvalue(try.guid)))
-            and try.guid == myGuid
-        if isMine then
-            local okk, c, m, s = pcall(ns.OwnSkill, try.skillLine, prof.name)
-            if okk and c then curv, maxv, lsrc = c, m, "own (" .. tostring(s) .. ")" end
-        end
-        if not curv then curv, maxv, lsrc = ns.LinkedLevel(try.skillLine, prof.name) end
-        closeNative()
-        local key = shortName(try.target)
-        local class
-        if try.guid and GetPlayerInfoByGUID then
-            local _, _, eng = GetPlayerInfoByGUID(try.guid)
-            class = eng
-        end
-        -- Level: only what the server returns for this link (discarded if it matches your own).
-        -- Never deduce it from the spellID: if there is no reliable datum, no level is shown.
-        if not curv then maxv = nil end
-        local rankName
-        local data = {
-            id = prof.id, name = prof.name, cur = curv, max = maxv, rankName = rankName, level = 0, class = class or "",
-            cats = prof.cats, recipes = prof.recipes, time = time(), owner = key,
-            guid = try.guid, skillLine = try.skillLine,
-        }
-        stampCache(data)
-        db.cache[key .. "|" .. prof.name:lower()] = data
-        trimCache()
-        note(L.API_OK:format(#data.recipes, key))
-        ns.ShowData(try.target, data)
-        return true
-    end
-    return false
-end
-
--- Returns true if the click is handled by CrossRealm Crafters.
-local function startApi(link, text, target, hint, guid, skillLine, orig, self)
-    local try = { target = target, hint = hint, guid = guid, skillLine = skillLine, link = link, t = GetTime() }
-    try.spellID = tonumber(tostring(link):match("^trade:[^:]+:(%d+)"))
-    -- a new click cancels the previous attempt (its timers can no longer show anything)
-    if apiTry and not apiTry.done then apiTry.done = true end
-    reqSeq = reqSeq + 1
-    try.seq = reqSeq
-    -- lists that are NOT valid for this link: the one the game has loaded now (own or another link),
-    -- the saved own ones and that of the last link shown (if it was another player/profession)
-    try.stale = {}
-    local T = C_TradeSkillUI
-    local okp, cur = pcall(T.GetAllRecipeIDs)
-    if okp and type(cur) == "table" and #cur > 0 then
-        local same = lastLink and lastLink.guid == guid and lastLink.skillLine == skillLine
-        local s = ns.ListSig(cur)
-        -- reopening the same link: the loaded list is legitimate
-        if not (same and lastLink.sig == s) then try.stale[s] = "list loaded at click time" end
-    end
-    local me = db and db.chars[myKey()]
-    if me then
-        for _, p in pairs(me.profs) do if p.sig then try.stale[p.sig] = "own saved recipes" end end
-    end
-    if lastLink and (lastLink.guid ~= guid or lastLink.skillLine ~= skillLine) and lastLink.sig then
-        try.stale[lastLink.sig] = "previous link"
-    end
-    apiTry = try
-    note(L.API_ASK:format(shortName(target)))
-    -- the window opens NOW, in loading state (a new click replaces the previous load)
+-- asks a player of another realm for a profession; the window opens now, in loading state
+local openRemote
+openRemote = function(target, hint, guid, skillLine)
+    cancelAll()
     if ns.LoadStart then
-        pcall(ns.LoadStart, { target = target, prof = hint, guid = guid, skillLine = skillLine, step = L.LOAD_GAME,
-            onCancel = cancelAll,
-            onRetry = function() startApi(link, text, target, hint, guid, skillLine, orig, self) end })
+        pcall(ns.LoadStart, { target = target, prof = hint, guid = guid, skillLine = skillLine,
+            step = L.LOAD_ADDON:format(plain(shortName(target), 40)), onCancel = cancelAll,
+            onRetry = function() openRemote(target, hint, guid, skillLine) end })
     end
     local okn, rn = pcall(ns.HomeRealmNotice, shortName(target), guid)
     if okn and rn then note(rn) end
-    hideNative()
-    -- the game is left to process the link (so it requests the data from the server) with the window hidden
-    if orig then
-        local okc, errc = pcall(ns.SecureCall, orig, self, link, text, "LeftButton")
-    end
-    C_Timer.After(API_TIMEOUT, function()
-        if try.done then
-            return
-        end
-        if finishApi(try, "timeout") then return end
-        try.done = true
-        if apiTry == try then apiTry = nil end
-        closeNative()
-        if try.seq ~= reqSeq then
-            return
-        end
-        if ns.LoadStep then pcall(ns.LoadStep, L.LOAD_ADDON:format(plain(shortName(target), 40))) end
-        -- no notice here: ns.Request tries the addon fallback and, only if that does not answer either, shows a single message
-        -- if the other player does not answer / does not run CrossRealm Crafters, Blizzard's native window is allowed to open
-        local expectSeq = reqSeq + 1   -- ns.Request numbers the fallback request with reqSeq+1
-        local function nativeFallback()
-            if db and db.noNativeFallback then return end   -- tests only: leave the error panel visible
-            if expectSeq ~= reqSeq or not orig then return end   -- a new click or a cancel voided it
-            pcall(function() if ns.HideWindow then ns.HideWindow() end end)   -- closing the CrossRealm Crafters window cancels the request
-            showNative()
-            local okc, errc = pcall(ns.SecureCall, orig, self, link, text, "LeftButton")
-        end
-        ns.Request(target, hint, nativeFallback, guid, skillLine)
-    end)
+    ns.Request(target, hint, guid, skillLine)
 end
 
--- Read IN the event itself (the game emits TRADE_SKILL_CLOSE right after and returns to your own profession).
-function ns.OnApiEvent(event)
-    local try = apiTry
-    if not try or try.done then return end
-    if event == "TRADE_SKILL_LIST_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
-        local got = finishApi(try, "evento " .. event)
-        if event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then try.changed = true end
-        if not got then
-            C_Timer.After(0.3, function() finishApi(try, "reintento") end)
-        end
-    end
-end
 -- true if the click is handled by CrossRealm Crafters (the original is not called)
-local function handleTradeLink(link, text, button, orig, self)
-    if type(link) ~= "string" or not link:find("^trade:") then return false end
-    local target, hint, guid, skillLine, spellID = parseTradeLink(link, text)
-    if button ~= "LeftButton" or (IsModifiedClick and IsModifiedClick()) then
+local function handleTradeLink(link, text, button)
+    if button ~= "LeftButton" or (IsModifiedClick and IsModifiedClick()) then return false end
+    local home = ns.HomeRealm(link:match("Player%-%d+%-%w+"))
+    if not home or home.same ~= false then
+        -- the game opens its own window: ours (somebody else's recipes) gives way
+        if home and ns.HideWindow and not (ns.FinderShown and ns.FinderShown()) then ns.HideWindow() end
         return false
     end
-    if not target then
-        return false
-    end
-    if shortName(target) == UnitName("player") then
-        local me = db and db.chars[myKey()]
-        if pickProfession(me, hint, skillLine, true) then
-            if ns.LoadActive and ns.LoadActive() then cancelAll() end   -- the new click replaces the load in progress
-            ns.ShowOwn(hint, skillLine)
-            return true
-        end
-        return false -- no own data for that profession: normal game behavior
-    end
-    startApi(link, text, target, hint, guid, skillLine, orig, self)
+    local target, hint, guid, skillLine = parseTradeLink(link, text)
+    if not target then return false end
+    openRemote(target, hint, guid, skillLine)
     return true
 end
 local function wrapChatFrame(cf)
@@ -2160,7 +2351,7 @@ local function wrapChatFrame(cf)
             or not link:find("^trade:") then
             return ns.SecureCall(orig, self, link, text, button, ...)
         end
-        local ok, handled = pcall(handleTradeLink, link, text, button, orig, self)
+        local ok, handled = pcall(handleTradeLink, link, text, button)
         if not ok then
             geterrorhandler()(handled)
         end
@@ -2191,14 +2382,22 @@ pcall(f.RegisterEvent, f, "CRAFT_UPDATE")
 f:RegisterEvent("CHAT_MSG_ADDON")
 pcall(f.RegisterEvent, f, "CHAT_MSG_CHANNEL_NOTICE")
 pcall(f.RegisterEvent, f, "CHAT_MSG_SYSTEM")
+for _, e in ipairs({ "PLAYER_LOGOUT", "PLAYER_CAMPING", "PLAYER_QUITING", "LOGOUT_CANCEL", "CHAT_MSG_AFK", "CHAT_MSG_DND" }) do
+    pcall(f.RegisterEvent, f, e)
+end
 for _, e in ipairs(CHAT_EVENTS) do pcall(f.RegisterEvent, f, e) end
 f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
     if event:sub(1, 9) == "CHAT_MSG_" and CHAT_EVENTS_SET[event] then
         -- arg1 text, arg2 author (Name-Realm), arg12 sender GUID (8th after a4)
+        if event == "CHAT_MSG_WHISPER" or event == "CHAT_MSG_WHISPER_INFORM" then onWhisper(event, a1, a2, (select(8, ...))) end
         ns.NoteChat(a1, a2, (select(8, ...)))
         return
     end
     if event == "CHAT_MSG_SYSTEM" then ns.NoteSystem(a1); return end
+    if event == "PLAYER_LOGOUT" then saveChats(); return end
+    if event == "CHAT_MSG_AFK" or event == "CHAT_MSG_DND" then onAway(event, a1, a2); return end
+    if event == "PLAYER_CAMPING" or event == "PLAYER_QUITING" then ns.Leaving(true); return end
+    if event == "LOGOUT_CANCEL" then ns.Leaving(false); return end
     if event == "ADDON_LOADED" then
         if a1 == ADDON then
             CrossRealmCraftersDB = CrossRealmCraftersDB or {}
@@ -2218,8 +2417,9 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
             for k in pairs(db.cache) do if not tostring(k):find("|", 1, true) then db.cache[k] = nil end end
             -- size limits of what is saved (SavedVariables)
             ns.TrimCache()
+            ns.BoardLoad()
             db.diag, db.searchlog, db.log, db.logOn, db.logSeq = nil, nil, nil, nil, nil   -- leftovers of test versions
-            db.debugLog = nil   -- 1.0.3 log (now db.debuglog)
+            db.debugLog, db.lastTab, db.ui = nil, nil, nil   -- 1.0.3 log; last tab and position of the window before 2.0.0
             ns.HookWindows()
         elseif type(a1) == "string" and a1:find("^Blizzard_") and db then
             ns.HookWindows()
@@ -2237,32 +2437,38 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         C_Timer.After(6, ns.QueueScrape)
         wrapAllChatFrames()
         if hooksecurefunc and FCF_OpenTemporaryWindow then
-            hooksecurefunc("FCF_OpenTemporaryWindow", function() C_Timer.After(0, wrapAllChatFrames) end)
+            hooksecurefunc("FCF_OpenTemporaryWindow", function(...) closeTab(...); C_Timer.After(0, wrapAllChatFrames) end)
         end
         C_Timer.After(3, wrapAllChatFrames)
         -- hidden fallback channel (joined after chat loads and removed from the chat windows)
-        if ChatFrame_AddMessageEventFilter then
+        local addFilter = ChatFrame_AddMessageEventFilter or (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter)
+        if addFilter then
+            pcall(addFilter, "CHAT_MSG_WHISPER", ns.WhisperFilter)
+            pcall(addFilter, "CHAT_MSG_WHISPER_INFORM", ns.WhisperFilter)
+            pcall(addFilter, "CHAT_MSG_AFK", ns.WhisperFilter)
+            pcall(addFilter, "CHAT_MSG_DND", ns.WhisperFilter)
+            pcall(addFilter, "CHAT_MSG_SYSTEM", ns.SystemFilter)
             for _, e in ipairs({ "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER", "CHAT_MSG_CHANNEL" }) do
-                pcall(ChatFrame_AddMessageEventFilter, e, ns.ChanFilter)
+                pcall(addFilter, e, ns.ChanFilter)
             end
         end
         C_Timer.After(8, ns.JoinChannel)
+        C_Timer.After(15, function()
+            if not ns.Listed() then return end
+            ns.BoardStart()
+            local _, names = myOffer()
+            if names then say(L.WORK_ON:format(names)) end   -- a reminder: others can see you
+        end)
         if ns.MinimapInit then xpcall(ns.MinimapInit, geterrorhandler()) end
+        loadChats()
     elseif event == "CHAT_MSG_CHANNEL_NOTICE" then
         C_Timer.After(0.5, ns.HideChannel)
     elseif event == "TRADE_SKILL_CLOSE" then
-        if not (apiTry and not apiTry.done) then dlog("evento TRADE_SKILL_CLOSE") end
+        dlog("event TRADE_SKILL_CLOSE")
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" or event == "SKILL_LINES_CHANGED"
         or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" or event == "CRAFT_SHOW" or event == "CRAFT_UPDATE" then
-        if event ~= "SKILL_LINES_CHANGED" then dlog("event " .. event .. (apiTry and not apiTry.done and " (link read in progress)" or "")) end
-        if apiTry and not apiTry.done then
-            if event:find("^TRADE_SKILL") then hideNative() end
-            if event:find("^TRADE_SKILL") or event == "SKILL_LINES_CHANGED" then ns.OnApiEvent(event) end
-        elseif ns.ClickLoadActive() then
-            ns.ClickLoadNative(event)      -- our own click is loading it: hidden, read and closed by ns.ClickLoadBegin's timers
-        else
-            ns.QueueScrape()
-        end
+        if event ~= "SKILL_LINES_CHANGED" then dlog("event " .. event) end
+        ns.OnProfession()
     elseif event == "CHAT_MSG_ADDON" then
         -- everything received is untrusted: types and size are checked before touching it (and no secret values)
         if issecretvalue and (issecretvalue(a1) or issecretvalue(a2) or issecretvalue(a3) or issecretvalue(a4)) then
@@ -2288,7 +2494,7 @@ SlashCmdList.CROSSREALMCRAFTERS = function(msg)
     local cmd, rest = msg:match("^(%S+)%s*(.-)$")
     cmd = cmd and cmd:lower()
     if not cmd then
-        ns.ShowOwn()
+        if ns.ToggleFinder then ns.ToggleFinder() end
     elseif cmd == "chat" then
         if CrossRealmCraftersDB then CrossRealmCraftersDB.chat = not CrossRealmCraftersDB.chat end
         say(CrossRealmCraftersDB and CrossRealmCraftersDB.chat and L.CHAT_ON or L.CHAT_OFF)
@@ -2325,142 +2531,13 @@ SlashCmdList.CROSSREALMCRAFTERS = function(msg)
             local ok, err = pcall(ns.OpenFinder, rest)
             if not ok then say("CrossRealm Crafters: " .. tostring(err)) end
         end
+    elseif cmd == "trabajar" or cmd == "work" then
+        if CrossRealmCraftersDB then ns.SetListed(not ns.Listed()) end
     elseif (cmd == "ver" or cmd == "view") and rest ~= "" then
         if ns.UserOpen then ns.UserOpen() end
         ns.Request(rest)
     else
         say(L.HELP)
-    end
-end
-
--- Tabs of your own window: ALL of the character's professions (primary and secondary ones with
--- recipes). Those the game says you have but that were never opened appear with scanned=false.
--- Returns list { id, name, scanned, count, cur, max, prof } (the game's first, in its order, then the remaining saved ones).
--- Name of the spell that opens a profession (what the spellbook button casts). It is taken from the profession's
--- spellbook slot (the first one opens the window); if the client does not give it, the profession name is used.
-function ns.ProfessionSpell(offset, fallback)
-    local slot = (tonumber(offset) or 0) + 1
-    local ok, r
-    if C_SpellBook and C_SpellBook.GetSpellBookItemName then
-        local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
-        ok, r = pcall(C_SpellBook.GetSpellBookItemName, slot, bank)
-    elseif GetSpellBookItemName then
-        ok, r = pcall(GetSpellBookItemName, slot, "spell")
-    end
-    if ok and type(r) == "string" and r ~= "" and not (issecretvalue and issecretvalue(r)) then return r end
-    return fallback
-end
-
-function ns.OwnTabs()
-    local me = db and db.chars and db.chars[myKey()]
-    local out, seen = {}, {}
-    local function add(t)
-        local k = (t.name or ""):lower()
-        if k == "" or seen[k] then return end
-        seen[k] = true
-        out[#out + 1] = t
-    end
-    local function saved(id, name)
-        if not (me and type(me.profs) == "table") then return end
-        local p = id and me.profs[id]
-        if type(p) == "table" and (p.name or "") == (name or "") then return p end
-        for _, q in pairs(me.profs) do
-            if type(q) == "table" and (q.name or ""):lower() == (name or ""):lower() then return q end
-        end
-    end
-    if GetProfessions and GetProfessionInfo then
-        local list = { GetProfessions() }
-        local cnt = select("#", GetProfessions())
-        -- the position of each profession changes depending on the client (with or without archaeology): they are discarded by
-        -- skillLine (fishing 356, archaeology 794), not by position
-        local NO_RECIPES = { [356] = true, [794] = true }
-        for i = 1, math.max(cnt, 6) do
-            local idx = list[i]
-            if idx then
-                local ok, n, _, rank, maxr, _, offset, line = pcall(GetProfessionInfo, idx)
-                if ok and NO_RECIPES[tonumber(line) or 0] then n = nil end
-                if ok and type(n) == "string" and n ~= "" then
-                    local p = saved(tonumber(line), n)
-                    local spell = ns.ProfessionSpell(offset, n)
-                    if p then
-                        add({ id = p.id, name = p.name, scanned = true, count = #(p.recipes or {}), cur = safeNum(rank), max = safeNum(maxr), prof = p, spell = spell })
-                    else
-                        add({ id = tonumber(line), name = clean(n), scanned = false, count = 0, cur = safeNum(rank), max = safeNum(maxr), spell = spell })
-                    end
-                end
-            end
-        end
-    end
-    if me and type(me.profs) == "table" then
-        local rest = {}
-        for _, p in pairs(me.profs) do
-            if type(p) == "table" and type(p.name) == "string" and p.name ~= "" and type(p.recipes) == "table" and #p.recipes > 0 then rest[#rest + 1] = p end
-        end
-        table.sort(rest, function(a, b) return a.name < b.name end)
-        for _, p in ipairs(rest) do add({ id = p.id, name = p.name, scanned = true, count = #p.recipes, cur = p.cur, max = p.max, prof = p }) end
-    end
-    return out
-end
-
-function ns.ShowOwn(hint, skillLine, silent)
-    -- opening your own (/cf or clicking your own link) is a user action: it replaces any request
-    -- (silent = automatic refresh when a load finishes: cancels nothing and asks no permission to open)
-    if not silent then
-        if ns.CancelRequest then ns.CancelRequest("your own profession is opened") end
-        if ns.UserOpen then ns.UserOpen() end
-    end
-    local me = db.chars[myKey()]
-    local tabs = ns.OwnTabs()
-    local function lower(s) return tostring(s or ""):lower() end
-    local p, tab
-    if hint ~= nil or skillLine ~= nil then
-        p = pickProfession(me, hint, skillLine, true)
-        if not p then
-            for _, t in ipairs(tabs) do
-                if (skillLine and t.id == tonumber(skillLine)) or (hint and hint ~= "" and lower(t.name) == lower(hint)) then tab = t; break end
-            end
-        end
-    else
-        local lt = db.lastTab   -- last tab chosen
-        if type(lt) == "table" then
-            for _, t in ipairs(tabs) do
-                if lower(t.name) == lower(lt.name) or (lt.id and t.id == lt.id) then tab = t; break end
-            end
-        end
-        if tab and tab.prof then p, tab = pickProfession(me, nil, tab.id, true) or tab.prof, nil
-        elseif not tab then
-            p = pickProfession(me, nil, nil, false)
-            if not p then tab = tabs[1] end
-        end
-    end
-    local name, id
-    if p then name, id = p.name, p.id elseif tab then name, id = tab.name, tab.id end
-    if not name then say(L.NO_OWN); return end
-    db.lastTab = { id = id, name = name }
-    local _, class = UnitClass("player")
-    local data = {
-        id = id, name = name, level = (me and me.level) or UnitLevel("player"), class = (me and me.class) or class,
-        owner = (me and me.name) or UnitName("player"), guid = (me and me.guid) or UnitGUID("player"), own = true,
-    }
-    if p then
-        data.cur, data.max, data.cats, data.recipes = p.cur, p.max, p.cats, p.recipes
-    else
-        -- profession not opened yet: no saved recipes (the window says it has to be opened once)
-        data.cur, data.max, data.cats, data.recipes, data.unscanned = tab.cur, tab.max, {}, {}, true
-        data.spell = tab.spell
-        data.loading = ns.LoadInProgress(id, name) or nil
-        data.loadFail = ns.LoadFailure(name)
-    end
-    ns.ShowData(data.owner, data)
-end
-
--- after a load finishes: fill in the window if it is showing that profession, otherwise just the tabs
-function ns.RefreshOwn(id, name)
-    local cur = ns.CurrentView and ns.CurrentView()
-    if cur and cur.own and ((id and cur.id == id) or tostring(cur.name or ""):lower() == tostring(name or ""):lower()) then
-        ns.ShowOwn(name, id, true)
-    elseif ns.RefreshTabs then
-        ns.RefreshTabs()
     end
 end
 

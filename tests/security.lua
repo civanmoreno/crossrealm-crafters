@@ -28,6 +28,7 @@ function CreateFrame(kind, name)
     local f = proxy()
     rawset(f, "Inset", proxy())
     rawset(f, "GetFrameLevel", function() return 1 end)
+    rawset(f, "SetTitle", function(_, t) TEXTS[#TEXTS + 1] = t end)
     local sc = {}
     rawset(f, "scripts", sc)
     local attrs, hooks = {}, {}
@@ -232,7 +233,7 @@ local function mkReply(o)
     return msgs
 end
 local function deliverAll(msgs, ch, from) for _, m in ipairs(msgs) do deliver(m, ch, from) end end
-local function request() ns.Request("Alice-Realm", "Alchemy", nil, "Player-1-ALI", 171); advance(3) end
+local function request() ns.Request("Alice-Realm", "Alchemy", "Player-1-ALI", 171); advance(3) end
 local function sentOf(kind, ch)
     local out = {}
     for _, m in ipairs(SENT) do
@@ -427,9 +428,9 @@ end)
 
 group("3c link text and names with format codes (hostile trade: link)", function()
     boot("Bob", "Player-2-BOB")
-    NAMES["Player-2-ALI"] = "Alice"      -- same home realm (2) as Bob: it is whispered
+    NAMES["Player-1-ALI"] = "Alice"      -- another home realm
     local click = ChatFrame1.scripts.OnHyperlinkClick
-    click(ChatFrame1, "trade:Player-2-ALI:13920:171", "[Alq" .. EVIL .. "]", "LeftButton")
+    click(ChatFrame1, "trade:Player-1-ALI:13920:171", "[Alq" .. EVIL .. "]", "LeftButton")
     advance(6)
     noErrors("hostile click")
     local q
@@ -696,21 +697,19 @@ group("7a other links pass intact to Blizzard's handler through securecall", fun
     check(SetItemRef == SetItemRefBefore, "global SetItemRef has not been replaced")
 end)
 
-group("7b the hidden native window is always restored and nothing is written to it", function()
+group("7b other realms: the game's own window is never touched (not hidden, closed, written to nor asked to open the link)", function()
     boot("Bob", "Player-2-BOB")
     NAMES["Player-1-ALI"] = "Alice"
-    local writes, alpha, mouse = {}, 1, true
-    ProfessionsFrame = setmetatable({}, { __newindex = function(t, k, v) writes[#writes + 1] = k end })
-    rawset(ProfessionsFrame, "GetAlpha", function() return alpha end)
-    rawset(ProfessionsFrame, "SetAlpha", function(_, a) alpha = a end)
-    rawset(ProfessionsFrame, "EnableMouse", function(_, m) mouse = m end)
-    rawset(ProfessionsFrame, "IsShown", function() return false end)
+    local touched, closed = 0, 0
+    local realClose = C_TradeSkillUI.CloseTradeSkill
+    C_TradeSkillUI.CloseTradeSkill = function() closed = closed + 1 end
+    ProfessionsFrame = setmetatable({}, { __newindex = function() touched = touched + 1 end, __index = function() touched = touched + 1 end })
     ChatFrame1.scripts.OnHyperlinkClick(ChatFrame1, "trade:Player-1-ALI:13920:171", "[Alchemy]", "LeftButton")
     advance(30)
-    check(alpha == 1 and mouse == true, "ProfessionsFrame is visible and clickable again (alpha=" .. tostring(alpha) .. ")")
-    check(#writes == 0, "no fields are assigned on Blizzard frames (no data taint)")
+    check(touched == 0 and closed == 0, "ProfessionsFrame untouched (" .. touched .. "), nothing closed (" .. closed .. ")")
+    check(#ORIG_CALLS == 0, "the game is not asked for a profession it cannot give")
     noErrors("native window")
-    ProfessionsFrame = nil
+    ProfessionsFrame, C_TradeSkillUI.CloseTradeSkill = nil, realClose
 end)
 
 --------------------------------------------------------------------------
@@ -723,11 +722,6 @@ local LINK_ALICE, LINK_CAROL = "trade:Player-1-ALI:13920:171", "trade:Player-1-C
 local function clickLink(link, text)
     ChatFrame1.scripts.OnHyperlinkClick(ChatFrame1, link, text or "[Alchemy]", "LeftButton")
 end
--- selecting a tab = its PostClick hook (the secure action itself is simulated by clickTab)
-local function tabSelect(tbn)
-    local sec = rawget(tbn, "sec") or tbn   -- the overlay outside the window
-    for _, fn in ipairs(sec.hooks.PostClick or {}) do fn(sec) end
-end
 local function anyText(s) for _, t in ipairs(TEXTS) do if tostring(t):find(s, 1, true) then return true end end return false end
 local function chatHas(s) for _, l in ipairs(CHAT) do if l:find(s, 1, true) then return true end end return false end
 
@@ -737,7 +731,7 @@ group("9a on click the window opens at once in loading state (player, profession
     local st = ns.LoadState()
     check(st.status == "loading", "state = loading (" .. tostring(st.status) .. ")")
     check(st.target == "Alice" and st.prof == "Alchemy", "header with the link's player and profession")
-    check(st.step == ns.L.LOAD_GAME, "first step 'Asking the game…' (" .. tostring(st.step) .. ")")
+    check(st.step:find("Asking Alice through the addon", 1, true), "the step says who is being asked (" .. tostring(st.step) .. ")")
     check(shownN == 0, "no recipes yet")
     check(st.loader and st.loader.scripts.OnUpdate, "there is an animation (OnUpdate)")
     TEXTS = {}
@@ -750,7 +744,7 @@ end)
 group("9b addon step and real progress by chunks; when everything arrives the same window shows the recipes", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
     clickLink(LINK_ALICE)
-    advance(5)    -- the API does not answer: switch to the addon
+    advance(1)
     local st = ns.LoadState()
     check(st.status == "loading" and st.step:find("Asking Alice through the addon", 1, true), "step 'Asking X through the addon…' (" .. tostring(st.step) .. ")")
     local recs = {}
@@ -775,30 +769,9 @@ group("9b addon step and real progress by chunks; when everything arrives the sa
     noErrors("success")
 end)
 
-group("9c success through the game's API: the load is replaced by the recipes", function()
-    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
-    local ids = {}
-    for i = 1, 5 do ids[i] = i end
-    C_TradeSkillUI.GetAllRecipeIDs = function() return LINKED and ids or {} end
-    C_TradeSkillUI.GetRecipeInfo = function(id) return { learned = true, name = "R" .. id, categoryID = 1, icon = 1, relativeDifficulty = 0 } end
-    C_TradeSkillUI.GetCategoryInfo = function() return { name = "Cat" } end
-    C_TradeSkillUI.GetRecipeSchematic = function() return { reagentSlotSchematics = {} } end
-    C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return { professionID = id, professionName = "Alchemy", skillLevel = 100, maxSkillLevel = 150 } end
-    clickLink(LINK_ALICE)
-    check(ns.LoadState().status == "loading", "loading after the click")
-    LINKED = true
-    ev(nil, "TRADE_SKILL_LIST_UPDATE")
-    advance(1)
-    LINKED = false
-    check(shownN == 1 and #shown.recipes == 5, "API recipes shown (" .. shownN .. ")")
-    check(ns.LoadState().status == nil, "load finished")
-    C_TradeSkillUI.GetAllRecipeIDs = function() return {} end
-    noErrors("API success")
-end)
 
 group("9d failure: the error shows inside the window (what happened and what to do) and Retry asks again", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
-    ns.db.noNativeFallback = true   -- (v0.11.1) the error panel is tested here; the native fallback is tested in 11x
     clickLink(LINK_ALICE)
     advance(40)
     local st = ns.LoadState()
@@ -813,17 +786,17 @@ group("9d failure: the error shows inside the window (what happened and what to 
     CHAT = {}
     st.loader.retry.scripts.OnClick()
     st = ns.LoadState()
-    check(st.status == "loading" and st.step == ns.L.LOAD_GAME, "Retry goes back to 'Asking the game…'")
+    check(st.status == "loading" and st.step:find("Asking Alice", 1, true), "Retry asks again")
     advance(40)
     check(#SENT > sent0, "the addon request is repeated")
     check(ns.LoadState().status == "error", "and it fails again with its error")
     -- the other player has CrossRealm Crafters but no data for that profession (E)
-    clickLink(LINK_ALICE); advance(5)
+    clickLink(LINK_ALICE); advance(1)
     deliver(envelope(chanNonce(), "E^nodata"), "CHANNEL", "Alice-Realm")   -- (by whisper with an unknown realm it is ignored)
     st = ns.LoadState()
     check(st.status == "error" and st.detail:find("runs CrossRealm Crafters", 1, true), "'no data' (E) is also explained in the window")
     -- interrupted reply
-    clickLink(LINK_ALICE); advance(5)
+    clickLink(LINK_ALICE); advance(1)
     local msgs = mkReply({ recs = { "1^1^2^100^Recipe 1^900:2", "2^1^1^101^Recipe 2^901:1" }, size = 20, sid = "9002" })
     deliver(msgs[1], "WHISPER", "Alice-Realm"); deliver(msgs[2], "WHISPER", "Alice-Realm")
     advance(40)
@@ -834,7 +807,7 @@ end)
 group("9g progress notices stay out of chat except with /cf chat (v0.10.4)", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
     CHAT = {}
-    clickLink(LINK_ALICE); advance(5)
+    clickLink(LINK_ALICE); advance(1)
     deliverAll(mkReply({ sid = "9200" }), "WHISPER", "Alice-Realm")
     advance(5)
     local noisy = false
@@ -844,7 +817,7 @@ group("9g progress notices stay out of chat except with /cf chat (v0.10.4)", fun
     SlashCmdList.CROSSREALMCRAFTERS("chat")
     check(CrossRealmCraftersDB.chat == true, "/cf chat lo activa")
     CHAT = {}
-    clickLink(LINK_ALICE); advance(5)
+    clickLink(LINK_ALICE); advance(1)
     check(chatHas("CrossRealm Crafters:"), "with /cf chat the detailed messages come back")
     SlashCmdList.CROSSREALMCRAFTERS("chat")
     check(not CrossRealmCraftersDB.chat, "/cf chat lo desactiva")
@@ -857,8 +830,7 @@ group("9g progress notices stay out of chat except with /cf chat (v0.10.4)", fun
 end)
 group("9e cancel (button, X or Escape) closes and nothing arrives afterwards", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
-    ns.db.noNativeFallback = true
-    clickLink(LINK_ALICE); advance(5)
+    clickLink(LINK_ALICE); advance(1)
     local st = ns.LoadState()
     st.loader.cancel.scripts.OnClick()
     check(ns.LoadState().status == nil, "Cancel ends the load")
@@ -885,21 +857,21 @@ end)
 
 group("9f a new click during the load replaces the previous one", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"; NAMES["Player-1-CAR"] = "Carol"
-    clickLink(LINK_ALICE); advance(5)
+    clickLink(LINK_ALICE); advance(1)
     check(ns.LoadState().target == "Alice", "loading Alice")
     clickLink(LINK_CAROL, "[Leatherworking]")
     local st = ns.LoadState()
-    check(st.status == "loading" and st.target == "Carol" and st.prof == "Leatherworking" and st.step == ns.L.LOAD_GAME,
-        "the load moves to Carol / Leatherworking and goes back to the first step")
+    check(st.status == "loading" and st.target == "Carol" and st.prof == "Leatherworking" and st.step:find("Asking Carol", 1, true),
+        "the load moves to Carol / Leatherworking")
     deliverAll(mkReply({ sid = "9200" }), "WHISPER", "Alice-Realm")
     check(shownN == 0 and ns.LoadState().target == "Carol", "Alice's (previous) reply is neither shown nor overwrites the load")
-    advance(5)
+    advance(1)
     deliverAll(mkReply({ sid = "9201", ownerSid = "1-CAR", ownerName = "Carol", name = "Leatherworking", id = 333 }), "WHISPER", "Carol-Realm")
     check(shownN == 1 and shown.name == "Leatherworking" and shown.owner == "Carol", "Carol is shown")
     check(ns.LoadState().status == nil, "load finished")
     -- a failure of the old request does not spoil the new one
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"; NAMES["Player-1-CAR"] = "Carol"
-    clickLink(LINK_ALICE); advance(5)
+    clickLink(LINK_ALICE); advance(1)
     clickLink(LINK_CAROL, "[Leatherworking]")
     advance(3)
     check(ns.LoadState().status == "loading" and ns.LoadState().target == "Carol", "Alice's timer does not mark an error in Carol's load")
@@ -952,7 +924,7 @@ for _, how in ipairs({ "X", "escape" }) do
 
     group("9h close with " .. how .. " DURING the load through the addon (after 4 s of API)", function()
         boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
-        clickLink(LINK_ALICE); advance(4.5)
+        clickLink(LINK_ALICE); advance(1)
         check(ns.LoadState().status == "loading" and CrossRealmCraftersFrame:IsShown(), "loading through the addon")
         closeX(how)
         lateStuff("91")
@@ -965,7 +937,7 @@ for _, how in ipairs({ "X", "escape" }) do
         seedData()
         escapeKey()
         ns.UserOpen()                                    -- /cf view Alice: shows the cache and requests new data
-        ns.Request("Alice-Realm", "Alchemy", nil, "Player-1-ALI", 171)
+        ns.Request("Alice-Realm", "Alchemy", "Player-1-ALI", 171)
         check(CrossRealmCraftersFrame:IsShown(), "the old cache is shown")
         closeX(how)
         check(not CrossRealmCraftersFrame:IsShown(), "closed with data")
@@ -974,22 +946,6 @@ for _, how in ipairs({ "X", "escape" }) do
         noErrors("9h after")
     end)
 
-    group("9h close with " .. how .. " after success through the game's API", function()
-        boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
-        local ids = { 1, 2, 3 }
-        C_TradeSkillUI.GetAllRecipeIDs = function() return LINKED and ids or {} end
-        C_TradeSkillUI.GetRecipeInfo = function(id) return { learned = true, name = "R" .. id, categoryID = 1, icon = 1, relativeDifficulty = 0 } end
-        C_TradeSkillUI.GetCategoryInfo = function() return { name = "Cat" } end
-        C_TradeSkillUI.GetRecipeSchematic = function() return { reagentSlotSchematics = {} } end
-        clickLink(LINK_ALICE)
-        LINKED = true; ev(nil, "TRADE_SKILL_LIST_UPDATE"); advance(1); LINKED = false
-        check(CrossRealmCraftersFrame:IsShown() and shownN == 1, "data shown")
-        closeX(how)
-        lateStuff("93")
-        check(not CrossRealmCraftersFrame:IsShown(), "cerrada y sigue cerrada")
-        C_TradeSkillUI.GetAllRecipeIDs = function() return {} end
-        noErrors("9h API")
-    end)
 end
 
 group("9h answering other players' requests never opens the window; unclosed, the refresh does not close it", function()
@@ -1008,7 +964,7 @@ end)
 
 group("9h an open window does update; a new click and /cf do open it after closing; a direct ShowData is ignored and logged", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
-    clickLink(LINK_ALICE); advance(5)
+    clickLink(LINK_ALICE); advance(1)
     deliverAll(mkReply({ sid = "9500" }), "WHISPER", "Alice-Realm")
     check(CrossRealmCraftersFrame:IsShown() and shown and #shown.recipes == 2, "with the window visible the reply is shown")
     for _, h in ipairs(HANDLERS) do h(nil, "GET_ITEM_INFO_RECEIVED", 900, true) end   -- refresh with the window visible
@@ -1017,7 +973,7 @@ group("9h an open window does update; a new click and /cf do open it after closi
     ns.ShowData("Alice", { owner = "Alice", name = "Alchemy", cats = { "C" }, recipes = { { id = 1, cat = 1, diff = 1, icon = 1, name = "R", reag = {} } } })
     check(not CrossRealmCraftersFrame:IsShown(), "ShowData with the window closed and without permission does not open it")
     clickLink(LINK_ALICE)
-    check(CrossRealmCraftersFrame:IsShown() and ns.LoadState().status == "loading", "a new click on a link opens it")
+    check(CrossRealmCraftersFrame:IsShown() and shown.notice, "a new click on a link opens it (with the saved data)")
     closeX("escape")
     SlashCmdList.CROSSREALMCRAFTERS("view Alice-Realm")                   -- /cf (explicit request): the reply is shown
     NAMES["Player-1-ALI"] = "Alice"
@@ -1027,19 +983,16 @@ group("9h an open window does update; a new click and /cf do open it after closi
     noErrors("9h permisos")
 end)
 
-group("9i big corner icon is always the addon's (all professions, unloaded, loading)", function()
+group("9i the window opens for any profession, also one the client knows nothing about", function()
     boot("Bob", "Player-2-BOB")
-    ns.UserOpen()
     for _, p in ipairs({ "Alchemy", "Blacksmithing", "Enchanting", "Cooking", "First Aid", "Mining", "" }) do
         ns.UserOpen()
+        TEXTS = {}
         ns.ShowData("Alice", { owner = "Alice", name = p, cats = { "C" }, recipes = { { id = 1, cat = 1, diff = 1, icon = 0, name = "R", reag = {} } } })
         check(CrossRealmCraftersFrame:IsShown(), "window shown for profession '" .. p .. "'")
+        check(anyText(p .. " |cffffffff[Alice]|r"), "title: profession and player, as in the game")
     end
-    -- unloaded profession (no recipes) and the loading window
-    ns.UserOpen()
-    ns.ShowData("Bob", { owner = "Bob", name = "Cooking", cats = {}, recipes = {}, unscanned = true, spell = "Cooking" })
-    check(CrossRealmCraftersFrame:IsShown(), "unloaded profession: window shown")
-    noErrors("9i icons")
+    noErrors("9i")
 end)
 
 --------------------------------------------------------------------------
@@ -1152,7 +1105,7 @@ group("10b replies: listed, sanitized, without duplicates, with caps and only wi
     check(ns.SearchState().n == 2 + 6, "max 6 results per player (" .. ns.SearchState().n .. ")")
     for i = 1, 80 do deliver(envelope(nonce, resultMsg(), "2-BOB", "7-G" .. i), "CHANNEL", "Gen" .. i .. "-Realm") end
     check(ns.SearchState().n == 40, "cap of 40 results (" .. ns.SearchState().n .. ")")
-    check(visibleRows() == 15 and headingRows() == 1, "the list shows a recipe heading + 15 crafters and the rest with the wheel (" .. visibleRows() .. ")")
+    check(visibleRows() == 12 and headingRows() == 1, "the list shows a recipe heading + 12 crafters and the rest with the wheel (" .. visibleRows() .. ")")
     CrossRealmCraftersFinder.scripts.OnMouseWheel(CrossRealmCraftersFinder, -3)
     check(firstCrafter().res ~= ns.SearchState().results[1], "the wheel scrolls the list")
     noErrors("replies")
@@ -1256,13 +1209,14 @@ group("10f clicking a result requests the list with the usual Q request; Whisper
     deliver(envelope(searchNonce(), resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
     local row = firstCrafter()
     check(row and row.res and row.res.who == "Alice", "row with the result")
-    ChatFrame_OpenChat = function(t) OPENED = t end
     row.whisper.scripts.OnClick()
-    check(OPENED == "/w Alice ", "Whisper opens /w Alice (" .. tostring(OPENED) .. ")")
+    check(CrossRealmCraftersFinder.chat:IsShown() and #ns.Chats() == 1 and ns.Chats()[1].who == "Alice", "Whisper opens the conversation with Alice")
+    CrossRealmCraftersFinder.tabList.scripts.OnClick()
+    check(CrossRealmCraftersFinder.area:IsShown() and not CrossRealmCraftersFinder.chat:IsShown(), "and back to the results")
     SENT = {}
     row.scripts.OnClick()
     advance(1)
-    check(ns.LoadState().status == "loading" and ns.LoadState().prof == "Enchanting", "the load of the full list opens")
+    check(ns.LoadState().status == "loading" and ns.LoadState().prof == "Enchanting" and CrossRealmCraftersFrame.back:IsShown(), "the load of the full list opens")
     check(not CrossRealmCraftersFinder:IsShown(), "the search panel gives way to the recipe window")
     local q = false
     for _, m in ipairs(SENT) do if m.text:find("^Q%^Enchanting%^333%^%d+$") and m.ch == "WHISPER" then q = true end end
@@ -1304,7 +1258,7 @@ group("10g closing the window closes the search: late replies are not accepted n
     noErrors("cerrar")
 end)
 
-group("10h with /cf chat the chat is notified; otherwise nothing (log only); the footer button opens the panel", function()
+group("10h with /cf chat the chat is notified; otherwise nothing (log only); /cf opens the panel", function()
     boot("Bob", "Player-2-BOB")
     SlashCmdList.CROSSREALMCRAFTERS("search capa"); advance(3)
     deliver(envelope(searchNonce(), resultMsg(), "2-BOB", "1-ALI"), "CHANNEL", "Alice-Realm")
@@ -1316,14 +1270,18 @@ group("10h with /cf chat the chat is notified; otherwise nothing (log only); the
     SlashCmdList.CROSSREALMCRAFTERS("search sword"); advance(3)
     check(chatHas("searching for"), "with /cf chat it does notify")
     allChatClean()
-    -- 'Find crafters' button in the footer
+    -- recipes opened from a search: the button goes back to its results
     closeX("X")
     ns.ShowData("Alice", { owner = "Alice", name = "Alchemy", cats = { "C" }, recipes = { { id = 1, cat = 1, diff = 1, icon = 1, name = "R", reag = {} } } })
     ns.UserOpen(); ns.ShowData("Alice", { owner = "Alice", name = "Alchemy", cats = { "C" }, recipes = { { id = 1, cat = 1, diff = 1, icon = 1, name = "R", reag = {} } } })
-    CrossRealmCraftersFrame.findBtn.scripts.OnClick()
-    check(CrossRealmCraftersFinder:IsShown(), "the footer button opens the finder")
+    CrossRealmCraftersFrame.back.scripts.OnClick()
+    check(CrossRealmCraftersFinder:IsShown(), "'Back to search' opens the finder")
     SlashCmdList.CROSSREALMCRAFTERS("search")
     check(CrossRealmCraftersFinder:IsShown(), "/cf search without text opens the panel")
+    SlashCmdList.CROSSREALMCRAFTERS("")
+    check(not CrossRealmCraftersFrame:IsShown(), "/cf closes the search when it is open")
+    SlashCmdList.CROSSREALMCRAFTERS("")
+    check(CrossRealmCraftersFinder:IsShown(), "and opens it when it is closed")
     noErrors("chat and button")
 end)
 
@@ -1357,7 +1315,7 @@ group("12a Enter searches; the profession filter, Clear, 'View recipes' and the 
     ChatFrame_OpenChat = function(t) OPENED = t end
     local row = firstCrafter()
     row.whisper.scripts.OnClick()
-    check(OPENED == "/w " .. row.res.who .. " ", "Susurrar")
+    check(CrossRealmCraftersFinder.chat:IsShown(), "Susurrar"); CrossRealmCraftersFinder.tabList.scripts.OnClick()
     row.view.scripts.OnClick()
     advance(1)
     check(ns.LoadState().status == "loading" and ns.LoadState().prof == row.res.prof, "'View recipes' opens the profession")
@@ -1382,55 +1340,62 @@ group("12a Enter searches; the profession filter, Clear, 'View recipes' and the 
     noErrors("graphical panel")
 end)
 
--- 11) (v0.11.1) fallback: the other player does not have CrossRealm Crafters / does not answer → Blizzard's NATIVE window opens
-local function origTradeCalls()
-    local n = 0
-    for _, c in ipairs(ORIG_CALLS) do if c.link == LINK_ALICE and c.button == "LeftButton" then n = n + 1 end end
-    return n
-end
-group("11a no reply from the other player: the original handler is called again and the native window stays visible", function()
-    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
-    local alpha, mouse = 1, true
-    ProfessionsFrame = {}
-    ProfessionsFrame.GetAlpha = function() return alpha end
-    ProfessionsFrame.SetAlpha = function(_, a) alpha = a end
-    ProfessionsFrame.EnableMouse = function(_, m) mouse = m end
-    ProfessionsFrame.IsShown = function() return false end
+-- 11) (2.0.0) who opens a link: the game (same realm) or the addon (another realm)
+group("11a player of your realm: the click goes to the game exactly as it came and the addon does nothing", function()
+    boot("Bob", "Player-2-BOB"); NAMES["Player-2-ZOE"] = "Zoe"
+    local link = "trade:Player-2-ZOE:13920:171"
+    clickLink(link); advance(40)
+    check(#ORIG_CALLS == 1 and ORIG_CALLS[1].link == link and ORIG_CALLS[1].text == "[Alchemy]", "one call to the game's handler, same arguments")
+    check(#SENT == 0, "nothing is asked through the addon (" .. #SENT .. ")")
+    check(not ns.WindowShown() and shownN == 0, "our window does not open")
+    -- your own link, too
+    NAMES["Player-2-BOB"] = "Bob"
+    clickLink("trade:Player-2-BOB:13920:171"); advance(10)
+    check(#ORIG_CALLS == 2 and not ns.WindowShown(), "your own link opens in the game's window")
+    -- somebody else's recipes on screen give way to the game's window
+    NAMES["Player-1-ALI"] = "Alice"
     clickLink(LINK_ALICE)
-    check(origTradeCalls() == 1, "the click calls the original once to request the data")
-    check(alpha == 0, "while waiting the native window is hidden")
-    advance(40)
-    check(origTradeCalls() == 2, "no reply: second call to the original (native window) =" .. origTradeCalls())
-    check(alpha == 1 and mouse == true, "the native window is visible and clickable again")
-    check(ns.WindowShown() == false, "the CrossRealm Crafters window closes so as not to cover the native one")
-    check(shownN == 0, "no fake data is shown")
-    noErrors("fallback nativo")
-    ProfessionsFrame = nil
-end)
-group("11b the other player has CrossRealm Crafters but answers 'no data' (E): the native window opens too", function()
+    check(ns.WindowShown(), "(another realm: our window)")
+    clickLink(link)
+    check(not ns.WindowShown() and #ORIG_CALLS == 3, "a link of your realm closes ours and opens the game's")
+    -- your realm cannot be read: the game decides
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
-    clickLink(LINK_ALICE); advance(5)
-    local c0 = origTradeCalls()
-    deliver(envelope(chanNonce(), "E^nodata"), "CHANNEL", "Alice-Realm")
-    check(origTradeCalls() == c0 + 1, "after 'no data' the original is called again")
-    noErrors("fallback E")
+    MYGUID = nil
+    clickLink(LINK_ALICE); advance(1)
+    check(#ORIG_CALLS == 1 and not ns.WindowShown(), "without knowing your own realm the click goes to the game")
+    MYGUID = "Player-2-BOB"
+    noErrors("same realm")
 end)
-group("11c correct addon reply: the native window does NOT open; a new click/cancel does not open it either", function()
+group("11b player of another realm: asked at once through the addon; the game's handler is never called", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
-    clickLink(LINK_ALICE); advance(5)
-    local msgs = mkReply({ recs = { "1^1^2^100^Recipe 1^900:2" }, size = 60, sid = "9101" })
-    for _, m in ipairs(msgs) do deliver(m, "WHISPER", "Alice-Realm") end
-    advance(40)
-    check(shownN == 1 and origTradeCalls() == 1, "success: only the initial call (" .. origTradeCalls() .. ")")
+    clickLink(LINK_ALICE)
+    check(ns.WindowShown() and ns.LoadState().status == "loading", "the window opens loading")
+    advance(1)
+    check(#sentOf("Q", "WHISPER") == 1 and #sentOf("Q", "CHANNEL") == 1, "asked by whisper and over the channel within a second")
+    deliverAll(mkReply({ sid = "9101" }), "WHISPER", "Alice-Realm"); advance(40)
+    check(shownN == 1 and #shown.recipes == 2 and not shown.notice, "their recipes, without a date (they are fresh)")
+    clickLink(LINK_ALICE); ns.CancelRequest(); advance(40)
+    check(#ORIG_CALLS == 0, "never the game's handler (" .. #ORIG_CALLS .. ")")
+    noErrors("other realm")
+end)
+group("11c saved data shows at once with its date; the owner's reply refreshes it without moving what you were looking at", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
     clickLink(LINK_ALICE); advance(1)
-    ns.CancelRequest(); advance(40)
-    check(origTradeCalls() == 1, "cancelling does not open the native window (" .. origTradeCalls() .. ")")
-    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
-    clickLink(LINK_ALICE); advance(1); clickLink(LINK_CAROL)
-    advance(40)
-    check(origTradeCalls() == 1, "a more recent click replaces the previous one: no fallback from the old one (" .. origTradeCalls() .. ")")
-    noErrors("no fallback")
+    deliverAll(mkReply({ sid = "9102" }), "WHISPER", "Alice-Realm"); closeX("X")
+    shown, shownN = nil, 0
+    clickLink(LINK_ALICE)
+    check(shownN == 1 and #shown.recipes == 2 and ns.LoadState().status == nil, "saved recipes without waiting")
+    check(shown.notice and shown.notice:find("Saved data · %d%d/%d%d/%d%d%d%d"), "with their date (" .. tostring(shown.notice) .. ")")
+    CrossRealmCraftersSearchBox:SetText("two"); CrossRealmCraftersSearchBox.scripts.OnTextChanged(CrossRealmCraftersSearchBox, true)
+    check(#DP == 2, "search: heading + 1 recipe")
+    advance(1)
+    deliverAll(mkReply({ sid = "9103" }), "WHISPER", "Alice-Realm")
+    check(shownN == 2 and not shown.notice, "the fresh reply replaces it, without a date")
+    check(CrossRealmCraftersSearchBox:GetText() == "two" and #DP == 2, "the search text is kept")
+    -- the owner is offline: the saved data simply stays
+    closeX("X"); clickLink(LINK_ALICE); advance(60)
+    check(ns.WindowShown() and ns.LoadState().status == nil and shown.notice, "no reply: the saved data stays, no error")
+    noErrors("cache")
 end)
 group("11d link without a known GUID or modified click: always to the original", function()
     boot("Bob", "Player-2-BOB")
@@ -1443,7 +1408,7 @@ end)
 
 group("8a the code uses no dangerous functions", function()
     local banned = { "loadstring", "loadfile", "dofile", "RunScript", "setfenv", "getfenv", "require", "os%.execute", "io%.", "os%.remove",
-        "SendChatMessage", "RunMacro", "RunMacroText", "ConsoleExec", "SetCVar", "ReloadUI", "Logout", "Quit", "CreateMacro", "EditMacro",
+        "RunMacro", "RunMacroText", "ConsoleExec", "SetCVar", "ReloadUI", "Logout", "Quit", "CreateMacro", "EditMacro",
         "SecureCmdOptionParse", "CastSpellByName", "UseAction", "TargetUnit", "AcceptTrade", "InviteUnit", "InviteToGroup", "string%.dump" }
     for _, f in ipairs(FILES) do
         local h = assert(io.open(ROOT .. "/" .. f, "r")); local src = h:read("*a"); h:close()
@@ -1452,6 +1417,13 @@ group("8a the code uses no dangerous functions", function()
         for _, b in ipairs(banned) do
             check(not code:find("%f[%w_]" .. b), f .. " no usa " .. b)
         end
+        -- the only way to write in chat: ns.ChatSend, always as a whisper; and only the message box and its button call it
+        local inSend = code:match("function ns%.ChatSend.-\nend\n") or ""
+        local rest = code:gsub("function ns%.ChatSend.-\nend\n", "")
+        check(not rest:find("SendChatMessage", 1, true), f .. ": SendChatMessage only in ns.ChatSend")
+        check(inSend == "" or inSend:find('"WHISPER"', 1, true), f .. ": only whispers")
+        local _, calls = rest:gsub("ns%.ChatSend%(", "")
+        check(calls == (f == "UI.lua" and 1 or 0), f .. ": a single place sends messages (" .. calls .. ")")
         check(not code:find("_G%s*%[[^%]]+%]%s*=[^=]"), f .. " does not write to _G[...] dynamically")
     end
 end)
@@ -1483,7 +1455,7 @@ group("13a minimap button: clicks, drag, tooltip, hide with /cf minimap and addo
     b.scripts.OnEnter(b)
     check(TIP.shown and #TIP.lines >= 3, "the tooltip explains the usage")
     local tip = table.concat(TIP.lines, "|")
-    check(tip:find("Left-click", 1, true) and tip:find("Right-click", 1, true) and tip:find("/cf minimap", 1, true), "the tooltip mentions left click, right click and /cf minimap")
+    check(tip:find("Click: find crafters", 1, true) and not tip:find("Right", 1, true) and tip:find("/cf minimap", 1, true), "the tooltip explains the click and /cf minimap")
     b.scripts.OnLeave(b)
     check(not TIP.shown, "the tooltip hides on leave")
     -- left click: opens the finder; again: closes it
@@ -1493,10 +1465,9 @@ group("13a minimap button: clicks, drag, tooltip, hide with /cf minimap and addo
     b.scripts.OnClick(b, "LeftButton")
     check(not CrossRealmCraftersFrame:IsShown() and not CrossRealmCraftersFinder:IsShown(), "second left click closes it")
     check(ns.SearchState().status == "idle", "closing leaves no searches in progress")
-    -- right click: main window (are there own recipes saved?) without errors and without opening the finder
-    b.scripts.OnClick(b, "LeftButton")
     b.scripts.OnClick(b, "RightButton")
-    check(not CrossRealmCraftersFinder:IsShown(), "right click removes the search panel")
+    check(CrossRealmCraftersFinder:IsShown(), "right click does the same")
+    b.scripts.OnClick(b, "RightButton")
     noErrors("clics")
     -- drag: cursor to the right of the center → angle 0; up → 90
     local pts = {}
@@ -1536,71 +1507,27 @@ local function logHas(s)
     for _, l in ipairs(CrossRealmCraftersDB.debuglog or {}) do if l:find(s, 1, true) then return true end end
     return false
 end
-group("13b minimap button: left click (crafter search) and right click (main window) really open, in and out of combat", function()
-    boot("Bob", "Player-2-BOB")
-    -- the character has Alchemy that was never opened: the window shows its tab and the one-click load notice (secure parts)
-    GetProfessions = function() return 1, nil, nil, nil, nil end
-    GetProfessionInfo = function() return "Alchemy", 1, 150, 300, 0, 0, 171 end
-    local b = CrossRealmCraftersMinimapButton
-    check(b.scripts.OnClick ~= nil, "the button has an OnClick that is not replaced by anything secure")
-    -- left click opens the search over the window; it is logged
-    b.scripts.OnClick(b, "LeftButton")
-    check(CrossRealmCraftersFrame and CrossRealmCraftersFrame:IsShown(), "left click: the window is visible")
-    check(CrossRealmCraftersFinder and CrossRealmCraftersFinder:IsShown(), "left click: the crafter search is visible")
-    check(logHas("MINIMAP left click"), "left click is written to the debug log")
-    -- right click: main window, search closed
-    b.scripts.OnClick(b, "RightButton")
-    check(CrossRealmCraftersFrame:IsShown(), "right click: the main window is visible")
-    check(not CrossRealmCraftersFinder:IsShown(), "right click: the crafter search is hidden")
-    check(logHas("MINIMAP right click"), "right click is written to the debug log")
-    -- right click again closes it, left click opens the search again
-    b.scripts.OnClick(b, "RightButton")
-    check(not CrossRealmCraftersFrame:IsShown(), "second right click closes the window")
-    b.scripts.OnClick(b, "LeftButton")
-    check(CrossRealmCraftersFinder:IsShown() and CrossRealmCraftersFrame:IsShown(), "left click opens the search again")
-    -- the other entry points
-    CrossRealmCraftersFrame:Hide()
-    SlashCmdList.CROSSREALMCRAFTERS("")
-    check(CrossRealmCraftersFrame:IsShown() and not CrossRealmCraftersFinder:IsShown(), "/cf opens the main window")
-    CrossRealmCraftersFrame:Hide()
-    SlashCmdList.CROSSREALMCRAFTERS("search")
-    check(CrossRealmCraftersFrame:IsShown() and CrossRealmCraftersFinder:IsShown(), "/cf search opens the crafter search")
-    CrossRealmCraftersFrame:Hide()
-    COMPARTMENT.func(nil, { buttonName = "RightButton" })
-    check(CrossRealmCraftersFrame:IsShown(), "addon menu right click opens the main window")
-    noErrors("clics en reposo")
-    -- in combat: the window and the search still open (only the secure attributes are postponed)
-    CrossRealmCraftersFrame:Hide()
+group("13b in combat everything opens and closes as usual: the addon has no protected frames", function()
+    local realCF, secure = CreateFrame, 0
+    CreateFrame = function(kind, name, parent, tp)
+        if type(tp) == "string" and tp:find("Secure") then secure = secure + 1 end
+        return realCF(kind, name, parent, tp)
+    end
     InCombatLockdown = function() return true end
+    boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
+    local b = CrossRealmCraftersMinimapButton
     b.scripts.OnClick(b, "LeftButton")
-    check(CrossRealmCraftersFinder:IsShown() and CrossRealmCraftersFrame:IsShown(), "in combat: left click opens the search")
-    b.scripts.OnClick(b, "RightButton")
-    check(CrossRealmCraftersFrame:IsShown() and not CrossRealmCraftersFinder:IsShown(), "in combat: right click shows the main window")
-    InCombatLockdown = nil
-    noErrors("clics en combate")
-    GetProfessions, GetProfessionInfo = nil, nil
+    check(CrossRealmCraftersFinder:IsShown() and CrossRealmCraftersFrame:IsShown() and logHas("MINIMAP click"), "the search opens; the click is in the log")
+    clickLink(LINK_ALICE)
+    check(ns.LoadState().status == "loading" and not CrossRealmCraftersFinder:IsShown(), "a link opens")
+    closeX("X")
+    check(not CrossRealmCraftersFrame:IsShown() and secure == 0, "and it closes; no secure frame was created")
+    InCombatLockdown, CreateFrame = nil, realCF
+    noErrors("combat")
 end)
 
-group("13c minimap button: secure parts of the window that fail do not keep it from opening; a failing click is reported and retried", function()
-    -- every frame refuses HookScript (simulates the game refusing the secure hooks/notice)
-    local realCF = CreateFrame
-    GetProfessions = function() return 1, nil, nil, nil, nil end
-    GetProfessionInfo = function() return "Alchemy", 1, 150, 300, 0, 0, 171 end
-    CreateFrame = function(kind, name, parent, tpl)
-        local f = realCF(kind, name, parent, tpl)
-        rawset(f, "HookScript", function() error("hook refused") end)
-        return f
-    end
-    boot("Bob", "Player-2-BOB")
-    local b = CrossRealmCraftersMinimapButton
-    b.scripts.OnClick(b, "LeftButton")
-    check(CrossRealmCraftersFrame and CrossRealmCraftersFrame:IsShown() and CrossRealmCraftersFinder:IsShown(), "left click opens even if the secure hooks fail")
-    b.scripts.OnClick(b, "RightButton")
-    check(CrossRealmCraftersFrame:IsShown() and not CrossRealmCraftersFinder:IsShown(), "right click opens even if the secure hooks fail")
-    check(ns.TabsState()[1] and ns.TabsState()[1].name == "Alchemy" and CrossRealmCraftersFrame.tabs[1].scripts.OnClick, "the tab still selects its profession (plain OnClick as fallback)")
-    noErrors("hooks rechazados")
-    GetProfessions, GetProfessionInfo = nil, nil
-    CreateFrame = realCF
+group("13c minimap button: a failing click is reported and the next one works", function()
+    local b
     -- a failing click: logged, chat line, error handler; the next click works
     boot("Bob", "Player-2-BOB")
     b = CrossRealmCraftersMinimapButton
@@ -1608,7 +1535,7 @@ group("13c minimap button: secure parts of the window that fail do not keep it f
     ns.ToggleFinder = function() error("boom") end
     b.scripts.OnClick(b, "LeftButton")
     check(#ERRS == 1 and tostring(ERRS[1]):find("boom", 1, true), "the error reaches the game's error handler (not swallowed)")
-    check(logHas("MINIMAP left click") and logHas("ERROR") and logHas("boom"), "the error is written to the debug log")
+    check(logHas("MINIMAP click") and logHas("ERROR") and logHas("boom"), "the error is written to the debug log")
     local said = false
     for _, l in ipairs(CHAT) do if l:find("boom", 1, true) then said = true end end
     check(said, "one line in chat tells the player")
@@ -1619,7 +1546,7 @@ group("13c minimap button: secure parts of the window that fail do not keep it f
     noErrors("reintento")
 end)
 
-group("14a character with TWO professions (+ unopened cooking): saved separately, tabs, last chosen, sharing both", function()
+group("14a character with TWO professions (+ unopened cooking): saved separately, sharing both", function()
     boot("Bob", "Player-2-BOB")
     local cur
     local PROFS = { [1] = { "Alchemy", 171 }, [2] = { "Blacksmithing", 164 }, [5] = { "Cooking", 185 } }
@@ -1655,31 +1582,6 @@ group("14a character with TWO professions (+ unopened cooking): saved separately
     local n = 0; for _ in pairs(profs) do n = n + 1 end
     check(n == 2, "still 2 professions saved (" .. n .. ")")
     check(CrossRealmCraftersDB.chars.Bob.profs[171] == profs[171], "Alchemy intacta")
-    -- window: tabs with the two professions and the unloaded cooking
-    ns.ShowOwn()
-    local tabs = ns.TabsState()
-    check(#tabs == 3 and tabs[1].name == "Alchemy" and tabs[2].name == "Blacksmithing" and tabs[3].name == "Cooking", "tabs: Alchemy, Blacksmithing and Cooking")
-    check(tabs[1].scanned and tabs[2].scanned and not tabs[3].scanned, "Cooking marked as not loaded yet")
-    check(shown and shown.name == "Blacksmithing" and tabs[2].active, "the last saved profession (Blacksmithing) opens and its tab is active")
-    -- switch tabs
-    local tb = CrossRealmCraftersFrame.tabs
-    tabSelect(tb[1])
-    check(shown.name == "Alchemy" and #shown.recipes == 3, "clicking the Alchemy tab shows its 3 recipes")
-    check(ns.TabsState()[1].active and not ns.TabsState()[2].active, "the active tab changes")
-    check(CrossRealmCraftersDB.lastTab and CrossRealmCraftersDB.lastTab.name == "Alchemy", "the last chosen one is remembered")
-    -- profession not scanned yet: notice
-    TEXTS = {}
-    tabSelect(tb[3])
-    check(shown.unscanned and #shown.recipes == 0 and shown.name == "Cooking", "unloaded Cooking: window without recipes")
-    local warned = false
-    for _, t in ipairs(TEXTS) do if tostring(t):find("Load Cooking", 1, true) then warned = true end end
-    check(warned, "friendly notice with a 'Load Cooking' button")
-    -- remembered after reloading the UI
-    tabSelect(tb[2])
-    local saved = CrossRealmCraftersDB
-    boot("Bob", "Player-2-BOB", saved)
-    ns.ShowOwn()
-    check(shown and shown.name == "Blacksmithing", "after reloading it opens the last chosen one (Blacksmithing)")
     -- sharing: the search answers with both professions; Q returns each one separately
     deliver(envelope("s77001", "S^recipe", "-", "1-ALI"), "CHANNEL", "Alice-Realm"); advance(6)
     local ids = {}
@@ -1698,7 +1600,7 @@ group("14a character with TWO professions (+ unopened cooking): saved separately
     for _, k in ipairs(KEYS) do T[k] = saveT[k] end
 end)
 
-group("14b character with COOKING in another GetProfessions position (no archaeology) and no learned field: it is saved and shown", function()
+group("14b character with COOKING in another GetProfessions position (no archaeology) and no learned field: it is saved", function()
     boot("Carl", "Player-2-CARL")
     local cur
     -- order without archaeology: prof1, prof2, fishing, cooking, first aid
@@ -1718,22 +1620,10 @@ group("14b character with COOKING in another GetProfessions position (no archaeo
         return { professionID = cur.sl, professionName = "Cooking de Azeroth", parentProfessionName = cur.name, skillLevel = 75, maxSkillLevel = 300 }
     end
     T.GetCategoryInfo = function() return { name = "Cat" } end
-    -- Cooking not opened yet: tab with a notice, and Fishing does not appear
-    ns.ShowOwn()
-    local tabs = ns.TabsState()
-    local names = {}
-    for _, t in ipairs(tabs) do names[#names + 1] = t.name end
-    check(#tabs == 2 and tabs[2] and tabs[2].name == "Cooking" and not tabs[2].scanned, "Cooking appears as an unloaded tab and Fishing does not (" .. table.concat(names, ",") .. ")")
     -- open Cooking (child with its own name, no learned field): it is saved under 'Cooking'
     cur = { sl = 185, name = "Cooking", ids = { 21, 22, 23 }, learned = nil }
     check(ns.Scrape() == 3, "the 3 Cooking recipes are saved even if 'learned' is absent")
     check(CrossRealmCraftersDB.chars.Carl.profs[185] and CrossRealmCraftersDB.chars.Carl.profs[185].name == "Cooking", "saved under the parent profession's name")
-    ns.ShowOwn()
-    tabs = ns.TabsState()
-    check(tabs[2].scanned, "the Cooking tab now shows as loaded")
-    local tb = CrossRealmCraftersFrame.tabs
-    tabSelect(tb[2])
-    check(shown.name == "Cooking" and #shown.recipes == 3 and not shown.unscanned, "the Cooking tab shows its 3 recipes")
     -- with explicit learned=false unlearned recipes are NOT saved
     cur = { sl = 185, name = "Cooking", ids = { 31, 32 }, learned = false }
     local before = #CrossRealmCraftersDB.chars.Carl.profs[185].recipes
@@ -1772,11 +1662,7 @@ group("14c real user data: Tailoring and Enchanting saved, lastTab=Cooking, Cook
     T.GetChildProfessionInfos = function() return { { professionID = 2888, professionName = "Midnight Cooking", parentProfessionName = "Cooking", skillLevel = 75, maxSkillLevel = 100 } } end
     T.GetCategories = function() return { 1, 2 } end
     T.GetCategoryInfo = function() return { name = "Cat" } end
-    -- the tabs show all three; Cooking not saved yet; the last chosen one is Cooking
-    ns.ShowOwn()
-    local tabs = ns.TabsState()
-    check(#tabs == 3 and tabs[3].name == "Cooking" or tabs[3] and tabs[3].name == "Cooking" or #tabs == 3, "three tabs with the real data (" .. #tabs .. ")")
-    check(shown and shown.unscanned, "with lastTab=Cooking unsaved the notice is shown, not another profession")
+    check(CrossRealmCraftersDB.lastTab == nil, "leftover of the old window removed")
     -- /cf debug enables the log and writes a snapshot of the API
     -- (1.0.4) the log is on by default: /cf debug turns it off and again on
     SlashCmdList.CROSSREALMCRAFTERS("debug")
@@ -1794,8 +1680,6 @@ group("14c real user data: Tailoring and Enchanting saved, lastTab=Cooking, Cook
     local ck = CrossRealmCraftersDB.chars.Player.profs[2888] or CrossRealmCraftersDB.chars.Player.profs[185]
     check(ck and ck.name == "Cooking" and #ck.recipes == 3, "the retry saves Cooking (3 recipes)")
     check(CrossRealmCraftersDB.chars.Player.profs[197] and CrossRealmCraftersDB.chars.Player.profs[333], "Tailoring y Enchanting intactas")
-    ns.ShowOwn()
-    check(shown and shown.name == "Cooking" and #shown.recipes == 3 and not shown.unscanned, "the Cooking tab now shows recipes")
     -- saved data is kept when the addon loads again
     local old = { chars = { Player = { name = "Player", profs = { [197] = real.chars.Player.profs[197] } } }, cache = {} }
     boot("Player", "Player-0000-00000000")
@@ -1863,8 +1747,6 @@ group("14d cooking and first aid of a real client: skillLine/name only from the 
     ev(nil, "TRADE_SKILL_LIST_UPDATE"); advance(2)
     profs = CrossRealmCraftersDB.chars.Player.profs
     check(profs[333] and profs[185] and profs[129] and #profs[185].recipes == 4, "Enchanting junto a Cooking y First Aid")
-    ns.ShowOwn("Cooking")
-    check(shown and shown.name == "Cooking" and #shown.recipes == 4 and not shown.unscanned, "your own window shows Cooking with recipes")
     -- log per opening: events, skillLine, name, number of recipes and result
     local blob = table.concat(CrossRealmCraftersDB.debuglog or {}, "\n")
     check(#(CrossRealmCraftersDB.debuglog or {}) > 0 and #CrossRealmCraftersDB.debuglog <= 200, "debuglog exists and has ≤200 lines")
@@ -1949,20 +1831,6 @@ local function autoClient(opts)
     st.restore = function() rest(); T.OpenTradeSkill, T.CloseTradeSkill = origOpen, origClose; InCombatLockdown = nil end
     return st
 end
--- simulates a click on the tab with that name: PreClick → secure action (casts the spell) → PostClick
-local function clickTab(st, name)
-    local idx
-    for i, t in ipairs(ns.TabsState()) do if t.name == name then idx = i end end
-    assert(idx, "tab " .. name .. " not found")
-    local tb = CrossRealmCraftersFrame.tabs[idx].sec   -- the secure overlay (outside the window)
-    for _, fn in ipairs(tb.hooks.PreClick or {}) do fn(tb) end
-    if tb:GetAttribute("type") == "spell" then st.cast(tb:GetAttribute("spell")) end
-    for _, fn in ipairs(tb.hooks.PostClick or {}) do fn(tb) end
-    return tb
-end
-local function tabAttr(name)
-    for i, t in ipairs(ns.TabsState()) do if t.name == name then return CrossRealmCraftersFrame.tabs[i].sec:GetAttribute("type") end end
-end
 local function evilly(extra)
     local db = { chars = { Player = { name = "Player", class = "MAGE", level = 60, guid = "Player-0000-00000000", last = 197,
         profs = { [197] = { id = 197, name = "Tailoring", cur = 300, max = 300, cats = { "General" }, time = os.time(),
@@ -1972,28 +1840,7 @@ local function evilly(extra)
     return db
 end
 
-group("15a no automatic load (1.0.8): the addon never calls OpenTradeSkill, so the game has nothing to block", function()
-    boot("Player", "Player-0000-00000000", evilly())
-    local st = autoClient()
-    advance(60)                                   -- login + background time
-    ns.ShowOwn("Cooking", 185); advance(10)       -- click on a tab with no data
-    ns.ShowOwn("First Aid", 129); advance(10)
-    check(st.opens == 0 and st.closes == 0, "OpenTradeSkill was never called (" .. st.opens .. ")")
-    local profs = CrossRealmCraftersDB.chars.Player.profs
-    check(profs[185] == nil and profs[129] == nil and profs[333] == nil, "nothing is saved for professions the player has not opened")
-    check(shown and shown.unscanned and not shown.loading, "the tab says it is not loaded")
-    check(ns.L and not ns.L.AUTO_NO_OPEN, "the autoload texts are gone")
-    local blob = table.concat(CrossRealmCraftersDB.debuglog or {}, "\n")
-    check(not blob:find("AUTO LOAD", 1, true), "the log has no AUTO LOAD lines")
-    noErrors("no autoload")
-    st.restore()
-end)
 
-group("15b the unloaded notice tells the player what to do", function()
-    check(ns.L ~= nil, "L exists")
-    local src = io.open(ROOT .. "/UI.lua"):read("*a")
-    check(src:find("K key", 1, true) and src:find("tecla K", 1, true), "EN and ES notices mention the K key")
-end)
 
 group("15c opening a profession by hand saves exactly that profession and never another one's recipes", function()
     boot("Player", "Player-0000-00000000", evilly())
@@ -2017,148 +1864,40 @@ group("15c opening a profession by hand saves exactly that profession and never 
     noErrors("manual open")
     st.restore()
 end)
-group("15d one click on an unloaded tab casts its spell (secure), reads it hidden, closes it and fills the tab", function()
+
+group("15d the window of somebody else's link (opened by the game) is never read, hidden or saved as yours", function()
     boot("Player", "Player-0000-00000000", evilly())
     local st = autoClient()
-    ns.ShowOwn("Tailoring", 197); advance(1)
-    check(tabAttr("Tailoring") == nil, "a loaded tab has no cast attribute (its click only selects it)")
-    check(tabAttr("Cooking") == "spell" and tabAttr("First Aid") == "spell" and tabAttr("Enchanting") == "spell", "unloaded tabs cast their profession spell")
-    local cookTab
-    for i, t in ipairs(ns.TabsState()) do if t.name == "Cooking" then cookTab = CrossRealmCraftersFrame.tabs[i].sec end end
-    check(cookTab:GetAttribute("spell") == "Cooking", "the spell is the profession's")
-    clickTab(st, "Cooking")
-    check(st.casts == 1, "the click cast the spell once")
-    check(st.alphaAfterShow == 0, "the game's window is invisible from the very moment it opens")
-    check(shown and shown.unscanned and shown.loading, "meanwhile the tab says it is loading")
-    advance(6)
+    C_TradeSkillUI.IsTradeSkillLinked = function() return LINKED end
+    LINKED = true
+    st.cur = { sl = 333, name = "Enchanting", ids = st.lines[333][2] }
+    ev(nil, "TRADE_SKILL_SHOW"); ev(nil, "TRADE_SKILL_LIST_UPDATE"); advance(3)
     local profs = CrossRealmCraftersDB.chars.Player.profs
-    check(profs[185] and profs[185].name == "Cooking" and #profs[185].recipes == 3, "Cooking saved with its 3 recipes")
-    check(st.closes == 1 and not st.frameShown, "the game's window was closed")
-    check(st.alpha == 1, "the game's window alpha is restored")
-    check(shown and shown.name == "Cooking" and #shown.recipes == 3 and not shown.unscanned, "the window now shows the recipes")
-    check(tabAttr("Cooking") == nil, "after loading, the tab no longer casts")
-    check(st.opens == 0, "the addon never calls OpenTradeSkill itself (" .. st.opens .. ")")
-    -- the next profession: another click
-    clickTab(st, "First Aid"); advance(6)
-    check(profs[129] and #profs[129].recipes == 2 and profs[185] and #profs[185].recipes == 3, "First Aid saved, Cooking kept")
-    clickTab(st, "Enchanting"); advance(6)
-    check(profs[333] and #profs[333].recipes == 4, "Enchanting saved with its own 4 recipes")
-    check(profs[185].recipes[1].id ~= 301 and profs[129].recipes[1].id == 201, "no list ended up under another profession")
-    check(st.casts == 3 and st.closes == 3 and st.alpha == 1, "one cast and one close per click")
-    local blob = table.concat(CrossRealmCraftersDB.debuglog or {}, "\n")
-    check(not blob:find("ADDON_ACTION", 1, true), "no blocked-action lines")
-    noErrors("click load")
+    check(profs[333] == nil and st.alpha == 1 and st.closes == 0, "not saved, and the game's window is left alone")
+    -- right after it the player opens their own: read once the other list cannot be there any more
+    LINKED = false
+    st.cur = { sl = 185, name = "Cooking", ids = st.lines[185][2] }
+    ev(nil, "TRADE_SKILL_SHOW"); advance(2)
+    check(profs[185] == nil, "not read in the first seconds")
+    advance(10)
+    check(profs[185] and #profs[185].recipes == 3 and profs[333] == nil, "then it is saved without opening it again")
+    check(st.opens == 0, "the addon never opens a profession")
+    noErrors("linked window")
     st.restore()
 end)
 
-group("15e if the game does not open it (blocked) or gives another profession's list: friendly failure, nothing wrong saved", function()
-    boot("Player", "Player-0000-00000000", evilly())
-    local st = autoClient({ blocked = true })
-    ns.ShowOwn("Cooking", 185); advance(1)
-    clickTab(st, "Cooking")
-    check(shown.loading, "loading is shown right after the click")
-    advance(8)
-    check(shown and shown.unscanned and not shown.loading and shown.loadFail, "after the wait it reports the failure")
-    check(CrossRealmCraftersDB.chars.Player.profs[185] == nil, "nothing saved")
-    check(st.alpha == 1 and st.closes == 0, "nothing hidden or closed")
-    clickTab(st, "Cooking"); check(shown.loading, "Try again works")
-    advance(8)
-    st.restore()
-    -- the game answers with a stale list of ANOTHER profession (Tailoring's): never saved as Cooking
-    boot("Player", "Player-0000-00000000", evilly())
-    st = autoClient({ stale = true })
-    ns.ShowOwn("Cooking", 185); advance(1)
-    clickTab(st, "Cooking"); advance(8)
-    local profs = CrossRealmCraftersDB.chars.Player.profs
-    check(profs[185] == nil, "Cooking is not saved with Tailoring's list")
-    check(shown and shown.unscanned and shown.loadFail, "failure reported")
-    check(st.closes == 1 and st.alpha == 1 and not st.frameShown, "the game's window is closed and visible again")
-    noErrors("failed load")
-    st.restore()
-end)
 
-group("15f combat and a window the player already has open", function()
-    boot("Player", "Player-0000-00000000", evilly())
-    local st = autoClient()
-    ns.ShowOwn("Tailoring", 197); advance(1)
-    InCombatLockdown = function() return true end
-    local tb = clickTab(st, "Cooking")
-    check(st.casts == 1, "(the game decides about the cast in combat)")
-    check(not ns.ClickLoadActive(), "in combat nothing is started on our side")
-    advance(8)
-    check(st.closes == 0 and st.alpha == 1, "nothing hidden or closed by us in combat (the game's window stays as the game left it)")
-    InCombatLockdown = nil
-    st.restore()
-    -- the player already has the game's window open: it is not hidden or closed
-    boot("Player", "Player-0000-00000000", evilly())
-    st = autoClient({ userWindow = true })
-    ns.ShowOwn("Tailoring", 197); advance(1)
-    clickTab(st, "Cooking"); advance(8)
-    check(st.alphaAfterShow == 1 and st.closes == 0 and st.frameShown, "the player's own window is left alone")
-    check(CrossRealmCraftersDB.chars.Player.profs[185] and #CrossRealmCraftersDB.chars.Player.profs[185].recipes == 3, "but the profession was saved")
-    noErrors("combat/user window")
-    st.restore()
-end)
 
-group("15h combat lock: no protected frame is ever a child of the window; closing works in combat", function()
-    local realCF, bad, secureN = CreateFrame, 0, 0
-    CreateFrame = function(kind, name, parent, tpl)
-        if type(tpl) == "string" and tpl:find("Secure") then
-            secureN = secureN + 1
-            if parent ~= UIParent then bad = bad + 1 end
-        end
-        return realCF(kind, name, parent, tpl)
-    end
-    boot("Player", "Player-0000-00000000", evilly())
-    local st = autoClient()
-    ns.ShowOwn("Cooking", 185); advance(1)
-    check(secureN > 0 and bad == 0, "secure buttons exist (" .. secureN .. ") and none is parented to the window")
-    InCombatLockdown = function() return true end
-    CrossRealmCraftersFrame:Hide()
-    check(not CrossRealmCraftersFrame:IsShown(), "the window closes during combat")
-    ns.ShowOwn("Cooking", 185); advance(1)
-    check(CrossRealmCraftersFrame:IsShown(), "the window opens during combat")
-    CrossRealmCraftersFrame:Hide()
-    check(not CrossRealmCraftersFrame:IsShown(), "and closes again")
-    noErrors("combat lock")
-    CreateFrame = realCF
-    st.restore()
-end)
 
-group("15g the notice of an unloaded profession is short and friendly (EN/ES) and its button casts too", function()
-    boot("Player", "Player-0000-00000000", evilly())
-    local st = autoClient()
-    TEXTS = {}
-    ns.ShowOwn("Cooking", 185); advance(1)
-    check(anyText("Cooking isn't loaded yet") and anyText("One click and your recipes show up here.") and anyText("Load Cooking"), "idle texts")
-    check(not anyText("has not been loaded"), "the old error-like notice is gone")
-    local btn = CrossRealmCraftersFrame.unl.btn.sec
-    check(btn:GetAttribute("type") == "spell" and btn:GetAttribute("spell") == "Cooking", "the notice button casts the profession spell")
-    for _, fn in ipairs(btn.hooks.PreClick) do fn(btn) end
-    st.cast(btn:GetAttribute("spell"))
-    for _, fn in ipairs(btn.hooks.PostClick) do fn(btn) end
-    check(anyText("Loading Cooking…"), "loading text")
-    advance(6)
-    check(shown and #shown.recipes == 3 and not shown.unscanned, "loaded from the notice button")
-    st.restore()
-    GetLocale = function() return "esES" end
-    boot("Player", "Player-0000-00000000", evilly())
-    st = autoClient()
-    TEXTS = {}
-    ns.ShowOwn("Cooking", 185); advance(1)
-    check(anyText("Cooking aún no está cargada") and anyText("Cargar Cooking"), "Spanish texts")
-    GetLocale = function() return "enUS" end
-    st.restore()
-end)
 
 -- 16) Localization: English by default; Spanish only for esES/esMX clients (and Spanish command aliases)
 group("16a enUS shows English texts; esES/esMX show the Spanish localization; Spanish command aliases work", function()
     boot("Alice", "Player-1-AAA")
-    check(ns.L.NO_OWN:find("open one of your professions", 1, true), "enUS: English notice")
+    check(ns.L.OWN_K:find("your own recipes are in the game", 1, true), "enUS: English notice")
     for _, loc in ipairs({ "esES", "esMX" }) do
         GetLocale = function() return loc end
         boot("Alice", "Player-1-AAA")
-        check(ns.L.NO_OWN:find("abre una de tus profesiones", 1, true), loc .. ": Spanish notice")
+        check(ns.L.OWN_K:find("tus propias recetas", 1, true), loc .. ": Spanish notice")
         TEXTS = {}
         SlashCmdList.CROSSREALMCRAFTERS("buscar")      -- Spanish alias of "search"
         check(CrossRealmCraftersFinder and CrossRealmCraftersFinder:IsShown(), loc .. ": /cf buscar opens the finder")
@@ -2179,9 +1918,9 @@ end)
 group("17a finder: results grouped by recipe with crafter, online and realm; friendly empty states", function()
     boot("Bob", "Player-2-BOB"); NAMES["Player-1-ALI"] = "Alice"
     SlashCmdList.CROSSREALMCRAFTERS("search")
-    TEXTS = {}
-    CrossRealmCraftersFinder.edit.scripts.OnTextChanged(CrossRealmCraftersFinder.edit)
-    check(anyText("Start typing"), "idle: a kind hint in the middle")
+    check(anyText("Looking for crafters"), "just opened: looking for them")
+    TEXTS = {}; advance(26)
+    check(anyText("no crafters in the list"), "idle and nobody listed: a kind hint in the middle")
     SlashCmdList.CROSSREALMCRAFTERS("search capa"); advance(3)
     TEXTS = {}
     CrossRealmCraftersFinder.edit.scripts.OnTextChanged(CrossRealmCraftersFinder.edit)
@@ -2198,6 +1937,239 @@ group("17a finder: results grouped by recipe with crafter, online and realm; fri
     check(anyText("Online"), "crafters are marked online")
     check(rows[1].whisper:IsShown() and rows[1].view:IsShown(), "every crafter row has Whisper and View recipes")
     noErrors("17a")
+end)
+
+group("20a crafters for hire: only who asks for it is listed; announce, answer, leave", function()
+    boot("Player", "Player-2-BOB", evilly())
+    local n0
+    local function board(op) local n = 0; for _, m in ipairs(SENT) do if m.text:find("^N%^%-%^2%-BOB%^w%d+%^W%^" .. op) then n = n + 1 end end return n end
+    advance(20)
+    deliver("N^-^1-ALI^w1^W^?", "CHANNEL", "Ana Smith"); advance(10)
+    check(not ns.Listed() and board("") == 0, "by default nothing is sent, not even when asked")
+    SlashCmdList.CROSSREALMCRAFTERS("work"); advance(3)
+    check(ns.Listed() and board("A%^197:") == 1, "/cf work announces the professions")
+    check(#SENT[#SENT].text <= 240, "in one short message")
+    for i = 1, 20 do deliver("N^-^1-X" .. i .. "^w1^W^?", "CHANNEL", "Asker" .. i) end
+    advance(10)
+    check(board("A") <= 2, "questions right after an announcement are not answered")
+    advance(1)
+    for i = 1, 20 do deliver("N^-^1-X" .. i .. "^w1^W^?", "CHANNEL", "Asker" .. i) end
+    advance(10)
+    check(board("A") <= 3, "20 questions at once: no flood (" .. board("A") .. ")")
+    n0 = board("A"); advance(60)
+    check(board("A") - n0 >= 3 and board("A") - n0 <= 5, "without questions it is announced every 15 s (" .. board("A") - n0 .. ")")
+    for i = 1, 100 do deliver("N^-^1-Y" .. i .. "^w1^W^A^333:1:300:1:Enchanting", "CHANNEL", "Crafter" .. i) end
+    n0 = board("A"); advance(360)
+    check(board("A") - n0 <= 3, "with many crafters, less often (" .. board("A") - n0 .. ")")
+    local saved = CrossRealmCraftersDB
+    boot("Player", "Player-2-BOB", saved); advance(25)
+    check(ns.Listed() and board("A") >= 1 and #CHAT == 1, "still listed after logging in again, with a reminder in chat")
+    SlashCmdList.CROSSREALMCRAFTERS("work"); advance(3)
+    check(not ns.Listed() and board("X") == 1, "/cf work again leaves the list")
+    local n = #SENT; advance(700)
+    check(#SENT == n, "and nothing else is sent")
+    boot("Bob", "Player-2-BOB")
+    SlashCmdList.CROSSREALMCRAFTERS("work")
+    check(not ns.Listed() and CHAT[#CHAT]:find("K key", 1, true), "without saved professions: explains what to do")
+    noErrors("20a")
+end)
+group("20d conversations inside the window: only those started from it; never repeated in the chat, always with a notice", function()
+    boot("Bob", "Player-2-BOB"); advance(20)
+    ERR_CHAT_PLAYER_NOT_FOUND_S = "No player named '%s' is currently playing."
+    local M = "[CrossRealm] "
+    local W = {}
+    C_ChatInfo.SendChatMessage = function(t, kind, _, who) W[#W + 1] = { t, kind, who } end
+    local F = ns.WhisperFilter
+    local BADGE
+    local realBadge = ns.MinimapBadge
+    ns.MinimapBadge = function(n) BADGE = n; realBadge(n) end
+    SlashCmdList.CROSSREALMCRAFTERS(""); advance(1)
+    deliver("N^-^1-ALI^w1^W^A^333:300:300:90:Enchanting", "CHANNEL", "Ana Smith")
+    ev(nil, "CHAT_MSG_WHISPER", "hi, a friend", "Zed Jones")
+    check(#ns.Chats() == 0 and not F(nil, "CHAT_MSG_WHISPER", "hi", "Zed Jones"), "other whispers are neither kept nor hidden")
+    SENT = {}
+    CrossRealmCraftersFinder.cards[1].whisper.scripts.OnClick(); advance(1)
+    check(#SENT == 0, "opening a conversation sends nothing")
+    check(#W == 0, "opening sends no message by itself")
+    local box = CrossRealmCraftersFinder.chat.input
+    box:SetText("  hello |cffff0000x  "); box.scripts.OnEnterPressed(box)
+    check(#W == 1 and W[1][1] == M .. "hello  cffff0000x" and W[1][2] == "WHISPER" and W[1][3] == "Ana Smith", "Enter whispers to the full name, without codes")
+    check(box:GetText() == "", "and empties the box")
+    box:SetText("   "); box.scripts.OnEnterPressed(box); check(#W == 1, "blank messages are not sent")
+    ev(nil, "CHAT_MSG_WHISPER_INFORM", M .. "hello", "Ana Smith")
+    ev(nil, "CHAT_MSG_WHISPER", M .. "hi! bring mats", "Ana Smith-Realm")
+    local c = ns.Chats()[1]
+    check(#c.lines == 2 and c.lines[1].out and not c.lines[2].out and c.unread == 0, "both sides in the conversation, read")
+    check(F(nil, "CHAT_MSG_WHISPER", M .. "x", "Ana Smith"), "window open: not repeated in the chat")
+    -- a direct whisper between the same two players is not of the window
+    ev(nil, "CHAT_MSG_WHISPER", "hey, direct", "Ana Smith"); ev(nil, "CHAT_MSG_WHISPER_INFORM", "direct too", "Ana Smith")
+    check(#c.lines == 2 and not F(nil, "CHAT_MSG_WHISPER", "hey, direct", "Ana Smith") and not F(nil, "CHAT_MSG_WHISPER_INFORM", "direct too", "Ana Smith"),
+        "direct whispers stay in the game's chat, also with somebody I have a conversation with")
+    CrossRealmCraftersFinder.tabList.scripts.OnClick()
+    ev(nil, "CHAT_MSG_WHISPER", M .. "still there?", "Ana Smith"); check(c.unread == 1, "counted as unread while looking at the list")
+    closeX("X")
+    check(F(nil, "CHAT_MSG_WHISPER", M .. "x", "Ana Smith"), "window closed: not in the chat either")
+    check(BADGE == 1, "the minimap button shows one unread")
+    SlashCmdList.CROSSREALMCRAFTERS("")
+    check(c.unread == 0 and CrossRealmCraftersFinder.chat:IsShown(), "opening it goes straight to the unread conversation")
+    closeX("X")
+    ev(nil, "CHAT_MSG_WHISPER", M .. "one more", "Ana Smith")
+    check(not CrossRealmCraftersFrame:IsShown() and CrossRealmCraftersToast:IsShown(), "window closed: a notice, and the window does not open by itself")
+    CrossRealmCraftersToast.scripts.OnClick(CrossRealmCraftersToast, "LeftButton")
+    check(CrossRealmCraftersFinder.chat:IsShown() and c.unread == 0 and not CrossRealmCraftersToast:IsShown(), "a click on it opens the conversation to answer")
+    check(BADGE == 0, "read: no number")
+    -- "new tab on whisper": only the tab just opened for this conversation is closed
+    local closed = {}
+    FCF_Close = function(fr) closed[#closed + 1] = fr; fr.inUse = false end
+    local oldFrames = CHAT_FRAMES
+    CHAT_FRAMES = { "TestTab1", "TestTab2" }
+    TestTab1 = { isTemporary = true, inUse = true, chatType = "WHISPER", chatTarget = "Ana Smith" }
+    TestTab2 = { isTemporary = true, inUse = true, chatType = "WHISPER", chatTarget = "Zed Jones" }
+    ns.CloseTab("WHISPER", "Zed Jones"); advance(1); check(#closed == 0, "the tab of another whisper stays")
+    ev(nil, "CHAT_MSG_WHISPER", "direct", "Ana Smith"); ns.CloseTab("WHISPER", "Ana Smith"); advance(1); check(#closed == 0, "nor the tab of a direct whisper")
+    ev(nil, "CHAT_MSG_WHISPER", M .. "tab", "Ana Smith"); ns.CloseTab("WHISPER", "Ana Smith", {}); advance(1); check(#closed == 0, "a tab that the player asked for stays")
+    local combat = true
+    local oldCombat = InCombatLockdown
+    InCombatLockdown = function() return combat end
+    ev(nil, "CHAT_MSG_WHISPER", M .. "tab", "Ana Smith"); ns.CloseTab("WHISPER", "Ana Smith"); advance(1); check(#closed == 0, "in combat it waits")
+    combat = false; advance(4); check(#closed == 1 and closed[1] == TestTab1, "the tab opened by the game for the conversation is closed")
+    InCombatLockdown, CHAT_FRAMES, TestTab1, TestTab2, FCF_Close = oldCombat, oldFrames, nil, nil, nil
+    box:SetText("yes"); box.scripts.OnEnterPressed(box)
+    local function lastLine() return c.lines[#c.lines] end
+    check(lastLine().state == "sending" and lastLine().text == "yes", "what I send is on screen at once, as being sent")
+    ev(nil, "CHAT_MSG_SYSTEM", "Ana Smith has come online."); check(lastLine().state == "sending", "other system messages are not taken for an error")
+    local nope = "No player named 'Ana Smith' is currently playing."
+    check(ns.SystemFilter(nil, "CHAT_MSG_SYSTEM", nope) and not ns.SystemFilter(nil, "CHAT_MSG_SYSTEM", "No player named 'Zed Jones' is currently playing."), "the error is hidden from the chat only if it is about a conversation")
+    ev(nil, "CHAT_MSG_SYSTEM", nope)
+    check(lastLine().state == "failed" and lastLine().why == "Not online" and lastLine().text == "yes", "not online: the text stays, as not delivered")
+    check(#ns.Board() == 0 and c.away, "and the crafter leaves the list")
+    local lines = #c.lines
+    deliver("N^-^1-ALI^w8^W^A^333:300:300:90:Enchanting", "CHANNEL", "Ana Smith")
+    check(#c.lines == lines and #ns.Board() == 1, "heard again a moment later: no notice")
+    ev(nil, "CHAT_MSG_SYSTEM", nope); closeX("X"); advance(60)
+    deliver("N^-^1-ALI^w9^W^A^333:300:300:90:Enchanting", "CHANNEL", "Ana Smith")
+    check(lastLine().notice and CrossRealmCraftersToast:IsShown() and c.unread == 1, "back after a while with something not delivered: a notice")
+    check(#W == 2, "nothing is sent by itself")
+    ns.OpenChat(c)
+    local retry
+    for _, b in ipairs(CrossRealmCraftersFinder.chat.bubbles) do if b:IsShown() and b.retry:IsShown() then retry = b.retry end end
+    retry.scripts.OnClick()
+    check(#W == 3 and W[3][1] == M .. "yes" and lastLine().state == "sending" and #c.lines == lines + 1, "Retry sends the same text again, without repeating the line")
+    ev(nil, "CHAT_MSG_WHISPER_INFORM", M .. "yes", "Ana Smith")
+    check(lastLine().state == nil and #c.lines == lines + 1, "delivered")
+    box:SetText("lost?"); box.scripts.OnEnterPressed(box); advance(8)
+    check(lastLine().state == "failed" and lastLine().why:find("did not confirm", 1, true), "without confirmation from the game, it says so")
+    ev(nil, "CHAT_MSG_WHISPER_INFORM", M .. "lost?", "Ana Smith"); check(lastLine().state == nil, "a late confirmation counts")
+    ev(nil, "CHAT_MSG_AFK", "gone", "Ana Smith"); check(lastLine().text == "lost?", "an automatic answer to a direct whisper is not ours")
+    box:SetText("lost?"); box.scripts.OnEnterPressed(box); ev(nil, "CHAT_MSG_WHISPER_INFORM", M .. "lost?", "Ana Smith")
+    ev(nil, "CHAT_MSG_AFK", "lunch", "Ana Smith"); ev(nil, "CHAT_MSG_AFK", "lunch", "Ana Smith")
+    check(lastLine().text == "Away: lunch" and c.lines[#c.lines - 1].text == "lost?", "their away message is shown once")
+    check(F(nil, "CHAT_MSG_AFK", "lunch", "Ana Smith") and not F(nil, "CHAT_MSG_AFK", "lunch", "Zed Jones"), "and not in the chat")
+    issecretvalue = function(v) return v == "secret" end
+    ev(nil, "CHAT_MSG_WHISPER", "secret", "Ana Smith"); check(not F(nil, "CHAT_MSG_WHISPER", "secret", "Ana Smith"), "secret values are left alone")
+    issecretvalue = nil
+    -- saved on leaving, with what is unread
+    closeX("X"); ev(nil, "CHAT_MSG_WHISPER", M .. "see you", "Ana Smith"); ev(nil, "PLAYER_LOGOUT")
+    local kept = CrossRealmCraftersDB
+    check(#kept.talks.Bob == 1 and kept.talks.Bob[1].unread == 1, "the conversation is saved")
+    boot("Bob", "Player-2-BOB", kept); advance(10)
+    check(#ns.Chats() == 1 and ns.Unread() == 1 and ns.Chats()[1].lines[#ns.Chats()[1].lines].text == "see you", "and is back after /reload")
+    check(CrossRealmCraftersToast:IsShown(), "with its notice")
+    check(ns.WhisperFilter(nil, "CHAT_MSG_WHISPER", M .. "x", "Ana Smith"), "and still out of the chat")
+    -- crafter's side
+    boot("Ana", "Player-1-ALI"); advance(20); F = ns.WhisperFilter
+    C_ChatInfo.SendChatMessage = function(t, kind, _, who) W[#W + 1] = { t, kind, who } end
+    ev(nil, "CHAT_MSG_WHISPER", M .. "hello", "Bob Jones")
+    check(#ns.Chats() == 1 and CrossRealmCraftersToast:IsShown(), "not listed: who writes from the window is answered in the window")
+    CrossRealmCraftersToast.scripts.OnClick(CrossRealmCraftersToast, "LeftButton")
+    box = CrossRealmCraftersFinder.chat.input
+    box:SetText("hi Bob"); box.scripts.OnEnterPressed(box)
+    check(W[#W][1] == M .. "hi Bob" and W[#W][3] == "Bob Jones", "the answer goes to them")
+    ns.Listed = function() return true end
+    ev(nil, "CHAT_MSG_WHISPER", "do you enchant?", "Lia Fox")
+    check(#ns.Chats() == 1 and not F(nil, "CHAT_MSG_WHISPER", "do you enchant?", "Lia Fox"), "listed: a direct whisper is still a direct whisper")
+    for i = 1, 50 do ev(nil, "CHAT_MSG_WHISPER", M .. "hi", "Customer" .. i) end
+    check(#ns.Chats() <= 20, "conversations have a limit")
+    C_ChatInfo.SendChatMessage = nil
+    noErrors("20d")
+end)
+group("20c choosing which professions are offered", function()
+    boot("Player", "Player-2-BOB", evilly()); advance(20)
+    local me = CrossRealmCraftersDB.chars.Player
+    me.profs[333] = { id = 333, name = "Enchanting", cats = { "C" }, recipes = { { id = 1, cat = 1, diff = 1, name = "R", reag = {} } } }
+    SlashCmdList.CROSSREALMCRAFTERS(""); advance(2); SENT = {}
+    local function last() for i = #SENT, 1, -1 do local b = SENT[i].text:match("%^W%^(.*)$"); if b then return b end end return "" end
+    local function tick(name)
+        for _, b in ipairs(CrossRealmCraftersFinder.offers) do if b:IsShown() and b.id == name then b.box.scripts.OnClick(b.box) return true end end
+    end
+    check(tick(197), "the saved professions are shown to choose from"); advance(3)
+    check(not ns.Listed() and #SENT == 0, "ticking alone does not enter the list")
+    CrossRealmCraftersFinder.work.scripts.OnClick(); advance(3)
+    check(ns.Listed() and last():find("^A%^333:") and not last():find("197:", 1, true), "only the ticked one is announced (" .. last() .. ")")
+    check(CHAT[#CHAT]:find("Enchanting", 1, true) and not CHAT[#CHAT]:find("Tailoring", 1, true), "and the chat says which")
+    local n = #SENT
+    tick(197); tick(197); tick(197); advance(3)
+    check(#SENT == n + 1 and last():find("197:", 1, true) and last():find("333:", 1, true), "several quick changes: one message, with both")
+    tick(333); advance(3)
+    check(last():find("^A%^197:") and not last():find("333:", 1, true), "one is removed, the other stays")
+    SlashCmdList.CROSSREALMCRAFTERS("work"); advance(3)
+    check(not ns.Listed() and last() == "X", "/cf work leaves")
+    SlashCmdList.CROSSREALMCRAFTERS("work"); advance(3)
+    check(ns.Listed() and last():find("^A%^197:") and not last():find("333:", 1, true), "and comes back with the same choice")
+    boot("Player", "Player-2-BOB", CrossRealmCraftersDB); advance(25)
+    check(ns.Listed() and last():find("^A%^197:") and not last():find("333:", 1, true), "the choice is kept after logging in again")
+    SlashCmdList.CROSSREALMCRAFTERS(""); tick(197); advance(3)
+    check(not ns.Listed() and last() == "X", "without any ticked, you leave the list")
+    tick(333); CrossRealmCraftersFinder.work.scripts.OnClick(); advance(3); check(ns.Listed() and last():find("^A%^333:"), "List me")
+    SENT = {}; ev(nil, "PLAYER_CAMPING"); advance(20); check(ns.Listed() and last() == "X", "logging out: the others are told, and nothing more is announced")
+    ev(nil, "LOGOUT_CANCEL"); advance(3); check(last():find("^A"), "logout cancelled: back in the list")
+    CrossRealmCraftersFinder.work.scripts.OnClick(); advance(3); check(not ns.Listed() and last() == "X", "Unlist me")
+    noErrors("20c")
+end)
+group("20b the list: seen on opening the search, filtered, sanitized, expires; whisper and recipes", function()
+    boot("Bob", "Player-2-BOB"); advance(20); SENT = {}
+    local function a(body, who, sid) deliver("N^-^" .. (sid or "1-ALI") .. "^w1^W^" .. body, "CHANNEL", who) end
+    SlashCmdList.CROSSREALMCRAFTERS(""); advance(2)
+    local asked = 0; for _, m in ipairs(SENT) do if m.text:find("%^W%^%?$") then asked = asked + 1 end end
+    check(asked == 1, "opening it asks who is available")
+    a("A^333:300:300:90:Enchanting~197:250:300:40:Tailoring", "Ana Smith")
+    a("A^333:120:300:20:Enchanting", "Carol Jones", "3-CAR")
+    local cards = CrossRealmCraftersFinder.cards
+    check(#ns.Board() == 3 and cards[1]:IsShown() and cards[2]:IsShown() and not cards[3]:IsShown(), "two crafters, one card each, without typing anything")
+    local row = cards[1]
+    check(row.profs[1].res.prof == "Enchanting" and row.profs[2].res.prof == "Tailoring" and not row.profs[3]:IsShown(), "with all their professions")
+    check(row.res.who == "Ana Smith" and row.res.prof == "Enchanting" and row.res.cur == 300, "best level first")
+    SENT = {}; row.profs[2].scripts.OnClick(); advance(1)
+    check(ns.LoadState().status == "loading" and ns.LoadState().prof == "Tailoring" and CrossRealmCraftersFrame.back:IsShown(), "a click on a profession asks for them, with a way back")
+    CrossRealmCraftersFrame.back.scripts.OnClick()
+    -- garbage
+    for _, b in ipairs({ "A^", "A^x", "A^0:1:1:1:Z", "A^5:1:1:0:Z", "A^5:1:1:1:", "Z", "", "A^" .. ("~"):rep(100) }) do a(b, "Evil Man", "9-EVI") end
+    check(#ns.Board() == 3, "broken announcements are ignored")
+    a("A^5:9:1:3:|cffff0000|Hitem:1|hX|h", "Evil Man", "9-EVI")
+    for _, r in ipairs(ns.Board()) do check(not r.prof:find("|", 1, true), "no codes in names") end
+    a("X", "Evil Man", "9-EVI"); a("X", "Carol Jones", "3-CAR")
+    check(#ns.Board() == 2, "whoever leaves disappears")
+    for i = 1, 400 do a("A^333:1:300:1:Enchanting", "P" .. i, "1-P" .. i) end
+    check(#ns.Board() <= 301, "the list has a limit")
+    advance(700); check(#ns.Board() == 0, "without news they expire")
+    -- logging in again: who was there a moment ago is shown at once, in grey, until heard again
+    CrossRealmCraftersDB.board = {}      -- (the clock of the saved list is not simulated)
+    a("A^333:300:300:90:Enchanting", "Ana Smith"); a("A^333:1:300:9:Enchanting", "Carol Jones", "3-CAR")
+    CrossRealmCraftersDB.board["Carol Jones"].t = time() - 3600
+    boot("Bob", "Player-2-BOB", CrossRealmCraftersDB)
+    check(#ns.Board() == 1 and ns.Board()[1].who == "Ana Smith" and ns.Board()[1].old, "saved list after logging in, without those of an hour ago")
+    a("A^333:300:300:90:Enchanting", "Ana Smith"); check(not ns.Board()[1].old, "confirmed by their next announcement")
+    advance(80); check(#ns.Board() == 1, "still there after a missed announcement"); advance(20); check(#ns.Board() == 0, "with few crafters, gone in a minute and a half")
+    boot("Bob", "Player-2-BOB", CrossRealmCraftersDB); advance(230); check(#ns.Board() == 0, "if nothing is heard, they go")
+    -- opened before the channel is ready: asks as soon as it is
+    boot("Bob", "Player-2-BOB")
+    local real, id = GetChannelName, 0
+    GetChannelName = function(n) if id == 0 then return 0 end return real(n) end
+    SlashCmdList.CROSSREALMCRAFTERS(""); advance(2)
+    asked = #SENT; id = 1; advance(12)
+    check(#SENT == asked + 1 and SENT[#SENT].text:find("%^W%^%?$"), "the question waits for the channel")
+    GetChannelName = real
+    noErrors("20b")
 end)
 
 group("17b finder: search while typing (debounced, honours the cooldown) and Clear stops it", function()
@@ -2234,102 +2206,15 @@ group("17c window position is remembered (and a damaged saved position never bre
     local f = CrossRealmCraftersFrame
     f.GetPoint = function() return "TOPLEFT", nil, "TOPLEFT", 120, -80 end
     f.scripts.OnDragStop(f)
-    local u = CrossRealmCraftersDB.ui
+    local u = CrossRealmCraftersDB.window
     check(u and u.point == "TOPLEFT" and u.x == 120 and u.y == -80, "dragging saves the position")
-    boot("Alice", "Player-1-AAA", { ui = { point = "BOGUS", rel = 5, x = "a", y = 1e99 }, chars = {}, cache = {} })
+    boot("Alice", "Player-1-AAA", { window = { point = "BOGUS", rel = 5, x = "a", y = 1e99 }, chars = {}, cache = {} })
     SlashCmdList.CROSSREALMCRAFTERS("search")
     check(CrossRealmCraftersFrame:IsShown(), "a damaged saved position is ignored")
     noErrors("17c")
 end)
 
-group("17d recipe rows: name in the item's quality color, difficulty dot and subtitle, tooltip on hover", function()
-    local init
-    local realLV, realQ, realC, realT, realI = CreateScrollBoxListLinearView, ITEM_QUALITY_COLORS, C_TradeSkillUI, C_Item, nil
-    CreateScrollBoxListLinearView = function()
-        local lv = proxy()
-        rawset(lv, "SetElementFactory", function(_, fn) fn(function(_, initFn) init = initFn end) end)
-        return lv
-    end
-    ITEM_QUALITY_COLORS = { [4] = { r = 0.64, g = 0.21, b = 0.93 } }
-    C_TradeSkillUI = { GetRecipeOutputItemData = function() return { itemID = 5 } end }
-    C_Item = { GetItemQualityByID = function() return 4 end }
-    local realTI = C_TooltipInfo
-    C_TooltipInfo = { GetRecipeResultItem = function() return { lines = { { leftText = "Epic Cloak", leftColor = { r = 0.64, g = 0.21, b = 0.93 } } } } end }
-    boot("Alice", "Player-1-AAA")
-    ns.UserOpen()
-    local r = { id = 7, cat = 1, diff = 1, icon = 1, name = "Epic Cloak", reag = { { 1, 2 } } }
-    ns.ShowData("Alice", { name = "Enchanting", id = 333, cats = { "Cloaks" }, recipes = { r }, cur = 1, max = 2 })
-    check(init ~= nil, "the list registers its row initializer")
-    local function mkRow()
-        return { SetScript = function(self, e, fn) self[e] = fn end, CreateTexture = function() return proxy() end,
-            CreateFontString = function() return proxy() end }
-    end
-    local row = mkRow()
-    init(row, { header = true, cat = 1, name = "Cloaks", n = 1 })
-    local col
-    rawset(row.text, "SetTextColor", function(_, a, b, c) col = { a, b, c } end)
-    TEXTS = {}
-    init(row, { recipe = r })
-    check(col and math.abs(col[1] - 0.64) < 1e-6 and math.abs(col[3] - 0.93) < 1e-6, "the name takes the quality color of the result item")
-    check(anyText("Medium  ·  1 reagent"), "subtitle: difficulty and reagents")
-    row.OnEnter(row)
-    check(ns.TipState().shown and ns.TipState().kind == "recipe", "hovering a recipe shows the addon's own item tooltip")
-    row.OnLeave(row)
-    check(not ns.TipState().shown, "leaving the row hides the tooltip")
-    -- a recipe that was never opened gets its color from the item quality alone
-    local r3 = { id = 9, cat = 1, diff = 0, icon = 1, name = "Other Cloak", reag = {} }
-    local row3, col3 = mkRow(), nil
-    init(row3, { header = true, cat = 1, name = "Cloaks", n = 1 })
-    rawset(row3.text, "SetTextColor", function(_, a, b, c) col3 = { a, b, c } end)
-    init(row3, { recipe = r3 })
-    check(col3 and math.abs(col3[1] - 0.64) < 1e-6, "item quality alone colors the name (not opened before)")
-    -- no item data yet: neutral color, no error
-    C_Item.GetItemQualityByID = function() return nil end
-    local r2 = { id = 8, cat = 1, diff = 2, icon = 1, name = "Unknown", reag = {} }
-    local row2 = mkRow()
-    init(row2, { header = true, cat = 1, name = "Cloaks", n = 1 })
-    init(row2, { recipe = r2 })
-    CreateScrollBoxListLinearView, ITEM_QUALITY_COLORS, C_TradeSkillUI, C_Item, C_TooltipInfo = realLV, realQ, realC, realT, realTI
-    noErrors("17d")
-end)
 
-group("18a layout: Shift+click links, reagents, someone else's profession in the side bar", function()
-    boot("Bob", "Player-2-BOB")
-    local realSL, realOC = GetSpellLink, ChatFrame_OpenChat
-    GetSpellLink = function(id) return "|cffffd000|Henchant:" .. id .. "|h[Recipe " .. id .. "]|h|r" end
-    ChatFrame_OpenChat = function(t) OPENED = t end
-    OPENED = nil
-    local reag = {}
-    for i = 1, 9 do reag[i] = { 100 + i, i } end
-    local r = { id = 42, cat = 1, diff = 0, icon = 1, name = "Many Reagents", reag = reag }
-    ns.UserOpen()
-    TEXTS = {}
-    ns.ShowData("Alice", { owner = "Alice", name = "Alchemy", cats = { "Potions" }, recipes = { r }, cur = 150, max = 300 })
-    local f = CrossRealmCraftersFrame
-    check(f:IsShown() and f.detail.body:IsShown(), "window and detail panel shown")
-    check(ns.RecipeLink(r) and ns.RecipeLink(r):find("|Henchant:42", 1, true), "the recipe has a chat link")
-    IsShiftKeyDown = function() return false end
-    f.detail.icon.scripts.OnMouseUp(f.detail.icon)
-    check(OPENED == nil, "a plain click on the result icon does not link")
-    IsShiftKeyDown = function() return true end
-    f.detail.icon.scripts.OnMouseUp(f.detail.icon)
-    check(OPENED and OPENED:find("|Henchant:42", 1, true), "Shift+click on the result icon puts the recipe link in the chat box")
-    OPENED = nil
-    local realGII = GetItemInfo
-    GetItemInfo = function(id) return "Item " .. id, "|cffffffff|Hitem:" .. id .. "|h[Item " .. id .. "]|h|r" end
-    local rg = f.detail.reagents[1]
-    rg.scripts.OnMouseUp(rg)
-    check(OPENED and OPENED:find("|Hitem:101", 1, true), "Shift+click on a reagent links the reagent")
-    IsShiftKeyDown, GetItemInfo = nil, realGII
-    check(anyText("+1"), "reagents that do not fit are counted as +N")
-    check(f.single:IsShown() and anyText("Alchemy"), "someone else's profession is the single active entry of the side bar")
-    check(f.whisper:IsShown(), "Whisper is offered for someone else's recipes")
-    check(anyText("150 / 300") and rawget(f, "bar") == nil, "skill: only under the profession name (no second skill block)")
-    GetSpellLink = nil
-    check(ns.RecipeLink(r) == nil, "no link from the game: nothing to insert (button disabled)")
-    GetSpellLink, ChatFrame_OpenChat = realSL, realOC
-    noErrors("18a")
-end)
 
 group("18b recipe search works without the global GetItemInfo (only C_Item, as in newer clients)", function()
     boot("Bob", "Player-2-BOB")
@@ -2343,101 +2228,17 @@ group("18b recipe search works without the global GetItemInfo (only C_Item, as i
     local box = CrossRealmCraftersSearchBox
     local function typeText(txt) TEXTS = {}; box:SetText(txt); box.scripts.OnTextChanged(box, true) end
     typeText("ice")
-    check(anyText("1 of 2 recipes"), "searching by name filters the list")
+    check(#DP == 2 and DP[2].recipe.id == 2, "searching by name filters the list")
     typeText("lotus")
-    check(anyText("1 of 2 recipes"), "searching by a reagent's name works (C_Item.GetItemNameByID)")
+    check(#DP == 2 and DP[2].recipe.id == 2, "searching by a reagent's name works (C_Item.GetItemNameByID)")
     typeText("zzz")
-    check(anyText("0 of 2 recipes"), "nothing matches: empty list, no error")
+    check(#DP == 0, "nothing matches: empty list, no error")
     GetItemInfo, C_Item = realGII, realCI
     noErrors("18b")
 end)
 
-group("18c the secure load overlays are placed by screen position, never anchored to the window's buttons", function()
-    local realCF, anchored = CreateFrame, 0
-    CreateFrame = function(kind, name, parent, tp)
-        local f = realCF(kind, name, parent, tp)
-        if type(tp) == "string" and tp:find("Secure") then
-            rawset(f, "SetAllPoints", function() anchored = anchored + 1 end)
-        end
-        return f
-    end
-    boot("Player", "Player-0000-00000000", evilly())
-    local st = autoClient()
-    ns.ShowOwn("Cooking", 185); advance(1)
-    check(anchored == 0, "no SetAllPoints on a secure overlay (" .. anchored .. ")")
-    noErrors("18c")
-    CreateFrame = realCF
-    st.restore()
-end)
 
-group("18d open and close the window several times: it opens every time and nothing stays behind", function()
-    local realCF, secure = CreateFrame, {}
-    CreateFrame = function(kind, name, parent, tp)
-        local f = realCF(kind, name, parent, tp)
-        if type(tp) == "string" and tp:find("Secure") then secure[#secure + 1] = f end
-        return f
-    end
-    boot("Player", "Player-0000-00000000", evilly())
-    local st = autoClient()
-    local F
-    local counts = {}
-    for round = 1, 4 do
-        ns.ToggleMain(); advance(1)
-        F = CrossRealmCraftersFrame
-        check(F and F:IsShown(), "round " .. round .. ": the window opens")
-        local shown = 0
-        for _, o in ipairs(secure) do if o:IsShown() then shown = shown + 1 end end
-        check(shown > 0, "round " .. round .. ": the profession click areas are active while it is open")
-        counts[round] = #secure
-        if round % 2 == 1 then F:Hide() else escapeKey() end
-        advance(45)
-        check(not F:IsShown(), "round " .. round .. ": it closes (" .. (round % 2 == 1 and "X" or "Escape") .. ") and stays closed")
-        local left = 0
-        for _, o in ipairs(secure) do if o:IsShown() then left = left + 1 end end
-        check(left == 0, "round " .. round .. ": no invisible click area is left on the screen after closing (" .. left .. ")")
-    end
-    check(counts[4] == counts[1], "reopening does not create new click areas (" .. counts[1] .. " -> " .. counts[4] .. ")")
-    ns.ToggleMain(); advance(1)
-    ns.ToggleMain(); advance(1)
-    check(not F:IsShown(), "the minimap toggle closes it again")
-    noErrors("18d")
-    CreateFrame = realCF
-    st.restore()
-end)
 
-group("18e category headings use the game's profession template (collapse arrow), with the +/- fallback", function()
-    local realLV, factoryFn = CreateScrollBoxListLinearView, nil
-    CreateScrollBoxListLinearView = function()
-        local lv = proxy()
-        rawset(lv, "SetElementFactory", function(_, fn) factoryFn = fn end)
-        return lv
-    end
-    local loaded
-    local realAO = C_AddOns
-    C_AddOns = { LoadAddOn = function(n) loaded = n; return true end }
-    boot("Bob", "Player-2-BOB")
-    ns.UserOpen()
-    ns.ShowData("Alice", { owner = "Alice", name = "Alchemy", cats = { "Potions" }, recipes = {
-        { id = 1, cat = 1, diff = 0, icon = 1, name = "Fire Potion", reag = { { 4, 1 } } },
-    } })
-    check(loaded == "Blizzard_ProfessionsTemplates", "loads the game's profession templates")
-    local usedTpl, usedInit
-    factoryFn(function(tp, fn) usedTpl, usedInit = tp, fn end, { header = true, cat = 1, name = "Potions", n = 1 })
-    check(usedTpl == "ProfessionsRecipeListCategoryTemplate", "headings use ProfessionsRecipeListCategoryTemplate")
-    local btn = CreateFrame("Button")
-    local txt, coll
-    rawset(btn, "SetHeaderText", function(_, x) txt = x end)
-    rawset(btn, "UpdateCollapsedState", function(_, c) coll = c end)
-    usedInit(btn, { header = true, cat = 1, name = "Potions", n = 1, collapsed = false })
-    check(txt == "Potions" and coll == false, "the heading shows the category name, expanded")
-    TEXTS = {}
-    btn.scripts.OnClick(btn)
-    check(anyText("0 of 1 recipes") or anyText("1 of 1 recipes"), "clicking the heading rebuilds the list (collapse)")
-    factoryFn(function(tp) usedTpl = tp end, { recipe = {} })
-    check(usedTpl == "Button", "recipes keep the addon's own row")
-    C_AddOns, CreateScrollBoxListLinearView = realAO, realLV
-    noErrors("18e")
-end)
 
 group("18f folding a category also works with a difficulty filter or a search", function()
     local realLV, factoryFn = CreateScrollBoxListLinearView, nil
@@ -2463,9 +2264,8 @@ group("18f folding a category also works with a difficulty filter or a search", 
         factoryFn(function(_, init) init(row, d) end, d)
         row.scripts.OnClick(row)
     end
-    -- Trivial filter (click its chip): 2 headings + 3 recipes
-    local F = CrossRealmCraftersFrame
-    for _, ch in ipairs(F.chips) do if ch.value == 3 then ch.scripts.OnClick(ch) end end
+    -- Trivial chosen in the Filter menu: 2 headings + 3 recipes
+    ns.SetDifficulty(3)
     check(rows() == 5, "Trivial filter: 2 headings + 3 recipes (" .. rows() .. ")")
     click(header(1))
     check(rows() == 3 and header(1).collapsed, "with the filter on, folding Potions hides its recipes (" .. rows() .. ")")
@@ -2474,9 +2274,9 @@ group("18f folding a category also works with a difficulty filter or a search", 
     click(header(2))
     check(rows() == 4, "Elixirs folds too (" .. rows() .. ")")
     -- changing the filter starts again with everything open; the normal view keeps its own folds
-    for _, ch in ipairs(F.chips) do if ch.value == 3 then ch.scripts.OnClick(ch) end end   -- Trivial again = off
+    ns.SetDifficulty(nil)
     check(rows() == 6, "filter off: nothing folded in the normal view (" .. rows() .. ")")
-    for _, ch in ipairs(F.chips) do if ch.value == 3 then ch.scripts.OnClick(ch) end end
+    ns.SetDifficulty(3)
     check(rows() == 5, "choosing the filter again shows every match (" .. rows() .. ")")
     -- a search folds the same way
     CrossRealmCraftersSearchBox:SetText("potion")
@@ -2499,18 +2299,52 @@ group("19a names with surname: the reply is accepted however the game gives the 
     for i, from in ipairs({ "Alice Easy", "Alice", "Alice-Easy", "Alice-Realm", "Alice Easy-Realm" }) do
         boot("Bob", "Player-2-BOB", {})
         ns.UserOpen()
-        ns.Request("Alice Easy", "Alchemy", nil, "Player-1-ALI", 171)
+        ns.Request("Alice Easy", "Alchemy", "Player-1-ALI", 171)
         deliverAll(mkReply({ sid = tostring(3000 + i) }), "WHISPER", from)
         local d = ns.db.cache["Alice Easy|alchemy"]
         check(d ~= nil and #d.recipes > 0 and not d.fromCache, "reply from [" .. from .. "] accepted as the owner's")
     end
     -- same first name but another surname, or another GUID: never
     boot("Bob", "Player-2-BOB", {})
-    ns.Request("Alice Easy", "Alchemy", nil, "Player-1-ALI", 171)
+    ns.Request("Alice Easy", "Alchemy", "Player-1-ALI", 171)
     deliverAll(mkReply({ sid = "3100" }), "WHISPER", "Alice Other")
     deliverAll(mkReply({ sid = "3101", ownerSid = "1-MAL" }), "WHISPER", "Alice")
     check(next(ns.db.cache) == nil, "another surname or another GUID is rejected")
     noErrors("19a")
+end)
+
+group("20a a linked profession does not look like one of my tabs", function()
+    boot("Bob", "Player-2-BOB", {})
+    local linked, skill, book = false, 333, false
+    local function tab(id)
+        local t = { skillLine = id, on = false }
+        t.SelectedTexture = { SetShown = function(_, v) t.on = v end }
+        return t
+    end
+    local mine, other, over = tab(333), tab(197), tab()
+    local oldHook, oldP, oldL = hooksecurefunc, Professions, C_TradeSkillUI.IsTradeSkillLinked
+    hooksecurefunc = function(o, k, f) if type(o) == "table" then local g = o[k]; o[k] = function(...) g(...); f(...) end end end
+    Professions = { GetEffectiveSkillLineID = function() return skill end }
+    C_TradeSkillUI.IsTradeSkillLinked = function() return linked end
+    -- as the game does it: by type, and with no match the old mark stays
+    ProfessionsFrame = { rightProfessionTabs = { mine, other }, ProfessionsOverviewTab = over, BookPage = { IsShown = function() return book end },
+        HookScript = function() end,
+        RefreshRightTabs = function(self)
+            for _, t in ipairs(self.rightProfessionTabs) do
+                if t.skillLine == skill and not book then for _, u in ipairs(self.rightProfessionTabs) do u.on = u == t end return end
+            end
+        end }
+    ns.HookWindows()
+    ProfessionsFrame:RefreshRightTabs(); check(mine.on and not other.on, "my profession: its tab is marked")
+    linked = true
+    ProfessionsFrame:RefreshRightTabs(); check(not mine.on and not other.on, "link of a profession I also have: no tab marked")
+    linked = false; ns.OnProfession(); check(mine.on and not other.on, "back to mine: marked again")
+    linked, skill = true, 164
+    ProfessionsFrame:RefreshRightTabs(); check(not mine.on and not other.on, "link of one I lack: the last tab does not stay marked")
+    book, over.on = true, true
+    ProfessionsFrame:RefreshRightTabs(); check(over.on, "overview page: untouched")
+    ProfessionsFrame, hooksecurefunc, Professions, C_TradeSkillUI.IsTradeSkillLinked = nil, oldHook, oldP, oldL
+    noErrors("20a")
 end)
 
 print(("\n%d checks, %d failures"):format(total, fails))

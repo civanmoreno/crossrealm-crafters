@@ -166,93 +166,20 @@ C_TradeSkillUI.CloseTradeSkill = function() CLOSED = true end
 -- link that is not a profession link: passes to the original
 click(ChatFrame1, "item:123", "[x]", "LeftButton")
 assert(origCalls[#origCalls] == "item:123", "normal links intact")
--- API route: the game (orig) opens the link and the API returns the other player's profession
-CrossRealmCraftersDB.cache = {}
-local n0 = #SENT
-CHAT_N = #CHAT
--- the simulated original marks the profession as linked
-ORIG_SET = function() LINKED = true end
-click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alchemy]", "LeftButton")
-ev(nil, "TRADE_SKILL_LIST_UPDATE")
-drain()
-assert(CrossRealmCraftersDB.cache["Alice|alchemy"] and #CrossRealmCraftersDB.cache["Alice|alchemy"].recipes == 40, "API route without addon")
-assert(CLOSED, "the native window is closed")
-assert(#SENT == n0, "with the API no addon messages are sent")
--- the API returns nothing: clear notice and addon-message fallback
-LINKED = false; ORIG_SET = nil
-CrossRealmCraftersDB.cache = {}
-CrossRealmCraftersDB.chat = true   -- (v0.10.4) detailed notices go to the log except with /cf chat
-click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alchemy]", "LeftButton")
-drain(); drain()
-local sawFail, sawQ = false, false
-local nMsg = 0
-for i = CHAT_N, #CHAT do if CHAT[i] and CHAT[i]:find("CrossRealm Crafters: could not get") then nMsg = nMsg + 1 end end
-assert(nMsg == 1, "a single error message, there were" .. nMsg)
-for i = CHAT_N, #CHAT do if CHAT[i] and (CHAT[i]:find("Trying the addon-message fallback") or CHAT[i]:find("does not respond")) then error("old message:" .. CHAT[i]) end end
-for i = CHAT_N, #CHAT do if CHAT[i] and CHAT[i]:find("could not get") then sawFail = true end end
-for i = n0 + 1, #SENT do if SENT[i][1]:sub(1, 1) == "Q" then sawQ = true end end
-assert(sawFail and sawQ, "addon fallback after API failure")
--- (v0.5.3) someone else's link with the window still on your OWN (unlinked) profession: nothing of your own is shown
-CrossRealmCraftersDB.cache = {}
-LINKED = false; ORIG_SET = nil
-ev(nil, "TRADE_SKILL_LIST_UPDATE")
-click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Leatherworking]", "LeftButton")
-ev(nil, "TRADE_SKILL_LIST_UPDATE")
-ev(nil, "TRADE_SKILL_DATA_SOURCE_CHANGED")
-drain()
-assert(next(CrossRealmCraftersDB.cache) == nil, "own data is not saved/shown for someone else's link")
--- link with data: read in the event itself (before the game closes it) and identified by skillLine
+-- (2.0.0) a player of your own realm: the game opens its window; nothing is asked nor shown by the addon
+do
+  CrossRealmCraftersDB.cache = {}
+  local n0, c0 = #SENT, #origCalls
+  click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alchemy]", "LeftButton")
+  LINKED = true
+  ev(nil, "TRADE_SKILL_LIST_UPDATE"); drain()
+  LINKED = false
+  assert(#origCalls == c0 + 1 and origCalls[#origCalls] == "trade:Player-1-BBB:171:1", "same realm: the game's handler")
+  assert(#SENT == n0 and next(CrossRealmCraftersDB.cache) == nil and not CLOSED, "same realm: no messages, nothing saved, window left alone")
+end
+local realRecs = C_TradeSkillUI.GetAllRecipeIDs
 C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = id == 333 and "Leatherworking" or "Enchanting", skillLevel = 300, maxSkillLevel = 375} end
 C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 0, professionName = "", skillLevel = 0, maxSkillLevel = 0} end
-ORIG_SET = function() LINKED = true end
-local linkB = {}
-for i = 401, 440 do linkB[#linkB + 1] = i end
-LINKRECS = linkB  -- list different from the previous link's
-click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Leatherworking]", "LeftButton")
-ev(nil, "TRADE_SKILL_LIST_UPDATE")
-LINKED = false -- the game goes back to your own right afterwards
-drain()
-LINKRECS = linkA
-local pel = CrossRealmCraftersDB.cache["Alice|leatherworking"]
-assert(pel and pel.id == 333 and pel.name == "Leatherworking" and pel.cur == 300 and pel.max == 375 and #pel.recipes == 40, "level from the link's API (not your own)")
--- (v0.9.4) if it matches your own, GetProfessionInfoBySkillLineID with the link active is still valid (it is the owner's)
-GetProfessions = function() return 1 end
-GetProfessionInfo = function() return "Leatherworking", nil, 300, 375, nil, nil, 333 end
-local lc, lm, lsrc = ns.LinkedLevel(333, "Leatherworking")
-assert(lc == 300 and lm == 375 and tostring(lsrc):find("BySkillLineID"), "level equal to your own: the link's is shown")
-GetProfessions, GetProfessionInfo = nil, nil
-assert(ns.LinkedLevel(333, "Leatherworking") == 300, "no own profession: accepted")
--- (v0.5.4) sequence leatherworking -> another player's enchanting (the game still has the old list) -> your own
-local realRecs, gameRecs = C_TradeSkillUI.GetAllRecipeIDs, nil
-local rec2 = {}
-for i = 41, 60 do rec2[#rec2 + 1] = i end
-C_TradeSkillUI.GetAllRecipeIDs = function() return gameRecs or realRecs() end
-local shownN, shownName = nil, nil
-local oldShow = ns.ShowData
-ns.ShowData = function(t, d) shownN, shownName = #d.recipes, d.name; return oldShow(t, d) end
-LINKED = false; ORIG_SET = function() LINKED = true end
-gameRecs = nil
-click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Leatherworking]", "LeftButton")
-ev(nil, "TRADE_SKILL_LIST_UPDATE"); drain()
-assert(shownName == "Leatherworking" and shownN == 40, "1: leatherworking")
-shownN, shownName = nil, nil
-click(ChatFrame1, "trade:Player-1-CCC:171:334", "[Enchanting]", "LeftButton")
-ev(nil, "TRADE_SKILL_LIST_UPDATE")            -- the game still has the leatherworking list
-assert(shownN == nil, "2: no recipes from the previous link are shown")
-gameRecs = rec2
-ev(nil, "TRADE_SKILL_DATA_SOURCE_CHANGED"); drain()
-assert(shownName == "Enchanting" and shownN == 20, "2: enchanting with ITS recipes:" .. tostring(shownN))
--- new click while the previous one was waiting: the old timer shows nothing
-shownN, shownName = nil, nil
-gameRecs = nil
-click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Leatherworking]", "LeftButton")
-click(ChatFrame1, "trade:Player-1-CCC:171:334", "[Enchanting]", "LeftButton")
-gameRecs = rec2
-ev(nil, "TRADE_SKILL_LIST_UPDATE"); drain()
-assert(shownName == "Enchanting" and shownN == 20, "3: the last click wins")
-ns.ShowData = oldShow
-C_TradeSkillUI.GetAllRecipeIDs = realRecs
-LINKED = false; ORIG_SET = nil
 -- own save with id 0 / no name: discarded; with a real skillLine it is saved separately
 ORIG_SET = nil; LINKED = false
 CrossRealmCraftersDB.chars[CURRENT] = nil
@@ -270,82 +197,6 @@ ns.Scrape()
 C_TradeSkillUI.GetAllRecipeIDs = realRecs
 local pr = CrossRealmCraftersDB.chars[CURRENT].profs
 assert(pr[333] and pr[333].name == "Leatherworking" and pr[334] and pr[334].name == "Enchanting" and not pr[0], "several professions separately")
--- (v0.5.5) sequence: own -> someone else's leatherworking -> someone else's enchanting -> own; the right list each time
-do
-  local peleRecs, encRecs = {}, {}
-  for i = 201, 230 do peleRecs[#peleRecs + 1] = i end
-  for i = 301, 327 do encRecs[#encRecs + 1] = i end
-  local shown = {}
-  local old = ns.ShowData
-  ns.ShowData = function(t, d) shown = { t = t, n = #d.recipes, name = d.name, first = d.recipes[1].id, owner = d.owner }; return old(t, d) end
-  C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = id == 333 and "Leatherworking" or "Enchanting", skillLevel = 300, maxSkillLevel = 375} end
-  C_TradeSkillUI.GetChildProfessionInfo = nil
-  local ownFirst = CrossRealmCraftersDB.chars[CURRENT].profs[333].recipes[1].id
-  -- 1) own
-  LINKED = false
-  click(ChatFrame1, "trade:Player-1-AAA:171:333", "[Leatherworking]", "LeftButton")
-  assert(shown.name == "Leatherworking" and shown.n == 40 and shown.owner == "Bob", "seq 1: own")
-  -- 2) someone else's leatherworking: the game first emits events with your own list still loaded (linked), then the right one
-  shown = {}
-  LINKED = false
-  ORIG_SET = function() LINKED = true; LINKRECS = recs end
-  click(ChatFrame1, "trade:Player-1-BBB:171:333", "[Leatherworking]", "LeftButton")
-  ev(nil, "TRADE_SKILL_LIST_UPDATE")
-  assert(shown.n == nil, "seq 2: your own list is not shown for someone else's link")
-  LINKRECS = peleRecs
-  ev(nil, "TRADE_SKILL_DATA_SOURCE_CHANGED"); drain()
-  assert(shown.name == "Leatherworking" and shown.n == 30 and shown.first == 201 and shown.owner == "Alice", "seq 2: someone else's leatherworking" .. tostring(shown.n))
-  -- 3) someone else's enchanting (the game still has the leatherworking)
-  shown = {}
-  ORIG_SET = function() end
-  click(ChatFrame1, "trade:Player-1-CCC:171:334", "[Enchanting]", "LeftButton")
-  ev(nil, "TRADE_SKILL_LIST_UPDATE")
-  assert(shown.n == nil, "seq 3: the old leatherworking is not shown")
-  LINKRECS = encRecs
-  ev(nil, "TRADE_SKILL_DATA_SOURCE_CHANGED"); drain()
-  assert(shown.name == "Enchanting" and shown.n == 27 and shown.first == 301, "seq 3: someone else's enchanting" .. tostring(shown.n))
-  -- the game goes back to your own; the late save must not save the other list as your own
-  LINKED = false
-  ev(nil, "TRADE_SKILL_LIST_UPDATE"); drain()
-  assert(CrossRealmCraftersDB.chars[CURRENT].profs[333].recipes[1].id == ownFirst and #CrossRealmCraftersDB.chars[CURRENT].profs[333].recipes == 40, "own ones intact")
-  -- 4) own again
-  shown = {}
-  click(ChatFrame1, "trade:Player-1-AAA:171:333", "[Leatherworking]", "LeftButton")
-  assert(shown.name == "Leatherworking" and shown.n == 40 and shown.first == ownFirst and shown.owner == "Bob", "seq 4: own")
-  ns.ShowData = old
-  LINKRECS = linkA
-  ORIG_SET = nil
-end
--- (v0.5.6) another player with EXACTLY the same recipes as the previous link and no event at all:
--- when time runs out their recipes are shown (no error)
-do
-  local shown
-  local old = ns.ShowData
-  ns.ShowData = function(t, d) shown = { t = t, n = #d.recipes, owner = d.owner }; return old(t, d) end
-  C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) return {professionID = id, professionName = "Enchanting", skillLevel = 300, maxSkillLevel = 375} end
-  local encRecs = {}
-  for i = 301, 327 do encRecs[#encRecs + 1] = i end
-  LINKRECS = encRecs
-  LINKED = false
-  ORIG_SET = function() LINKED = true end
-  click(ChatFrame1, "trade:Player-1-CCC:171:334", "[Enchanting]", "LeftButton")
-  ev(nil, "TRADE_SKILL_LIST_UPDATE"); ev(nil, "TRADE_SKILL_DATA_SOURCE_CHANGED"); drain()
-  assert(shown and shown.n == 27, "same player shown")
-  shown = nil
-  -- another player, same list, no events (the game does not refresh)
-  ORIG_SET = function() end
-  CHAT_N = #CHAT
-  CrossRealmCraftersDB.cache = {}
-  click(ChatFrame1, "trade:Player-1-BBB:3538:334", "[Enchanting]", "LeftButton")
-  drain(); drain()
-  assert(shown == nil, "(v0.6.2) identical list without events: NOT shown, it belongs to another link")
-  local sawErr = false
-  for i = CHAT_N, #CHAT do if CHAT[i]:find("could not get") then sawErr = true end end
-  assert(sawErr, "the error notice is shown:" .. table.concat(CHAT, " | ", CHAT_N))
-  ns.ShowData = old
-  LINKRECS = linkA
-  ORIG_SET = nil; LINKED = false
-end
 -- (v0.9.1) own level: C_TradeSkillUI APIs at 0/0 or secret, but GetProfessionInfo has it
 do
   local sBase, sInfo, sGP, sGPI, sSecret = C_TradeSkillUI.GetBaseProfessionInfo, C_TradeSkillUI.GetProfessionInfoBySkillLineID, GetProfessions, GetProfessionInfo, issecretvalue
@@ -374,13 +225,6 @@ do
     c2, m2 = ns.OwnSkill(nil, p[1])
     assert(c2 == p[2] and m2 == p[3], "own level by name of" .. p[1])
   end
-  -- another player's level (link API) different from your own, in each profession
-  local LV = {[164] = {"Blacksmithing", 275, 300}, [171] = {"Alchemy", 300, 300}, [333] = {"Enchanting", 12, 75}, [185] = {"Cooking", 75, 75}}
-  C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id) local l = LV[id]; return {professionID = id, professionName = l[1], skillLevel = l[2], maxSkillLevel = l[3]} end
-  for id, l in pairs(LV) do
-    local lc2, lm2 = ns.LinkedLevel(id, l[1])
-    assert(lc2 == l[2] and lm2 == l[3], "link level of" .. l[1] .. " got " .. tostring(lc2) .. "/" .. tostring(lm2))
-  end
   C_TradeSkillUI.GetBaseProfessionInfo, C_TradeSkillUI.GetProfessionInfoBySkillLineID, GetProfessions, GetProfessionInfo = sBase, sInfo, sGP, sGPI
   print("own level OK")
 end
@@ -388,40 +232,10 @@ C_TradeSkillUI.GetChildProfessionInfo = nil
 C_TradeSkillUI.GetProfessionInfoBySkillLineID = nil
 C_TradeSkillUI.GetBaseProfessionInfo = function() return {professionID = 171, professionName = "Alchemy", skillLevel = 412, maxSkillLevel = 450} end
 CrossRealmCraftersDB.cache = {}
--- the CrossRealm Crafters window opens through the game's API
-CrossRealmCraftersDB.cache = {}
-LINKED = false; ORIG_SET = function() LINKED = true end
-LINKRECS = linkB
-click(ChatFrame1, "trade:Player-1-BBB:171:1", "[Alchemy]", "LeftButton")
-ev(nil, "TRADE_SKILL_LIST_UPDATE")
-drain()
-assert(CrossRealmCraftersDB.cache["Alice|alchemy"] and #CrossRealmCraftersDB.cache["Alice|alchemy"].recipes == 40, "CrossRealm Crafters opens through the API")
 assert(SlashCmdList.CROSSREALMCRAFTERS and CrossRealmCraftersDB.diag == nil and CrossRealmCraftersDB.log == nil, "no debug logs")
 print("interception OK")
--- information of the item: data not yet in cache and then available
-local loaded = false
-local function L(t, r, c) return {leftText = t, rightText = r, leftColor = c} end
-C_TradeSkillUI.GetRecipeOutputItemData = function(id) return {itemID = 5000 + id, hyperlink = "|cffa335ee|Hitem:" .. (5000 + id) .. "|h[Sword]|h|r"} end
-C_TooltipInfo = {GetRecipeResultItem = function(id)
-  if not loaded then return {lines = {L(RETRIEVING_ITEM_INFO or "Retrieving item information...")}} end
-  return {lines = {L("Epic sword", nil, {r = 0.64, g = 0.21, b = 0.93}), L("Binds when picked up"), L("One-hand", "Sword"), L("45 - 80 damage"), L("Requires level 60")}}
-end}
-RETRIEVING_ITEM_INFO = "Retrieving item information..."
-local info, complete = ns.RecipeInfo({id = 7})
-assert(not complete, "no cache: incomplete")
-loaded = true
-info, complete = ns.RecipeInfo({id = 7})
-assert(complete and info.item and info.name == "Epic sword" and #info.lines == 4, "after loading: item lines")
-assert(info.color[1] == 0.64, "color de calidad")
-assert(info.lines[2].r == "Sword", "right text (slot)")
--- enchantment: no item, spell description
-C_TradeSkillUI.GetRecipeOutputItemData = function() return nil end
-C_Spell = {GetSpellDescription = function(id) return "Increases strength by 10." end}
-info, complete = ns.RecipeInfo({id = 8})
-assert(complete and not info.item and info.lines[1].l:find("strength"), "enchantment: description")
 -- the window updates when the event is received
 ev(nil, "GET_ITEM_INFO_RECEIVED")
-print("item info OK")
 -- (v0.7.0) destination with realm, hidden channel and shared cache
 do
   local GUIDS = {Alice = "Player-1-ALI", Bob = "Player-2-BOB", Carol = "Player-3-CAR", Dave = "Player-4-DAV", Erin = "Player-5-ERI"}
@@ -463,7 +277,7 @@ do
   -- 2) the owner answers over the channel (and the whisper request with the same nonce is ignored)
   become("Bob")
   local b1 = #SENT
-  ns.Request("Alice-SanguinariadelSur", "Alchemy", nil, "Player-1-ALI", 171)
+  ns.Request("Alice-SanguinariadelSur", "Alchemy", "Player-1-ALI", 171)
   pumpAll()
   local qs = since(b1)
   local nonce
@@ -487,7 +301,7 @@ do
   assert(#since(a1) == 0, "the duplicate whisper request is not answered again")
   -- Bob receives (those not for him are ignored too)
   become("Bob")
-  ns.Request("Alice-SanguinariadelSur", "Alchemy", nil, "Player-1-ALI", 171)  -- re-registers the current request
+  ns.Request("Alice-SanguinariadelSur", "Alchemy", "Player-1-ALI", 171)  -- re-registers the current request
   local qs2 = since(a1)
   -- the new nonce: redone with the current request
   local nonce2
@@ -509,7 +323,7 @@ do
   DBS.Erin = {chars = {}, cache = {["Alice|alchemy"] = DBS.Bob.cache["Alice|alchemy"]}}
   become("Dave")
   local d0 = #SENT
-  ns.Request("Alice-SanguinariadelSur", "Alchemy", nil, "Player-1-ALI", 171)
+  ns.Request("Alice-SanguinariadelSur", "Alchemy", "Player-1-ALI", 171)
   pumpAll()
   local dq
   for _, m in ipairs(since(d0)) do if m[3] == "CHANNEL" then dq = m end end
@@ -544,14 +358,14 @@ do
   become("Dave")
   shown = nil
   deliver(cans, "CHANNEL", "Carol-Realm")
-  assert(shown and #shown.recipes == 30 and shown.fromCache and shown.notice and shown.notice:find("CACHED", 1, true)
+  assert(shown and #shown.recipes == 30 and shown.fromCache and shown.notice and shown.notice:find("Saved data, via", 1, true)
     and shown.notice:find("Carol", 1, true) and shown.dataTime == 1700000000, "Dave sees the data with a cache notice and date")
   assert(shown.owner == "Alice", "the data is Alice's, not Carol's")
 
   -- never recipes from another person: those of another GUID were requested
   become("Bob")
   local w0 = #SENT
-  ns.Request("Alice-Realm", "Alchemy", nil, "Player-7-XYZ", 171)
+  ns.Request("Alice-Realm", "Alchemy", "Player-7-XYZ", 171)
   become("Alice")
   local w1 = #SENT
   deliver({{"Q^Alchemy^171^55555"}}, "WHISPER", "Bob-Realm")
@@ -560,7 +374,7 @@ do
   for _, m in ipairs(since(w1)) do if m[3] == "WHISPER" then wr[#wr + 1] = m end end
   assert(#wr >= 3 and wr[1][3] == "WHISPER" and wr[1][2] == "Bob-Realm", "whisper reply to the sender's exact name:" .. #wr .. " " .. tostring(wr[1] and wr[1][3]) .. " " .. tostring(wr[1] and wr[1][2]) .. " " .. tostring(wr[1] and wr[1][1]))
   become("Bob")
-  ns.Request("Alice-Realm", "Alchemy", nil, "Player-7-XYZ", 171)
+  ns.Request("Alice-Realm", "Alchemy", "Player-7-XYZ", 171)
   shown = nil
   for _, m in ipairs(wr) do if m[3] == "WHISPER" then ev(nil, "CHAT_MSG_ADDON", "CRCrafters", m[1], "WHISPER", "Alice-Realm") end end
   assert(shown == nil, "data from another GUID discarded")
@@ -568,7 +382,7 @@ do
   -- 5) old data (local cache) always with a notice
   shown = nil
   ns.Request("Alice-Realm", "Alchemy")
-  assert(shown and shown.notice and shown.notice:find("OLD", 1, true), "local cache with notice")
+  assert(shown and shown.notice and shown.notice:find("Saved data ·", 1, true), "local cache with notice")
   -- a foreign channel envelope or one with an odd format breaks nothing
   ev(nil, "CHAT_MSG_ADDON", "CRCrafters", "N^x", "CHANNEL", "Zed-Realm")
   ev(nil, "CHAT_MSG_ADDON", "CRCrafters", "N^9-ZZZ^8-YYY^1^D^1^1^x", "CHANNEL", "Zed-Realm")
@@ -620,9 +434,9 @@ do
   ev(nil, "CHAT_MSG_GUILD", "|Htrade:Player-3-CAR:13920:171|h[Alchemy]|h", "Carol-Zul'jin", "", "", "", "", "", 0, "", "", 78, "")
   local w6c = clickAndSince("trade:Player-3-CAR:13920:171")
   assert(w6c == "Alice-Zuljin","destination by link in the message:" .. tostring(w6c))
-  -- 6d) same realmID as me: only the name, even if the chat said another realm
+  -- 6d) same realmID as me: the game's business, nothing is asked
   local w6d = clickAndSince("trade:Player-2-XYZ:13920:171")
-  assert(w6d == "Alice", "same realm: name only:" .. tostring(w6d))
+  assert(w6d == nil, "same realm: no request:" .. tostring(w6d))
   -- 6e) realm table available (realmID → name)
   GetRealmInfoByID = function(id) return id, "Valeera Test", "ValeeraTest" end
   local w6e = clickAndSince("trade:Player-6-ZZZ:13920:171")

@@ -1,13 +1,15 @@
 # CrossRealm Crafters
 
-World of Warcraft addon (WoW Forever / Interface 16001) that shows other players' profession recipes in its own clean window when you click their profession link in chat, lets you search for crafters, and keeps your own recipes ready to share.
+World of Warcraft addon (WoW Forever / Interface 16001) that makes the profession links of players from other realms work: they open in a window like the game's own. It also lets you search for crafters and keeps your recipes ready to share.
 
 ## What it does
-- **Profession links**: click a profession link in chat and CrossRealm Crafters opens its own window with the recipes (icons, difficulty colors, reagents, item tooltips, skill bar, search box). It works even when the normal link shows nothing.
-- **Your recipes**: saved automatically when you log in and when you open each profession. One tab per profession.
+- **Profession links**: click one in chat as usual. If the player is from your realm, the game's original window opens. If they are from another realm, where the game shows nothing, CrossRealm Crafters opens a copy of that window with their recipes (without the Create button).
+- **Your recipes**: saved automatically when you open each profession with the game's window (K), so that others can see them. Open each one once.
+- **Crafter list**: open `/cf` to see who is available, or tick there the professions you offer and press "List me" to appear in it. Only who asks for it is listed.
+- **Messages**: "Whisper" opens a conversation inside the same window. Those messages are ordinary whispers that start with `[CrossRealm]`, so direct whispers are told apart and stay in the game's chat. Undelivered messages can be retried. Conversations are saved on your computer for a week.
 - **Crafter search**: find players who can craft an item (hidden channel, guild and group), filter by profession and open their recipe list.
-- **Cache**: recipes of other players are remembered; if the owner is offline you see the saved data with a notice and its date.
-- **Minimap button**: left click opens the crafter search, right click opens your recipes, drag to move it.
+- **Saved recipes**: recipes of other players are remembered; if the owner is offline you see the saved data with its date.
+- **Minimap button**: click to open the crafter search, drag to move it.
 
 ## Usage
 Nothing to configure: link your profession as usual and click links in chat. Shift/Ctrl/Alt clicks and right clicks keep the normal game behaviour.
@@ -15,8 +17,9 @@ Nothing to configure: link your profession as usual and click links in chat. Shi
 ## Commands
 | Command | Action |
 |---|---|
-| `/cf` | open your recipes |
+| `/cf` | open the crafter search |
 | `/cf search <text>` | search for crafters |
+| `/cf work` | enter / leave the crafter list |
 | `/cf view <Name>` | request a player's recipes |
 | `/cf minimap` | show/hide the minimap button |
 | `/cf realm [Name]` | show a player's home realm |
@@ -33,6 +36,7 @@ Texts are in English by default. Spanish clients (esES / esMX) get a full Spanis
 
 ## Limitations
 - **Players from other home realms**: the server does not hand over their linked professions, so it only works if **the other player also has CrossRealm Crafters installed** (requests travel as hidden addon messages). Both players should use the same version.
+- **The list and the search reach players of your realm, your guild and your group**: in WoW Forever custom chat channels do not reliably cross the hidden realms, so players of other realms may not always appear.
 - Recipes can only be read from a player once they have opened/saved their profession with the addon.
 
 ## Install

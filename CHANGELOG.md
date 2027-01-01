@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.0.0
+- Profession links now open looking like the game's own profession window; the addon's own design is gone.
+  - Player of your realm: the game's original window opens and the addon does nothing.
+  - Player of another realm: a copy of that window (same size, art, recipe list on the left, detail with reagents on the right, skill bar, search box and Filter button) with the recipes their addon sends. It has no Create button.
+- Saved recipes of another player show at once, with their date in a small line at the bottom, and are refreshed when the player answers. The search text, the folded categories and the selected recipe are kept.
+- Reagents show how many you carry ("2/5"), as in the game.
+- Your own recipes are seen in the game's window (K). Open each profession once so that the addon can share it. The addon's window for your recipes, its profession tabs and the one-click loading were removed.
+- `/cf` and the minimap button (either click) open the crafter search, which has the same look.
+- New: crafter list. In the search, tick the professions you offer and press "List me": others see you there with them, your level and number of recipes, until you press "Unlist me". `/cf work` does the same. Opening `/cf` shows who is available, by profession, with Whisper and View recipes. The search window is wider than the recipe one and has two tabs: Crafters and Messages. Nobody is listed without asking for it, and the chat is not read for it.
+- New: Whisper opens the conversation inside the same window, with a list of conversations and unread messages. Whoever receives the message answers in the window too: a notice opens the conversation. Messages are shown as bubbles, with the crafter's professions on top. They are whispers that start with [CrossRealm], so the addon tells them from direct whispers: direct whispers always stay in the game's chat, even with the same player and while you are in the list. Messages of the window are not repeated in the game's chat, nor in a new whisper tab: with the window closed there is a notice on the screen, a sound and a number on the minimap button. A message that could not be delivered stays there, with the reason and a Retry button, and you are told when that crafter is available again. Crafters who log out leave the list at once, or in about a minute and a half if they are disconnected. Conversations are saved on your computer for a week, per character.
+- Fix: opening a profession link no longer marks one of your own profession tabs in the game's window.
+- Fix: Whisper in the crafter search failed with names that have a surname.
+- The addon no longer uses protected buttons, nor hides or closes the game's profession window.
+
 ## 1.3.0
 - The window now looks like the game's own interface: it is built from Blizzard's templates and textures (portrait frame with the addon's icon, title bar and close button; the game's search box; quest-log highlights; +/- category headers as in the profession window; the blue status bar for skills). Every template is optional: if a client lacks one, a simple look-alike is used.
 - New layout (900x640): side bar on the left with the player (name, level and class), your professions drawn like the game's skill bars (icon, and a framed bar with the name and "150 / 300", filled with the skill; gold frame on the selected one) and Whisper / Find crafters; main column with the search box, the difficulty filters (in the game's difficulty colors) and the recipe list, and the detail panel on its right.

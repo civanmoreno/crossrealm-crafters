@@ -1,5 +1,5 @@
 -- CrossRealm Crafters: minimap button. No external libraries.
--- Left click: opens/closes the crafter search. Right click: opens/closes the main window.
+-- Click: opens/closes the crafter search.
 -- Drag: moves the button around the minimap (angle saved in CrossRealmCraftersDB.minimap.angle).
 -- /cf minimap: shows or hides the button (CrossRealmCraftersDB.minimap.hide). Also an entry in the addon menu if it exists.
 local ADDON, ns = ...
@@ -11,16 +11,16 @@ do
 end
 local T = es and {
     TITLE = "CrossRealm Crafters",
-    LEFT = "Clic izquierdo: buscar artesanos",
-    RIGHT = "Clic derecho: mis recetas (ventana principal)",
+    CLICK = "Clic: buscar artesanos",
+    UNREAD = "Mensajes sin leer: %d (clic para responder)",
     DRAG = "Arrastrar: mover el botón",
     HIDE = "/cf minimapa: ocultar este botón",
     HIDDEN = "CrossRealm Crafters: botón del minimapa oculto (/cf minimapa para mostrarlo)",
     SHOWN = "CrossRealm Crafters: botón del minimapa visible",
 } or {
     TITLE = "CrossRealm Crafters",
-    LEFT = "Left-click: find crafters",
-    RIGHT = "Right-click: my recipes (main window)",
+    CLICK = "Click: find crafters",
+    UNREAD = "Unread messages: %d (click to answer)",
     DRAG = "Drag: move the button",
     HIDE = "/cf minimap: hide this button",
     HIDDEN = "CrossRealm Crafters: minimap button hidden (/cf minimap to show it)",
@@ -72,8 +72,9 @@ local function showTooltip(self)
     if not GameTooltip then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText(T.TITLE, 1, 0.82, 0)
-    GameTooltip:AddLine(T.LEFT, 1, 1, 1)
-    GameTooltip:AddLine(T.RIGHT, 1, 1, 1)
+    local n = ns.Unread and ns.Unread() or 0
+    if n > 0 then GameTooltip:AddLine(T.UNREAD:format(n), 1, 0.4, 0.3) end
+    GameTooltip:AddLine(T.CLICK, 1, 1, 1)
     GameTooltip:AddLine(T.DRAG, 0.7, 0.7, 0.7)
     GameTooltip:AddLine(T.HIDE, 0.7, 0.7, 0.7)
     GameTooltip:Show()
@@ -94,12 +95,8 @@ local function safeCall(fn, what)
     return false
 end
 
-local function click(mouse)
-    if mouse == "RightButton" then
-        if ns.ToggleMain then safeCall(ns.ToggleMain, "right click (main window)") end
-    else
-        if ns.ToggleFinder then safeCall(ns.ToggleFinder, "left click (crafter search)") end
-    end
+local function click()
+    if ns.ToggleFinder then safeCall(ns.ToggleFinder, "click (crafter search)") end
 end
 ns.MinimapClick = click
 
@@ -125,13 +122,48 @@ local function create()
     border:SetSize(53, 53)
     border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     border:SetPoint("TOPLEFT")
-    button:SetScript("OnClick", function(_, mouse) click(mouse) end)
+    -- unread messages: a glow that beats and a red circle with the number
+    local glow = button:CreateTexture(nil, "OVERLAY", nil, 1)
+    glow:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    glow:SetBlendMode("ADD")
+    glow:SetAllPoints()
+    glow:Hide()
+    button.glow = glow
+    pcall(function()
+        local g = glow:CreateAnimationGroup()
+        g:SetLooping("BOUNCE")
+        local a = g:CreateAnimation("Alpha")
+        a:SetFromAlpha(0.1); a:SetToAlpha(1); a:SetDuration(0.7)
+        button.beat = g
+    end)
+    local dot = button:CreateTexture(nil, "OVERLAY", nil, 2)
+    dot:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    dot:SetVertexColor(0.85, 0.1, 0.08)
+    dot:SetSize(17, 17)
+    dot:SetPoint("TOPRIGHT", 3, 3)
+    dot:Hide()
+    button.dot = dot
+    button.n = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    button.n:SetPoint("CENTER", dot, "CENTER", 0, 0)
+    button:SetScript("OnClick", click)
     button:SetScript("OnDragStart", function(self) self:SetScript("OnUpdate", onDragUpdate) end)
     button:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
     button:SetScript("OnEnter", showTooltip)
     button:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     place()
 end
+
+-- number of unread messages on the button
+function ns.MinimapBadge(n)
+    if not button then return end
+    button.n:SetText(n > 0 and tostring(math.min(n, 99)) or "")
+    button.dot:SetShown(n > 0)
+    button.glow:SetShown(n > 0)
+    if button.beat then
+        if n > 0 then pcall(button.beat.Play, button.beat) else pcall(button.beat.Stop, button.beat) end
+    end
+end
+function ns.MinimapVisible() return button ~= nil and button:IsShown() and true or false end
 
 function ns.MinimapRefresh()
     local m = cfg()
@@ -141,6 +173,7 @@ function ns.MinimapRefresh()
     else
         create()
         if button then button:Show(); place() end
+        if ns.Unread then ns.MinimapBadge(ns.Unread()) end
     end
 end
 
@@ -163,11 +196,7 @@ function ns.MinimapInit()
             icon = ICON,
             notCheckable = true,
             registerForAnyClick = true,
-            func = function(_, data, _, _, mouse)
-                -- depending on the client version the button arrives as the 5th argument or in data.buttonName
-                if type(mouse) ~= "string" and type(data) == "table" then mouse = data.buttonName end
-                click(mouse)
-            end,
+            func = click,
             funcOnEnter = function(self) showTooltip(self) end,
             funcOnLeave = function() if GameTooltip then GameTooltip:Hide() end end,
         })

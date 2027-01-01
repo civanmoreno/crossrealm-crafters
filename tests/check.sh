@@ -14,8 +14,9 @@ if [ -n "$bad" ]; then echo "FAIL assigned globals: $bad"; rc=1; else echo "glob
 # every .lua file of the addon is listed in the .toc (Minimap.lua included)
 grep -qx "Minimap.lua" CrossRealmCrafters/CrossRealmCrafters.toc && echo "toc includes Minimap.lua OK" || { echo "FAIL: Minimap.lua is not in the .toc"; rc=1; }
 for f in CrossRealmCrafters/*.lua; do grep -qx "$(basename "$f")" CrossRealmCrafters/CrossRealmCrafters.toc || { echo "FAIL: $f is not in the .toc"; rc=1; }; done
-grep -q "^## Version: 1.3.0" CrossRealmCrafters/CrossRealmCrafters.toc && echo "version 1.3.0 OK" || { echo "FAIL: .toc version"; rc=1; }
-grep -q "profIcon" CrossRealmCrafters/UI.lua && { echo "FAIL: profession icon back in the corner"; rc=1; } || echo "corner icon is the addon icon OK"
+grep -q "^## Version: 2.0.0" CrossRealmCrafters/CrossRealmCrafters.toc && echo "version 2.0.0 OK" || { echo "FAIL: .toc version"; rc=1; }
+# no protected frames: the window must open and close in combat
+grep -qE "Secure[A-Za-z]*Template" CrossRealmCrafters/*.lua && { echo "FAIL: secure template in the addon"; rc=1; } || echo "no protected frames OK"
 # publishing: .toc fields, license, packaging without tests and without debug-only code
 for k in "Title: CrossRealm Crafters" "Notes:" "Notes-esES:" "Author: civanmoreno" "Interface: 16001" "X-Website: https://github.com/civanmoreno/crossrealm-crafters" "X-License: MIT"; do
   grep -q "^## $k" CrossRealmCrafters/CrossRealmCrafters.toc || { echo "FAIL: missing '## $k' in the .toc"; rc=1; }
@@ -27,6 +28,14 @@ grep -qE "Log\.lua|ns\.Log|CrossRealmCraftersDB\.diag|\"diag\"" CrossRealmCrafte
 python3 -I tests/check_icon.py "$PWD/CrossRealmCrafters" || { echo "FAIL: addon icon"; rc=1; }
 python3 -I tests/extract.py /tmp/t.lua "$PWD/CrossRealmCrafters" && "$B/lua5.1" /tmp/t.lua 2>&1 | tail -15
 [ "${PIPESTATUS[0]}" -eq 0 ] || rc=1
-"$B/lua5.1" tests/security.lua "$PWD/CrossRealmCrafters" 2>&1 | tail -40
-[ "${PIPESTATUS[0]}" -eq 0 ] || { echo "FAIL security tests"; rc=1; }
+# the two long ones at the same time
+OUT="$(mktemp -d)"
+"$B/lua5.1" tests/security.lua "$PWD/CrossRealmCrafters" >"$OUT/security" 2>&1 & P1=$!
+"$B/lua5.1" tests/layout.lua "$PWD/CrossRealmCrafters" >"$OUT/layout" 2>&1 & P2=$!
+wait "$P1"; R1=$?
+wait "$P2"; R2=$?
+tail -40 "$OUT/security"; cat "$OUT/layout"
+rm -f "$OUT/security" "$OUT/layout"; rmdir "$OUT"
+[ "$R1" -eq 0 ] || { echo "FAIL security tests"; rc=1; }
+[ "$R2" -eq 0 ] || { echo "FAIL layout"; rc=1; }
 exit $rc
